@@ -166,22 +166,60 @@ public class Icons extends View {
                 path(c, poly(8, 11.5f, 12, 7.5f, 16, 11.5f), false);
                 stroke.setColor(old);
                 break;
-            case "gear":
-                circle(c, 12, 12, 3.2f, false);
+            case "gear": { // 8 齿齿轮轮廓 + 中心圆（与 Muse 设置图标一致）
+                Path g = new Path();
                 for (int i = 0; i < 8; i++) {
-                    double a = i * Math.PI / 4;
-                    line(c, 12 + (float) Math.cos(a) * 5.6f, 12 + (float) Math.sin(a) * 5.6f,
-                            12 + (float) Math.cos(a) * 8.2f, 12 + (float) Math.sin(a) * 8.2f);
+                    double a = i * Math.PI / 4 - Math.PI / 2;
+                    double[] angs = {a - 0.30, a - 0.17, a + 0.17, a + 0.30};
+                    float[] rads = {7.1f, 9.2f, 9.2f, 7.1f};
+                    for (int k = 0; k < 4; k++) {
+                        float x = 12 + (float) Math.cos(angs[k]) * rads[k];
+                        float y = 12 + (float) Math.sin(angs[k]) * rads[k];
+                        if (i == 0 && k == 0) g.moveTo(u(x), u(y)); else g.lineTo(u(x), u(y));
+                    }
+                    double na = a + Math.PI / 4;
+                    float mx = 12 + (float) Math.cos(a + 0.30 + (Math.PI / 4 - 0.60) / 2) * 7.1f;
+                    float my = 12 + (float) Math.sin(a + 0.30 + (Math.PI / 4 - 0.60) / 2) * 7.1f;
+                    float ex = 12 + (float) Math.cos(na - 0.30) * 7.1f;
+                    float ey = 12 + (float) Math.sin(na - 0.30) * 7.1f;
+                    g.quadTo(u(mx), u(my), u(ex), u(ey));
                 }
+                g.close();
+                stroke.setStrokeWidth(Math.max(1.6f, u(1.7f)));
+                path(c, g, false);
+                circle(c, 12, 12, 3.1f, false);
                 break;
+            }
             case "search":
-                circle(c, 10.5f, 10.5f, 6, false);
-                line(c, 15.2f, 15.2f, 20.5f, 20.5f);
+                stroke.setStrokeWidth(Math.max(1.8f, u(2.0f)));
+                circle(c, 10.3f, 10.3f, 6.1f, false);
+                line(c, 15.0f, 15.0f, 20.3f, 20.3f);
                 break;
-            case "compose":
-                path(c, poly(15.5f, 4.5f, 19.5f, 8.5f, 9, 19, 4.5f, 20, 5.5f, 15.5f, 15.5f, 4.5f), false);
-                line(c, 13.5f, 6.5f, 17.5f, 10.5f);
+            case "compose": { // 圆角方框（右上开口）+ 斜铅笔，与 Muse 新建图标一致
+                stroke.setStrokeWidth(Math.max(1.6f, u(1.8f)));
+                Path box = new Path();
+                box.moveTo(u(20), u(13.8f));
+                box.lineTo(u(20), u(17.4f));
+                box.quadTo(u(20), u(20), u(17.4f), u(20));
+                box.lineTo(u(6.6f), u(20));
+                box.quadTo(u(4), u(20), u(4), u(17.4f));
+                box.lineTo(u(4), u(6.6f));
+                box.quadTo(u(4), u(4), u(6.6f), u(4));
+                box.lineTo(u(10.6f), u(4));
+                path(c, box, false);
+                Path pen = new Path();
+                pen.moveTo(u(8.1f), u(15.9f));
+                pen.lineTo(u(9.0f), u(12.7f));
+                pen.lineTo(u(16.6f), u(5.1f));
+                pen.quadTo(u(17.6f), u(4.1f), u(18.6f), u(5.1f));
+                pen.lineTo(u(18.9f), u(5.4f));
+                pen.quadTo(u(19.9f), u(6.4f), u(18.9f), u(7.4f));
+                pen.lineTo(u(11.3f), u(15.0f));
+                pen.close();
+                path(c, pen, false);
+                line(c, 15.1f, 6.6f, 17.4f, 8.9f);
                 break;
+            }
             case "image":
                 rrect(c, 3.5f, 5, 20.5f, 19, 2.5f, false);
                 circle(c, 9, 10, 1.8f, false);

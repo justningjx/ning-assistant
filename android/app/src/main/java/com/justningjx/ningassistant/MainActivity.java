@@ -58,7 +58,7 @@ import java.util.concurrent.Executors;
  * 体验与架构为原创高仿实现，大脑是用户自选的免费大模型。
  */
 public class MainActivity extends Activity {
-    int BG, CARD, CARD2, TEXT, SUB, ACCENT, MINE, PILL, PRIMARY, ON_PRIMARY, LINE;
+    int BG, CARD, CARD2, TEXT, SUB, ACCENT, MINE, PILL, PRIMARY, ON_PRIMARY, LINE, BTN;
     boolean dark;
     Store store;
     FrameLayout content, drawerLayer;
@@ -106,11 +106,11 @@ public class MainActivity extends Activity {
         if(dark){
             BG=0xFF101014; CARD=0xFF1C1C22; CARD2=0xFF26262E; TEXT=0xFFF5F5F7;
             SUB=0xFF9A9AA2; ACCENT=0xFF2DD4BF; MINE=0xFF26262E;
-            PILL=0xFF26262E; PRIMARY=0xFFF5F5F7; ON_PRIMARY=0xFF111111; LINE=0xFF2A2A32;
+            PILL=0xFF26262E; BTN=0xFF26262E; PRIMARY=0xFFF5F5F7; ON_PRIMARY=0xFF111111; LINE=0xFF2A2A32;
         } else {
             BG=0xFFFFFFFF; CARD=0xFFF5F5F7; CARD2=0xFFEDEEF0; TEXT=0xFF111111;
             SUB=0xFF8A8A8E; ACCENT=0xFF0F766E; MINE=0xFFEDEEF0;
-            PILL=0xFFEDEEF0; PRIMARY=0xFF111111; ON_PRIMARY=0xFFFFFFFF; LINE=0xFFE8E8EA;
+            PILL=0xFFEDEEF0; BTN=0xFFF1F1F3; PRIMARY=0xFF111111; ON_PRIMARY=0xFFFFFFFF; LINE=0xFFE8E8EA;
         }
     }
     int dp(int v){ return (int)(v*getResources().getDisplayMetrics().density); }
@@ -219,7 +219,7 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(BG);
         LinearLayout bar=new LinearLayout(this); bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(14),dp(12),dp(16),dp(4));
-        FrameLayout burger=circleIconBtn("menu",CARD,44,22);
+        FrameLayout burger=circleIconBtn("menu",BTN,46,22);
         burger.setOnClickListener(v->openDrawer());
         bar.addView(burger);
         TextView t=tv(title,19,TEXT,true);
@@ -412,21 +412,21 @@ public class MainActivity extends Activity {
         panelRoot.addView(panelScroll,new LinearLayout.LayoutParams(-1,0,1));
         // 底部：设置 / 搜索 / 新旁聊
         LinearLayout bottom=new LinearLayout(this); bottom.setGravity(Gravity.CENTER_VERTICAL);
-        bottom.setPadding(dp(20),dp(10),dp(16),dp(22));
-        FrameLayout gear=circleIconBtn("gear",CARD,56,27);
+        bottom.setPadding(dp(18),dp(12),dp(18),dp(24));
+        FrameLayout gear=circleIconBtn("gear",BTN,60,26);
         gear.setOnClickListener(v->navigate("settings"));
         bottom.addView(gear);
         LinearLayout searchPill=new LinearLayout(this); searchPill.setGravity(Gravity.CENTER_VERTICAL);
-        searchPill.setBackground(round(CARD,28)); searchPill.setPadding(dp(20),dp(16),dp(20),dp(16));
-        searchPill.addView(icon("search",22,TEXT,false));
-        TextView searchLab=tv("搜索",17,SUB,false);
-        LinearLayout.LayoutParams sll=new LinearLayout.LayoutParams(-2,-2); sll.leftMargin=dp(8);
+        searchPill.setBackground(round(BTN,30)); searchPill.setPadding(dp(22),0,dp(16),0);
+        searchPill.addView(icon("search",24,TEXT,false));
+        TextView searchLab=tv("搜索",18,dark?SUB:0xFF6B6B70,false);
+        LinearLayout.LayoutParams sll=new LinearLayout.LayoutParams(-2,-2); sll.leftMargin=dp(12);
         searchPill.addView(searchLab,sll);
         searchPill.setOnClickListener(v->navigate("search"));
-        LinearLayout.LayoutParams spp=new LinearLayout.LayoutParams(0,-2,1);
-        spp.leftMargin=dp(12); spp.rightMargin=dp(12);
+        LinearLayout.LayoutParams spp=new LinearLayout.LayoutParams(0,dp(60),1);
+        spp.leftMargin=dp(14); spp.rightMargin=dp(14);
         bottom.addView(searchPill,spp);
-        FrameLayout compose=circleIconBtn("compose",CARD,56,26);
+        FrameLayout compose=circleIconBtn("compose",BTN,60,26);
         compose.setOnClickListener(v->{ conv=store.newSideChat(); showChat(); toast("新旁聊开始了"); });
         bottom.addView(compose);
         panelRoot.addView(bottom);
@@ -490,7 +490,7 @@ public class MainActivity extends Activity {
         // 顶栏：左汉堡圆钮 / 中头像+名字胶囊 / 右电话+礼物胶囊（线性布局预留空间，绝不重叠）
         LinearLayout header=new LinearLayout(this); header.setGravity(Gravity.TOP);
         header.setPadding(dp(14),dp(10),dp(14),dp(2));
-        FrameLayout burger=circleIconBtn("menu",CARD,44,22);
+        FrameLayout burger=circleIconBtn("menu",BTN,46,22);
         burger.setOnClickListener(v->openDrawer());
         header.addView(burger);
         LinearLayout center=new LinearLayout(this); center.setOrientation(LinearLayout.VERTICAL);
@@ -1635,7 +1635,7 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(settingsBg());
         LinearLayout bar=new LinearLayout(this); bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(16),dp(14),dp(16),dp(6));
-        FrameLayout back=circleIconBtn("back",settingsCard(),46,22);
+        FrameLayout back=circleIconBtn("back",BTN,46,22);
         back.setOnClickListener(v->{ if(hub) navigate("chat"); else showSettings(); });
         bar.addView(back);
         TextView t=tv(title,19,TEXT,true); t.setGravity(Gravity.CENTER);
