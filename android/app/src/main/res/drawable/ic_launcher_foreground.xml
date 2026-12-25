@@ -1,9 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 小白：白色圆胖脸吉祥物（原创） -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#2DD4BF"
-        android:pathData="M54,18 L63,45 L90,54 L63,63 L54,90 L45,63 L18,54 L45,45 Z"/>
-    <path android:fillColor="#F59E0B"
-        android:pathData="M78,20 L81,29 L90,32 L81,35 L78,44 L75,35 L66,32 L75,29 Z"/>
+    <!-- 耳朵 -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M24,38 m-7,0 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0"/>
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M84,38 m-7,0 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0"/>
+    <path android:fillColor="#FFD6DE"
+        android:pathData="M24,38 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0"/>
+    <path android:fillColor="#FFD6DE"
+        android:pathData="M84,38 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0"/>
+    <!-- 胖脸 -->
+    <path android:fillColor="#FFFFFF" android:strokeColor="#E3E5E8" android:strokeWidth="1.2"
+        android:pathData="M54,60 m-32,0 a32,28 0 1,0 64,0 a32,28 0 1,0 -64,0"/>
+    <!-- 小芽 -->
+    <path android:fillColor="#4CAF7D"
+        android:pathData="M54,33 L61,24 L55.5,31 Z"/>
+    <path android:fillColor="#4CAF7D"
+        android:pathData="M54,33 L47.5,25 L53,31 Z"/>
+    <!-- 腮红 -->
+    <path android:fillColor="#66FF9FB2"
+        android:pathData="M35,64 m-6,0 a6,3.6 0 1,0 12,0 a6,3.6 0 1,0 -12,0"/>
+    <path android:fillColor="#66FF9FB2"
+        android:pathData="M73,64 m-6,0 a6,3.6 0 1,0 12,0 a6,3.6 0 1,0 -12,0"/>
+    <!-- 眼睛 -->
+    <path android:fillColor="#222222"
+        android:pathData="M42,56 m-2.4,0 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0"/>
+    <path android:fillColor="#222222"
+        android:pathData="M66,56 m-2.4,0 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0"/>
+    <!-- 微笑 -->
+    <path android:strokeColor="#222222" android:strokeWidth="2" android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M47,66 Q54,72 61,66"/>
 </vector>
