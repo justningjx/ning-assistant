@@ -24,7 +24,7 @@ class Partner:
 
 def default_partners():
     return [
-      Partner("小宁","🌟","全能助手","温暖聪明，像朋友一样帮忙，先做事后汇报。","gemini","gemini-2.0-flash"),
+      Partner("小白","🌟","全能助手","温暖聪明，像朋友一样帮忙，先做事后汇报。","gemini","gemini-2.0-flash"),
       Partner("策划师","🧭","任务规划","把大任务拆成清晰步骤，排出优先级。","groq","llama-3.3-70b-versatile"),
       Partner("写手","✍️","文案写作","文笔好，擅长公众号、小红书、邮件和汇报。","siliconflow","Qwen/Qwen2.5-7B-Instruct"),
       Partner("审校","🔍","审查把关","挑错、查逻辑、给修改建议，不留情面但建设性。","openrouter","meta-llama/llama-3.3-70b-instruct:free"),
