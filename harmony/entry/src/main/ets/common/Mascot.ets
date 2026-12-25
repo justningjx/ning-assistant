@@ -6,12 +6,14 @@
 export struct Mascot {
   @Prop size: number = 120;
   @Prop working: boolean = false;
+  @Prop fullBody: boolean = false; // v0.6.3 全身站立（非圆圈裁切）
+  @Prop whiteCircle: boolean = false; // 通话大圆头像白色圆底
   build() {
     Stack() {
-      // 浅灰圆圈底
-      Circle().width(this.size).height(this.size).fill('#E8E9EB')
+      // 浅灰圆圈底（全身模式不画圆圈）
+      if (!this.fullBody) { Circle().width(this.size).height(this.size).fill(this.whiteCircle ? '#FFFFFF' : '#E8E9EB') }
       // 白色胖身体
-      Ellipse({ width: this.size * 0.72, height: this.size * 0.66 })
+      Ellipse({ width: this.size * 0.72, height: this.size * (this.fullBody ? 0.95 : 0.66) })
         .fill('#FFFFFF').offset({ y: this.size * 0.08 })
       // 奶油脸
       Ellipse({ width: this.size * 0.5, height: this.size * 0.42 })
@@ -29,6 +31,12 @@ export struct Mascot {
       // 嘴
       Text('‿').fontSize(this.size * 0.16).fontColor('#222222')
         .offset({ y: this.size * 0.09 })
+      if (this.fullBody) {
+        Row({ space: this.size * 0.22 }) {
+          Ellipse({ width: this.size * 0.2, height: this.size * 0.1 }).fill('#FFFFFF')
+          Ellipse({ width: this.size * 0.2, height: this.size * 0.1 }).fill('#FFFFFF')
+        }.offset({ y: this.size * 0.52 })
+      }
       if (this.working) {
         // 工作状态：灰色耳机弧（示意戴耳机敲笔记本的工作形象）
         Circle().width(this.size * 0.62).height(this.size * 0.62)
@@ -36,6 +44,6 @@ export struct Mascot {
           .offset({ y: -this.size * 0.1 })
       }
     }
-    .width(this.size).height(this.size)
+    .width(this.size).height(this.fullBody ? this.size * 1.35 : this.size)
   }
 }

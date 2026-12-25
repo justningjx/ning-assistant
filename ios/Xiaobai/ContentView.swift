@@ -38,6 +38,7 @@ struct ChatView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                headerBar // v0.6.3 全身形象+名字状态胶囊顶栏
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {
@@ -117,25 +118,10 @@ struct ChatView: View {
                 }
                 inputBar
             }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    // v0.6.2 顶栏中央小圆头像+名字（通话时同一头像放大，见 CallView）
-                    HStack(spacing: 7) {
-                        MascotView(size: 34)
-                        Text("小白").font(.headline)
-                    }
-                }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        startCall()
-                    } label: {
-                        Image(systemName: "phone")
-                    }
-                }
-            }
-            .fullScreenCover(isPresented: $inCall) {
-                CallView(voice: voice, busy: $busy) { endCall() }
+            .navigationBarHidden(true)
+            .overlay {
+                // v0.6.3 通话层叠在聊天上，背景气泡可见
+                if inCall { CallView(voice: voice, busy: $busy) { endCall() } }
             }
             .onChange(of: voice.speaking) { speaking in
                 // 通话中：小白说完自动接着听
@@ -144,6 +130,47 @@ struct ChatView: View {
                 }
             }
         }
+    }
+
+    /// v0.6.3 顶栏（按 Muse 参考图）：左菜单圆钮 / 中央全身站立吉祥物+
+    /// 下方白色胶囊「小白」+状态行 / 右电话+礼物胶囊。进通话同一形象放大。
+    private var headerStatus: String? {
+        if busy { return status.isEmpty ? "正在思考" : status }
+        if !options.isEmpty { return "需要批准" }
+        if voice.listening { return "聆听中" }
+        return nil
+    }
+    private var headerBar: some View {
+        HStack(alignment: .top) {
+            Image(systemName: "line.3.horizontal")
+                .frame(width: 46, height: 46)
+                .background(Color.gray.opacity(0.10)).clipShape(Circle())
+            Spacer()
+            VStack(spacing: -10) {
+                MascotView(size: 48, working: busy, fullBody: true)
+                VStack(spacing: 1) {
+                    Text("小白").font(.headline)
+                    if let st = headerStatus {
+                        Text(st).font(.caption)
+                            .foregroundColor(st == "需要批准" ? .blue : .secondary)
+                    }
+                }
+                .padding(.horizontal, 26).padding(.vertical, 6)
+                .background(Color.white).clipShape(Capsule())
+                .shadow(color: .black.opacity(0.08), radius: 4, y: 2)
+            }
+            Spacer()
+            HStack(spacing: 4) {
+                Button { startCall() } label: {
+                    Image(systemName: "phone").foregroundColor(.primary)
+                        .frame(width: 40, height: 40)
+                }
+                Image(systemName: "gift").frame(width: 40, height: 40)
+            }
+            .padding(2).background(Color.white).clipShape(Capsule())
+            .shadow(color: .black.opacity(0.08), radius: 4, y: 2)
+        }
+        .padding(.horizontal, 14).padding(.top, 8)
     }
 
     private func startCall() {
@@ -296,40 +323,54 @@ struct CallView: View {
     @ObservedObject var voice: Voice
     @Binding var busy: Bool
     let onHangup: () -> Void
+    @State private var expanded = true
+    @State private var muted = false
 
     private var status: String {
         if voice.speaking { return "说话中" }
-        if busy { return "思考中" }
+        if busy { return "努力工作中" }
         return "聆听中"
     }
 
     var body: some View {
-        VStack(spacing: 18) {
-            Spacer()
-            MascotView(size: 140, working: status == "思考中")
-            Text("小白").font(.title.bold())
-            HStack(spacing: 7) {
-                Circle()
-                    .fill(status == "聆听中" ? Color.green : Color.orange)
-                    .frame(width: 8, height: 8)
-                Text(status).font(.subheadline)
+        // v0.6.3 通话参考图：中间大圆头像（白色圆底半身）+下方名字状态胶囊，
+        // 右侧竖排白色胶囊（红色挂断/麦克风/展开收起），背景气泡可见
+        ZStack(alignment: .topTrailing) {
+            VStack(spacing: 12) {
+                MascotView(size: expanded ? 196 : 72, working: busy, whiteCircle: true)
+                    .shadow(color: .black.opacity(0.10), radius: 8, y: 3)
+                VStack(spacing: 2) {
+                    Text("小白").font(.title3.bold())
+                    Text(status).font(.subheadline).foregroundColor(.secondary)
+                }
+                .padding(.horizontal, 30).padding(.vertical, 9)
+                .background(Color.white).clipShape(Capsule())
+                .shadow(color: .black.opacity(0.10), radius: 5, y: 2)
             }
-            .padding(.horizontal, 16).padding(.vertical, 8)
-            .background(Color.gray.opacity(0.12))
-            .clipShape(Capsule())
-            Text(status == "聆听中" ? "直接说话就行，我听着呢" : "稍等一下下")
-                .font(.subheadline).foregroundColor(.secondary)
-            Spacer()
-            Button(action: onHangup) {
-                Image(systemName: "phone.down.fill")
-                    .font(.title2).foregroundColor(.white)
-                    .frame(width: 68, height: 68)
-                    .background(Color.red).clipShape(Circle())
+            .frame(maxWidth: .infinity)
+            .padding(.top, expanded ? 70 : 16)
+            VStack(spacing: 22) {
+                Button(action: onHangup) {
+                    Image(systemName: "phone.down.fill").foregroundColor(.red).font(.title3)
+                }
+                Button {
+                    muted.toggle()
+                    if muted { voice.stopListening() } else { voice.startListening() }
+                } label: {
+                    Image(systemName: muted ? "mic.slash" : "mic").foregroundColor(.primary).font(.title3)
+                }
+                Button { withAnimation { expanded.toggle() } } label: {
+                    Image(systemName: expanded ? "arrow.down.right.and.arrow.up.left"
+                                               : "arrow.up.left.and.arrow.down.right")
+                        .foregroundColor(.primary).font(.title3)
+                }
             }
-            .padding(.bottom, 44)
+            .padding(.horizontal, 14).padding(.vertical, 18)
+            .background(Color.white).clipShape(Capsule())
+            .shadow(color: .black.opacity(0.10), radius: 5, y: 2)
+            .padding(.top, expanded ? 70 : 16).padding(.trailing, 12)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(UIColor.systemBackground)) // v0.6.2 不透明背景，不与聊天内容重叠
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
 
@@ -497,7 +538,7 @@ struct SettingsView: View {
                     }
                 }
                 Section("关于") {
-                    LabeledContent("版本", value: "0.6.2 iOS")
+                    LabeledContent("版本", value: "0.6.3 iOS")
                     Text("小白是开源免费的 AI 助手，Key 只存在你手机的钥匙串里，不经过任何服务器。")
                         .font(.caption).foregroundColor(.secondary)
                 }

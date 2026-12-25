@@ -8,7 +8,7 @@ import { Mascot } from '../common/Mascot';
 import { guardOutput } from '../common/JsonText';
 
 /**
- * 小白鸿蒙版主界面（对齐安卓 v0.6.2 / Muse 现在的界面）：
+ * 小白鸿蒙版主界面（对齐安卓 v0.6.3 / Muse 现在的界面）：
  * 顶栏汉堡圆钮 + 中央头像名字胶囊 + 电话胶囊；浅蓝/浅灰大圆角气泡；
  * 三点打字气泡；白色浮动任务卡带「停止」；语音通话悬浮层（大圆头像+
  * 状态胶囊+右侧竖排挂断/静音/展开，不出转写字）；连接器 10 平台；
@@ -193,19 +193,32 @@ struct Index {
         .width(44).height(44).borderRadius(22).backgroundColor('#F1F1F3')
         .onClick(() => { this.tab = 2; })
       Blank()
-      // v0.6.2：顶栏中央小圆头像+名字；状态只在任务浮卡，不重复
-      Row({ space: 7 }) {
-        if (!this.callOn || !this.callExpanded) { Mascot({ size: 34 }) }
-        Text('小白').fontSize(15).fontWeight(FontWeight.Bold).fontColor('#111111')
+      // v0.6.3 顶栏中央（Muse 参考图）：全身站立吉祥物+下方白色胶囊名字/状态行
+      if (!this.callOn || !this.callExpanded) {
+        Column() {
+          Mascot({ size: 48, working: this.busy, fullBody: true })
+          Column() {
+            Text('小白').fontSize(16).fontWeight(FontWeight.Bold).fontColor('#111111')
+            if (this.busy) {
+              Text(this.stepLabel.length > 0 ? this.stepLabel : '正在思考')
+                .fontSize(12).fontColor('#777777')
+            }
+          }
+          .padding({ left: 26, right: 26, top: 5, bottom: 7 })
+          .backgroundColor('#FFFFFF').borderRadius(24)
+          .shadow({ radius: 10, color: '#18000000', offsetY: 2 })
+          .margin({ top: -10 })
+        }.alignItems(HorizontalAlign.Center)
       }
-      .padding({ left: 16, right: 16, top: 7, bottom: 7 })
-      .backgroundColor('#FFFFFF').borderRadius(24)
-      .shadow({ radius: 10, color: '#18000000', offsetY: 2 })
       Blank()
-      // 右上电话胶囊
-      Button() { Text('📞').fontSize(17) }
-        .width(52).height(44).borderRadius(22).backgroundColor('#F1F1F3')
-        .onClick(() => { this.startCall(); })
+      // 右上电话+礼物胶囊
+      Row({ space: 2 }) {
+        Text('📞').fontSize(17).width(40).height(40).textAlign(TextAlign.Center)
+          .onClick(() => { this.startCall(); })
+        Text('🎁').fontSize(17).width(40).height(40).textAlign(TextAlign.Center)
+      }
+      .padding(2).backgroundColor('#FFFFFF').borderRadius(24)
+      .shadow({ radius: 10, color: '#18000000', offsetY: 2 })
     }.width('100%').padding({ left: 14, right: 14, top: 10, bottom: 6 })
   }
 
@@ -404,7 +417,7 @@ struct Index {
         }
         .width('92%').padding(16).backgroundColor('#ECECEC').borderRadius(22)
         .alignItems(HorizontalAlign.Start).margin({ top: 14 })
-        Text('小白鸿蒙版 v0.6.2（源码）· 大脑是你自选的免费模型')
+        Text('小白鸿蒙版 v0.6.3（源码）· 大脑是你自选的免费模型')
           .fontSize(12).fontColor('#AAAAAA').margin({ top: 18, bottom: 24 })
       }.width('100%').alignItems(HorizontalAlign.Center)
     }.layoutWeight(1).width('100%')
@@ -435,14 +448,14 @@ struct Index {
     Stack({ alignContent: Alignment.TopEnd }) {
       Column() {
         // 点小白打断
-        Mascot({ size: this.callExpanded ? 148 : 72, working: this.callState === '思考中' })
+        Mascot({ size: this.callExpanded ? 196 : 72, working: this.busy, whiteCircle: true })
           .onClick(() => {
             speaker.stop();
             if (this.callOn) { this.callState = '聆听中'; this.listenOnce(); }
           })
         Column() {
           Text('小白').fontSize(17).fontWeight(FontWeight.Bold).fontColor('#111111')
-          Text(this.callState).fontSize(13).fontColor('#777777')
+          Text(this.busy ? '努力工作中' : this.callState).fontSize(13).fontColor('#777777')
         }
         .padding({ left: 22, right: 22, top: 8, bottom: 8 })
         .backgroundColor('#FFFFFF').borderRadius(22)
@@ -468,6 +481,6 @@ struct Index {
       .shadow({ radius: 12, color: '#1A000000', offsetY: 3 })
       .margin({ top: 24, right: 14 })
     }.width('100%').height('100%')
-    .backgroundColor(this.callExpanded ? '#FFFFFF' : Color.Transparent) // v0.6.2 展开不透明不重叠
+    .backgroundColor(Color.Transparent) // v0.6.3 背景气泡可见，大圆头像覆盖
   }
 }

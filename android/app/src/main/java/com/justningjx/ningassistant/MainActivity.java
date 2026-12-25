@@ -59,7 +59,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * 小白 v0.6.2 —— 单个助手，界面与 Muse App 一致：
+ * 小白 v0.6.3 —— 单个助手，界面与 Muse App 一致：
  * 主聊天 / 动态 / 点子 / 目标 / 小白互联功能，更多：资源库 / 连接器 / 创建空间，旁聊。
  * 连接器直连微信/淘宝/京东/美团/支付宝/小红书/抖音/快手/微博/汽水音乐。
  * 体验与架构为原创高仿实现，大脑是用户自选的免费大模型。
@@ -82,7 +82,7 @@ public class MainActivity extends Activity {
     Store.Conversation conv;
     LinearLayout chatMsgs; ScrollView chatScroll; EditText chatInput;
     XiaobaiView chatMascot, headerMascot;
-    TextView headerNamePill; String headerBaseName="小白";
+    TextView headerNamePill; TextView headerStatusPill; String headerBaseName="小白";
     View emptyHero; View emptyOptions; // v0.6.2 有消息后隐藏空状态
     boolean inSettingsSub=false, unlocked=false;
     // 语音通话（悬浮层，叠在聊天界面上方）
@@ -458,13 +458,14 @@ public class MainActivity extends Activity {
     }
     void closeDrawer(){ drawerLayer.setVisibility(View.GONE); reorderMode=false; }
 
-    /** 工作状态胶囊：小白干活时名字下显示当前步骤，闲时只显示名字。 */
-    /** v0.6.2：顶栏只留小头像+名字，状态只在任务浮卡显示，不重复堆叠。 */
+    /** v0.6.3 顶栏胶囊：名字 + 状态行（需要批准蓝字/正在思考·聆听中灰字），闲时只显示名字。 */
     void setWorkStatus(String activity){
-        if(headerNamePill==null) return;
-        headerNamePill.setSingleLine(true); headerNamePill.setMaxLines(1);
-        headerNamePill.setText(headerBaseName);
-        headerNamePill.setTextSize(14);
+        if(headerNamePill!=null) headerNamePill.setText(headerBaseName);
+        if(headerStatusPill==null) return;
+        if(activity==null || activity.isEmpty()){ headerStatusPill.setVisibility(View.GONE); return; }
+        headerStatusPill.setText(activity);
+        headerStatusPill.setTextColor(activity.contains("批准")?0xFF0A66E8:SUB);
+        headerStatusPill.setVisibility(View.VISIBLE);
     }
     /** 模型短名：deepseek-ai/DeepSeek-V3 -> DeepSeek-V3，不截断。 */
     static String shortModel(String m){
@@ -612,31 +613,41 @@ public class MainActivity extends Activity {
         LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
         // 顶栏：左汉堡圆钮 / 中小圆头像+名字胶囊 / 右电话+礼物胶囊
-        LinearLayout header=new LinearLayout(this); header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout header=new LinearLayout(this); header.setGravity(Gravity.TOP);
         header.setPadding(dp(14),dp(10),dp(14),dp(2));
         FrameLayout burger=circleIconBtn("menu",BTN,46,22);
         burger.setOnClickListener(v->openDrawer());
         header.addView(burger);
-        // v0.6.2 顶栏中央：小圆头像(36dp)+名字胶囊，像 Muse 本身；聊天区无大头像
-        LinearLayout center=new LinearLayout(this); center.setGravity(Gravity.CENTER);
+        // v0.6.3 顶栏中央（按 Muse 参考图）：全身站立吉祥物（非圆圈裁切）+
+        // 下方白色胶囊「小白」+状态行，上下叠放居中、胶囊轻压形象脚边
+        LinearLayout center=new LinearLayout(this); center.setOrientation(LinearLayout.VERTICAL);
+        center.setGravity(Gravity.CENTER_HORIZONTAL);
         headerBaseName=isMain?"小白":conv.title;
-        LinearLayout pill=new LinearLayout(this); pill.setGravity(Gravity.CENTER_VERTICAL);
-        GradientDrawable pillBg=round(BG,24);
-        pillBg.setStroke(Math.max(1,dp(1)),LINE);
-        pill.setBackground(pillBg); pill.setElevation(dp(2));
-        pill.setPadding(dp(4),dp(3),dp(14),dp(3));
-        headerMascot=makeMascot(36,36,false);
-        headerMascot.setCircleAvatar(true);
-        pill.addView(headerMascot,new LinearLayout.LayoutParams(dp(36),dp(36)));
-        TextView namePill=tv(headerBaseName,14,TEXT,true);
+        headerMascot=makeMascot(52,64,false); // 全身图 assets/xiaobai.png，不做圆形裁切
+        LinearLayout.LayoutParams hmp=new LinearLayout.LayoutParams(dp(52),dp(64));
+        hmp.gravity=Gravity.CENTER_HORIZONTAL;
+        center.addView(headerMascot,hmp);
+        LinearLayout pill=new LinearLayout(this); pill.setOrientation(LinearLayout.VERTICAL);
+        pill.setGravity(Gravity.CENTER_HORIZONTAL);
+        pill.setBackground(round(dark?CARD:0xFFFFFFFF,24));
+        pill.setElevation(dp(4));
+        pill.setPadding(dp(26),dp(5),dp(26),dp(7));
+        TextView namePill=tv(headerBaseName,16,TEXT,true);
         headerNamePill=namePill;
+        namePill.setGravity(Gravity.CENTER);
         namePill.setSingleLine(true);
         namePill.setEllipsize(android.text.TextUtils.TruncateAt.END);
         namePill.setMaxWidth(dp(160));
-        LinearLayout.LayoutParams nlp=new LinearLayout.LayoutParams(-2,-2);
-        nlp.leftMargin=dp(7);
-        pill.addView(namePill,nlp);
-        center.addView(pill);
+        pill.addView(namePill);
+        TextView statusPill=tv("",12,SUB,false);
+        headerStatusPill=statusPill;
+        statusPill.setGravity(Gravity.CENTER);
+        statusPill.setSingleLine(true);
+        statusPill.setVisibility(View.GONE);
+        pill.addView(statusPill,lp(-2,-2,1));
+        LinearLayout.LayoutParams pillLp=new LinearLayout.LayoutParams(-2,-2);
+        pillLp.gravity=Gravity.CENTER_HORIZONTAL; pillLp.topMargin=dp(-10);
+        center.addView(pill,pillLp);
         header.addView(center,new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout rightPill=new LinearLayout(this); rightPill.setGravity(Gravity.CENTER_VERTICAL);
         GradientDrawable rpBg=round(BG,24);
@@ -931,7 +942,7 @@ public class MainActivity extends Activity {
             b.setOnClickListener(v->{ chatMsgs.removeView(row); sendMessage(opt); });
             row.addView(b,lp(-1,-2,6));
         }
-        chatMsgs.addView(row,lp(-1,-2,4)); scrollChat(); return row;
+        setWorkStatus("需要批准"); chatMsgs.addView(row,lp(-1,-2,4)); scrollChat(); return row;
     }
     void setMascotState(XiaobaiView.State s){
         if(chatMascot!=null) chatMascot.setState(s);
@@ -1107,12 +1118,13 @@ public class MainActivity extends Activity {
         String s;
         if(st==null) s="聆听中";
         else if(st.contains("说话")) s="说话中";
-        else if(st.contains("办事")) s="正在办事";
-        else if(st.contains("思考") || st.contains("连接") || st.contains("整理")) s="思考中";
-        else if(st.startsWith("正在")) s="正在办事";
+        else if(st.contains("办事") || st.contains("工作")) s="努力工作中";
+        else if(st.contains("思考") || st.contains("连接") || st.contains("整理")) s="努力工作中";
+        else if(st.startsWith("正在")) s="努力工作中";
         else s="聆听中";
         callStateText=s;
-        if(callStatus!=null) callStatus.setText(s);
+        if(callStatus!=null){ callStatus.setText(s); callStatus.setTextColor(s.contains("批准")?0xFF0A66E8:SUB); }
+        if(callActive) setWorkStatus(s);
     }
     void showVoiceCall(){
         if(callActive){
@@ -1133,24 +1145,28 @@ public class MainActivity extends Activity {
         callLayer.removeAllViews();
         // v0.6.2：展开时通话层用不透明背景盖住聊天内容，绝不与空状态/顶栏文字重叠；
         // 收起时透明，只留小头像+胶囊悬浮。展开层吃掉触摸，避免误点背景。
-        callLayer.setBackgroundColor(callExpanded?BG:0x00000000);
-        callLayer.setClickable(callExpanded);
+        callLayer.setBackgroundColor(0x00000000); // v0.6.3 背景气泡可见，大圆头像覆盖其上
+        callLayer.setClickable(false);
         // v0.6.2 单头像：通话展开时隐藏顶栏小头像，只剩放大的同一个头像，不重叠
         if(headerMascot!=null) headerMascot.setVisibility(callExpanded?View.INVISIBLE:View.VISIBLE);
-        int avatarDp=callExpanded?148:72;
+        if(headerNamePill!=null && headerNamePill.getParent() instanceof View)
+            ((View)headerNamePill.getParent()).setVisibility(callExpanded?View.INVISIBLE:View.VISIBLE);
+        // v0.6.3 通话参考图：中间大圆头像（白色圆底毛绒半身），只剩一个不重叠
+        int mascotW=callExpanded?196:72, mascotH=mascotW;
         LinearLayout center=new LinearLayout(this); center.setOrientation(LinearLayout.VERTICAL);
         center.setGravity(Gravity.CENTER_HORIZONTAL);
-        callMascot=makeMascot(avatarDp,avatarDp,false);
-        callMascot.setCircleAvatar(true); // 现有吉祥物图圆形裁切，颜色不变
+        callMascot=makeMascot(mascotW,mascotH,false);
+        callMascot.setCircleAvatar(true);
+        callMascot.setCircleWhite(true);
         callMascot.setListener(new XiaobaiView.Listener(){
             public void onPoke(String phrase){ interruptCall(); } // 点小白打断
             public void onLongPress(){}
         });
-        LinearLayout.LayoutParams cmp=new LinearLayout.LayoutParams(dp(avatarDp),dp(avatarDp));
+        LinearLayout.LayoutParams cmp=new LinearLayout.LayoutParams(dp(mascotW),dp(mascotH));
         cmp.gravity=Gravity.CENTER_HORIZONTAL;
         center.addView(callMascot,cmp);
         // 单头像放大过渡：从顶栏小头像尺寸放大到大圆头像
-        callMascot.setScaleX(callExpanded?0.24f:1f); callMascot.setScaleY(callExpanded?0.24f:1f);
+        callMascot.setScaleX(callExpanded?0.31f:1f); callMascot.setScaleY(callExpanded?0.31f:1f);
         callMascot.setAlpha(0.6f);
         callMascot.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(320).start();
         // 白色胶囊：「小白」+ 状态
@@ -1191,7 +1207,7 @@ public class MainActivity extends Activity {
         sideLp.topMargin=dp(callExpanded?84:14); sideLp.rightMargin=dp(12);
         callLayer.addView(side,sideLp);
         setMascotState("说话中".equals(callStateText)?XiaobaiView.State.TALKING
-            :("思考中".equals(callStateText)||"正在办事".equals(callStateText))
+            :("努力工作中".equals(callStateText))
                 ?XiaobaiView.State.THINKING:XiaobaiView.State.IDLE);
     }
     FrameLayout callSideButton(String iconName,int color,boolean filled,String desc,
@@ -1274,6 +1290,8 @@ public class MainActivity extends Activity {
         if(callLayer!=null){ callLayer.setVisibility(View.GONE); callLayer.removeAllViews(); }
         callStatus=null; callMascot=null;
         if(headerMascot!=null) headerMascot.setVisibility(View.VISIBLE);
+        if(headerNamePill!=null && headerNamePill.getParent() instanceof View)
+            ((View)headerNamePill.getParent()).setVisibility(View.VISIBLE);
         setMascotState(XiaobaiView.State.IDLE);
         if(activeTasks==0) setWorkStatus(null);
         // 回到聊天并刷新通话记录；聊天任务进行中则不重建，避免丢流式气泡
@@ -2384,7 +2402,7 @@ public class MainActivity extends Activity {
         settingsGroup(col,new String[][]{
             {"logout","退出","logout","清除连接器会话与 Key，回到演示模式"},
         });
-        col.addView(tv("小白 v0.6.2 · 大脑是你自选的免费大模型",12,SUB,false),lp(-1,-2,10));
+        col.addView(tv("小白 v0.6.3 · 大脑是你自选的免费大模型",12,SUB,false),lp(-1,-2,10));
         setPage("settings",settingsShell("设置",col,true));
     }
     LinearLayout subCol(String desc){
@@ -2716,7 +2734,7 @@ public class MainActivity extends Activity {
                 LinearLayout card=subCard(col);
                 card.addView(tv("机型："+Build.MANUFACTURER+" "+Build.MODEL,15,TEXT,false),lp(-1,-2,6));
                 card.addView(tv("系统：Android "+Build.VERSION.RELEASE+"（API "+Build.VERSION.SDK_INT+"）",15,TEXT,false),lp(-1,-2,8));
-                card.addView(tv("小白版本：v0.6.2",15,TEXT,false),lp(-1,-2,8));
+                card.addView(tv("小白版本：v0.6.3",15,TEXT,false),lp(-1,-2,8));
                 break; }
             case "notifications": {
                 title="通知"; col=subCol("晨间简报每天定时生成并通知你；提醒在聊天里说「提醒我…」即可设定。");
@@ -3162,7 +3180,7 @@ public class MainActivity extends Activity {
             ed.apply(); toast("API 配置已保存（仅存本地）");
         });
         col.addView(saveApi,lp(-1,-2,16));
-        col.addView(tv("关于：小白 v0.6.2。单个助手，界面与 Muse 一致（主聊天/动态/点子/目标/小白互联功能，更多：资源库/连接器/创建空间，旁聊），"
+        col.addView(tv("关于：小白 v0.6.3。单个助手，界面与 Muse 一致（主聊天/动态/点子/目标/小白互联功能，更多：资源库/连接器/创建空间，旁聊），"
             +"连接器直连微信/淘宝/京东/美团/支付宝/小红书/抖音/快手/微博/汽水音乐。"
             +"体验与架构为原创高仿实现，大脑是你自选的免费大模型。没填 Key 时把模型改成「演示模式」可先体验全部流程。",13,SUB,false),lp(-1,-2,16));
         setPage("settings",settingsShell("模型配置",col,false));

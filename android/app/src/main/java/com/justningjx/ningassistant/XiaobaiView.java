@@ -162,6 +162,15 @@ public class XiaobaiView extends FrameLayout {
     }
     private int dp(int v){ return (int)(v*getResources().getDisplayMetrics().density); }
     public void setListener(Listener l){ listener=l; }
+    /** 通话大圆头像：白色圆底（参考图），其余头像保持浅灰圆底。 */
+    public void setCircleWhite(boolean white){
+        if(!circleAvatar) return;
+        android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
+        bg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        bg.setColor(white?0xFFFFFFFF:0xFFE8E9EB);
+        setBackground(bg);
+        setElevation(white?dp(6):0);
+    }
     public void setDraggable(boolean d){ draggable=d; }
     /** 头像模式：浅灰圆圈底 + 圆形裁切；工作时切戴耳机敲笔记本的工作图。 */
     public void setCircleAvatar(boolean circle){

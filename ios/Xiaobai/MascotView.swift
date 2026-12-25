@@ -5,19 +5,24 @@ import SwiftUI
 struct MascotView: View {
     var size: CGFloat = 44
     var working: Bool = false
+    var fullBody: Bool = false // v0.6.3 全身站立形象（非圆圈裁切）
+    var whiteCircle: Bool = false // 通话大圆头像白色圆底
     @State private var bob = false
 
     var body: some View {
         ZStack {
-            Circle().fill(Color(red: 0.91, green: 0.91, blue: 0.92))
-            if let img = UIImage(named: working ? "mascot_working" : "mascot") {
-                Image(uiImage: img).resizable().scaledToFill()
-                    .clipShape(Circle())
+            if !fullBody { Circle().fill(whiteCircle ? Color.white : Color(red: 0.91, green: 0.91, blue: 0.92)) }
+            if let img = UIImage(named: working && !fullBody ? "mascot_working" : "mascot") {
+                if fullBody {
+                    Image(uiImage: img).resizable().scaledToFit()
+                } else {
+                    Image(uiImage: img).resizable().scaledToFill().clipShape(Circle())
+                }
             } else {
                 drawnMascot
             }
         }
-        .frame(width: size, height: size)
+        .frame(width: size, height: fullBody ? size * 1.35 : size)
         .offset(y: bob ? -2 : 2)
         .animation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true), value: bob)
         .onAppear { bob = true }
