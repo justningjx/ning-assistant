@@ -22,6 +22,10 @@ import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.CookieManager;
+import android.webkit.WebChromeClient;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.*;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -77,6 +81,7 @@ public class MainActivity extends Activity {
         {"partners","👥","伙伴"},
         {"projects","🤝","协作项目"},
         {"group","🔗","伙伴互联"},
+        {"connectors","🧩","连接器"},
         {"settings","⚙️","设置"},
     };
 
@@ -247,6 +252,7 @@ public class MainActivity extends Activity {
             case "partners": showPartners(); break;
             case "projects": showProjects(); break;
             case "group": showGroup(); break;
+            case "connectors": showConnectors(); break;
             case "settings": showSettings(); break;
             default: showChat();
         }
@@ -1131,6 +1137,106 @@ public class MainActivity extends Activity {
         });
     }
 
+
+    // ================= 连接器（直连微信/淘宝/京东/美团/支付宝/小红书/抖音/快手/微博/汽水音乐） =================
+    void showConnectors(){
+        LinearLayout col=new LinearLayout(this);
+        col.addView(tv("🧩 连接器",26,TEXT,true));
+        col.addView(tv("直连你常用的平台：点「连接」在官方页面自己登录（会话只存手机本地，我不收集密码）；"
+            +"连接后伙伴能帮你在这些平台搜东西、打开页面。发布/下单/付款永远由你在平台内确认。",14,SUB,false),lp(-1,-2,6));
+        for(Connectors.Service svc:Connectors.ALL){
+            boolean connected=store.connectorConnected(svc.id);
+            LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(round(CARD,18)); card.setPadding(dp(16),dp(14),dp(16),dp(14));
+            LinearLayout head=new LinearLayout(this); head.setGravity(Gravity.CENTER_VERTICAL);
+            head.addView(tv(svc.icon+"  "+svc.name,18,TEXT,true),new LinearLayout.LayoutParams(0,-2,1));
+            head.addView(tv(connected?"● 已连接":"○ 未连接",13,connected?ACCENT:SUB,true));
+            card.addView(head);
+            card.addView(tv(svc.desc,14,SUB,false),lp(-1,-2,5));
+            LinearLayout row=new LinearLayout(this);
+            Button open=btn(connected?"打开":"连接",PRIMARY,ON_PRIMARY); open.setTextSize(13);
+            open.setOnClickListener(v->showConnectorWeb(svc, connected?svc.homeUrl:svc.loginUrl));
+            Button app=btn("打开 App",CARD2,TEXT); app.setTextSize(13);
+            app.setOnClickListener(v->openNativeApp(svc));
+            row.addView(open,new LinearLayout.LayoutParams(0,-2,1));
+            LinearLayout.LayoutParams a2=new LinearLayout.LayoutParams(0,-2,1); a2.leftMargin=dp(8);
+            row.addView(app,a2);
+            if(connected){
+                Button disc=btn("断开",CARD2,SUB); disc.setTextSize(13);
+                disc.setOnClickListener(v->new AlertDialog.Builder(this)
+                    .setTitle("断开 "+svc.name+"？")
+                    .setMessage("将清除本机保存的连接状态。平台网页会话 Cookie 仍在浏览器内核中，可在平台内退出登录。")
+                    .setPositiveButton("断开",(d,w)->{ store.setConnectorConnected(svc.id,false); showConnectors(); })
+                    .setNegativeButton("取消",null).show());
+                LinearLayout.LayoutParams d2=new LinearLayout.LayoutParams(0,-2,1); d2.leftMargin=dp(8);
+                row.addView(disc,d2);
+            }
+            card.addView(row,lp(-1,-2,12));
+            // 平台内搜索
+            LinearLayout searchRow=new LinearLayout(this);
+            EditText q=input("在"+svc.name+"搜索…",false);
+            Button go=btn("搜索",CARD2,TEXT); go.setTextSize(13);
+            go.setOnClickListener(v->{
+                String text=q.getText().toString().trim();
+                if(text.isEmpty()){ toast("先输入要搜的内容"); return; }
+                showConnectorWeb(svc, svc.searchLink(text));
+            });
+            searchRow.addView(q,new LinearLayout.LayoutParams(0,-2,1));
+            LinearLayout.LayoutParams g2=new LinearLayout.LayoutParams(-2,-2); g2.leftMargin=dp(8);
+            searchRow.addView(go,g2);
+            card.addView(searchRow,lp(-1,-2,10));
+            col.addView(card,lp(-1,-2,14));
+        }
+        col.addView(tv("说明：这些平台的个人账号大多没有开放 API，直连方式是官方网页登录（你自己登录）+ App 跳转 + 官方搜索链接。"
+            +"我不会收集密码、不会绕过验证码，也不会替你下单/付款/发布——那些动作都在平台自己的页面由你确认。"
+            +"微博/淘宝/京东/支付宝的官方 API Key 可在「设置」里选填。",13,SUB,false),lp(-1,-2,16));
+        setPage("connectors",shell("连接器",page(col)));
+    }
+    void openNativeApp(Connectors.Service svc){
+        Intent launch=getPackageManager().getLaunchIntentForPackage(svc.pkg);
+        if(launch!=null){ startActivity(launch); return; }
+        // 没装 App：打开官方网页
+        toast("没检测到"+svc.name+" App，打开官方网页");
+        showConnectorWeb(svc, svc.homeUrl);
+    }
+    void showConnectorWeb(Connectors.Service svc,String url){
+        LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BG);
+        LinearLayout bar=new LinearLayout(this); bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(10),dp(8),dp(10),dp(8));
+        Button back=btn("← 连接器",CARD,TEXT); back.setTextSize(13);
+        back.setOnClickListener(v->showConnectors());
+        bar.addView(back);
+        bar.addView(tv(svc.icon+" "+svc.name,16,TEXT,true),new LinearLayout.LayoutParams(0,-2,1));
+        Button app=btn("打开 App",CARD,TEXT); app.setTextSize(13);
+        app.setOnClickListener(v->openNativeApp(svc));
+        bar.addView(app);
+        root.addView(bar);
+        WebView web=new WebView(this);
+        web.getSettings().setJavaScriptEnabled(true);
+        web.getSettings().setDomStorageEnabled(true);
+        web.getSettings().setUserAgentString(
+            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36");
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web,true);
+        web.setWebViewClient(new WebViewClient());
+        web.setWebChromeClient(new WebChromeClient());
+        root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout bottom=new LinearLayout(this); bottom.setPadding(dp(12),dp(8),dp(12),dp(10));
+        Button confirm=btn(store.connectorConnected(svc.id)?"✓ 已连接（点此刷新状态）":"我已登录，完成连接",PRIMARY,ON_PRIMARY);
+        confirm.setOnClickListener(v->{
+            CookieManager.getInstance().flush();
+            store.setConnectorConnected(svc.id,true);
+            store.addFeed("🧩","已连接"+svc.name,"伙伴现在可以帮你在"+svc.name+"搜索和打开页面了。");
+            toast("✅ "+svc.name+" 已连接");
+            showConnectors();
+        });
+        bottom.addView(confirm,new LinearLayout.LayoutParams(-1,-2));
+        root.addView(bottom);
+        setPage("connectors",root);
+        web.loadUrl(url);
+    }
+
     // ================= 设置 =================
     void showSettings(){
         LinearLayout col=new LinearLayout(this);
@@ -1183,7 +1289,36 @@ public class MainActivity extends Activity {
             ed.apply(); toast("已保存，去和伙伴聊天吧");
         });
         col.addView(save,lp(-1,-2,20));
-        col.addView(tv("关于：Ning 伙伴助手 v0.3.0。界面与 Muse 一致的左侧边栏（主聊天/动态/点子/目标/伙伴/协作项目/伙伴互联/设置），"
+        col.addView(tv("连接器官方 API（可选）",17,TEXT,true),lp(-1,-2,26));
+        col.addView(tv("微博/淘宝/京东/支付宝等开放平台的 AppKey/AppID 填在这里（自己申请，仅存本地）。不填也不影响「连接器」页的网页直连。",14,SUB,false),lp(-1,-2,6));
+        Map<String,EditText> apiFields=new HashMap<>();
+        String[][] apiSlots={{"weibo","微博 AppKey","https://open.weibo.com/"},
+            {"taobao","淘宝 AppKey","https://open.taobao.com/"},
+            {"jd","京东 AppKey","https://jos.jd.com/"},
+            {"alipay","支付宝 AppID","https://open.alipay.com/"}};
+        for(String[] slot:apiSlots){
+            LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(round(CARD,18)); card.setPadding(dp(16),dp(14),dp(16),dp(14));
+            card.addView(tv(slot[1],16,TEXT,true));
+            TextView link=tv("👉 申请："+slot[2],13,ACCENT,false);
+            final String url=slot[2];
+            link.setOnClickListener(v->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url))));
+            card.addView(link,lp(-1,-2,6));
+            EditText f=input("粘贴 "+slot[1]+"（可选）",false);
+            f.setText(store.prefs.getString("api_"+slot[0],""));
+            apiFields.put(slot[0],f);
+            card.addView(f,lp(-1,-2,10));
+            col.addView(card,lp(-1,-2,14));
+        }
+        Button saveApi=btn("保存 API 配置",CARD,TEXT);
+        saveApi.setOnClickListener(v->{
+            android.content.SharedPreferences.Editor ed=store.prefs.edit();
+            for(Map.Entry<String,EditText> e:apiFields.entrySet())
+                ed.putString("api_"+e.getKey(),e.getValue().getText().toString().trim());
+            ed.apply(); toast("API 配置已保存（仅存本地）");
+        });
+        col.addView(saveApi,lp(-1,-2,16));
+        col.addView(tv("关于：Ning 伙伴助手 v0.3.0。界面与 Muse 一致的左侧边栏（主聊天/动态/点子/目标/伙伴/协作项目/伙伴互联/连接器/设置），"
             +"伙伴由你自己创建，等于多个不同模型的 Ning 集成在一起，互相沟通、协作办公。"
             +"体验与架构为原创高仿实现，大脑是你自选的免费大模型。没填 Key 时把伙伴模型改成「演示模式」可先体验全部流程。",13,SUB,false),lp(-1,-2,16));
         setPage("settings",shell("设置",page(col)));
