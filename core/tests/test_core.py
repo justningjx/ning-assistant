@@ -36,8 +36,8 @@ class TestMemory(unittest.TestCase):
     def test_history_and_facts(self):
         with tempfile.TemporaryDirectory() as d:
             m = Memory(os.path.join(d, "m.db"))
-            m.add("小宁","user","你好"); m.add("小宁","assistant","你好呀")
-            self.assertEqual(len(m.history("小宁")), 2)
+            m.add("小白","user","你好"); m.add("小白","assistant","你好呀")
+            self.assertEqual(len(m.history("小白")), 2)
             m.remember("city","章丘"); self.assertEqual(m.recall("city"), "章丘")
 
 if __name__ == "__main__": unittest.main()
@@ -57,19 +57,19 @@ class TestAgentV2(unittest.TestCase):
     def test_agent_tool_loop_mock(self):
         with tempfile.TemporaryDirectory() as d:
             m=Memory(os.path.join(d,"m.db"))
-            r=run_agent(mock_partner("小宁"),"现在几点",memory=m)
+            r=run_agent(mock_partner("小白"),"现在几点",memory=m)
             self.assertIn("time",r["tools_used"])
             self.assertTrue(r["reply"])
     def test_remember_and_goals(self):
         with tempfile.TemporaryDirectory() as d:
             m=Memory(os.path.join(d,"m.db"))
-            r=run_agent(mock_partner("小宁"),"记住我喜欢喝茶",memory=m)
+            r=run_agent(mock_partner("小白"),"记住我喜欢喝茶",memory=m)
             self.assertIn("我喜欢喝茶",m.facts())
             gid=m.add_goal("学摄影"); m.goal_progress(gid,"拍了3张")
             self.assertEqual(m.goals()[0]["title"],"学摄影")
             self.assertIn("拍了3张",m.goals()[0]["notes"])
     def test_briefing_mock(self):
-        out=generate_briefing(mock_partner("小宁"),city="不存在的城市xyz")
+        out=generate_briefing(mock_partner("小白"),city="不存在的城市xyz")
         self.assertTrue(out)
 
 from ning.social import GroupChat, Project, SocialStore, run_project, generate_ideas, idea_to_project
@@ -97,7 +97,7 @@ class TestSocialV3(unittest.TestCase):
     def test_ideas_and_feed_store(self):
         with tempfile.TemporaryDirectory() as d:
             s=SocialStore(os.path.join(d,"social.json"))
-            ideas=generate_ideas(mock_partner("小宁"))
+            ideas=generate_ideas(mock_partner("小白"))
             self.assertEqual(len(ideas),4)
             pr=idea_to_project(ideas[0],[mock_partner("甲")])
             s.add_project(pr); s.add_idea(ideas[0].title,ideas[0].desc)
@@ -106,3 +106,18 @@ class TestSocialV3(unittest.TestCase):
             self.assertEqual(len(s2.projects),1)
             self.assertEqual(len(s2.ideas),1)
             self.assertEqual(s2.feed[0].title,"项目完成")
+
+from ning.connectors import CONNECTORS, by_name, connector_search, connector_open
+
+class TestConnectors(unittest.TestCase):
+    def test_ten_services(self):
+        self.assertEqual(len(CONNECTORS),10)
+        for name in ("微信","淘宝","京东","美团","支付宝","小红书","抖音","快手","微博","汽水音乐"):
+            self.assertIsNotNone(by_name(name),name)
+    def test_search_links_official(self):
+        self.assertIn("s.taobao.com",connector_search("淘宝","章丘铁锅"))
+        self.assertIn("search.jd.com",connector_search("京东","手表"))
+        self.assertIn("xiaohongshu.com",connector_search("小红书","故宫雪"))
+        self.assertIn("没有这个连接器",connector_search("不存在的平台","x"))
+    def test_open_link(self):
+        self.assertIn("weibo.com",connector_open("微博"))
