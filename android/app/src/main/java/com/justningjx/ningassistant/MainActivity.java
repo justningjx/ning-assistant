@@ -282,7 +282,7 @@ public class MainActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         ttsOn = store.prefs.getBoolean("tts_on",false);
         Birthdays.check(this); Birthdays.scheduleDaily(this); ChatClient.warmUp(store);
-        LocalModel.autoEnsure(this); // v0.7.2 本地小模型预配置：打开即自动后台下载启用，不用配置 // 生日本机检查：当天问候/提前一天提醒
+        LocalModel.autoEnsure(this); LocalModel.preloadResident(this); // v0.7.4 本地模型常驻内存 // v0.7.2 本地小模型预配置：打开即自动后台下载启用，不用配置 // 生日本机检查：当天问候/提前一天提醒
         speaker = new VoiceSpeaker(this, store); // 云端 CosyVoice 优先，系统朗读兜底
         FrameLayout root=new FrameLayout(this); root.setBackgroundColor(BG);
         appRoot=root;
@@ -751,6 +751,7 @@ public class MainActivity extends Activity {
         chatInput.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int a,int b,int c){}
             public void onTextChanged(CharSequence s,int a,int b,int c){
+                if(chatDraft.isEmpty() && s.length()>0){ ChatClient.warmUp(store); LocalModel.preloadResident(MainActivity.this); } // v0.7.4 预测预热：开始打字就预热连接+本地模型
                 chatDraft=s.toString();
                 boolean has=s.toString().trim().length()>0 || pendingImageBase64!=null;
                 micIcon.setIcon(has?"send":"mic",TEXT,has);
@@ -1036,6 +1037,7 @@ public class MainActivity extends Activity {
      * holder 非空时流式更新聊天泡（首字前保持三点打字气泡）；
      * trackTask 时同步更新浮动任务卡步骤；通话中同步更新通话状态胶囊。
      */
+    volatile String raceCloudOut=null; // v0.7.4 竞速云端胜出结果
     String agentLoop(Store.Conversation c,String image,ReplyHolder holder,
                      java.util.function.BooleanSupplier cancelled,
                      boolean trackTask,int epoch) throws Exception {
@@ -1052,16 +1054,76 @@ public class MainActivity extends Activity {
                     if(holder!=null) runOnUiThread(()->ensureReplyBubble(holder,direct));
                     return direct;
                 }
-                // v0.7.2 本地小模型：简单开放问题本地答（更快、没网也能聊，含通话）；
-                // 复杂/需联网/本地失败自动落到下面云端大模型，用户无感。
-                if(LocalModel.suitable(last[1]) && LocalModel.ready(this)){
-                    if(trackTask) runOnUiThread(()->updateTask(epoch,"小白","本地思考中"));
+                // v0.7.4 回答缓存：相同问题秒回
+                String cached=ChatClient.cacheGet(store,last[1]);
+                if(cached!=null){
+                    c.messages.add(new String[]{"assistant",cached}); store.upsertConversation(c);
+                    java.util.function.Consumer<String> sinkC=earlySpeakSink; if(sinkC!=null) sinkC.accept(cached);
+                    if(holder!=null) runOnUiThread(()->ensureReplyBubble(holder,cached));
+                    return cached;
+                }
+                // v0.7.4 并行竞速：本地小模型与云端同时跑，谁先回用谁（云端先出首字/本地先答完）
+                if(LocalModel.suitable(last[1]) && LocalModel.ready(this) && ChatClient.cloudReady(store)){
+                    if(trackTask) runOnUiThread(()->updateTask(epoch,"小白","本地与云端竞速中"));
+                    final java.util.concurrent.atomic.AtomicInteger decided=new java.util.concurrent.atomic.AtomicInteger(0); //1本地 2云端
+                    final String[] localOut={null}, cloudOut={null}; final Exception[] cloudErr={null};
+                    final boolean[] localDone={false}, cloudDone={false};
+                    final java.util.List<String[]> histCopy=new ArrayList<>(c.messages);
+                    final long[] lastUiR={0};
+                    Thread cloudTh=new Thread(()->{
+                        try{ cloudOut[0]=ChatClient.chat(store,histCopy,null,partial->{
+                            if(decided.get()==1) return;
+                            if(decided.compareAndSet(0,2)) LocalModel.cancelGenerate(); // 云端先出首字，停本地
+                            if(decided.get()!=2) return;
+                            java.util.function.Consumer<String> sink=earlySpeakSink;
+                            if(sink!=null && !cancelled.getAsBoolean()) sink.accept(partial);
+                            long now=System.currentTimeMillis();
+                            if(lastUiR[0]!=0 && now-lastUiR[0]<30) return; lastUiR[0]=now;
+                            runOnUiThread(()->{ if(cancelled.getAsBoolean()) return;
+                                String d=Tools.stripProtocol(partial);
+                                if(!d.isEmpty()){ setMascotState(XiaobaiView.State.TALKING); setWorkStatus("正在回复");
+                                    if(holder!=null) ensureReplyBubble(holder,d); }
+                                scrollChat(); });
+                        }); }catch(Exception e){ cloudErr[0]=e; }
+                        cloudDone[0]=true;
+                    },"xiaobai-race-cloud"); cloudTh.setDaemon(true);
+                    Thread localTh=new Thread(()->{
+                        String r=LocalModel.answer(this,histCopy,last[1],callActive);
+                        if(r!=null){ localOut[0]=r;
+                            if(decided.compareAndSet(0,1)) ChatClient.cancelActive(); } // 本地先答完，断云端
+                        localDone[0]=true;
+                    },"xiaobai-race-local"); localTh.setDaemon(true);
+                    cloudTh.start(); localTh.start();
+                    while(decided.get()==0 && !(localDone[0]&&cloudDone[0]) && !cancelled.getAsBoolean()){
+                        try{ Thread.sleep(15); }catch(InterruptedException e){ break; } }
+                    if(decided.get()==1){
+                        try{ localTh.join(3000); }catch(Exception ignored){}
+                        String local=localOut[0];
+                        if(local!=null && !cancelled.getAsBoolean()){
+                            ChatClient.cachePut(store,last[1],local);
+                            c.messages.add(new String[]{"assistant",local}); store.upsertConversation(c);
+                            java.util.function.Consumer<String> sink2=earlySpeakSink; if(sink2!=null) sink2.accept(local);
+                            if(holder!=null) runOnUiThread(()->ensureReplyBubble(holder,local));
+                            return local;
+                        }
+                    }
+                    if(decided.get()==2){
+                        try{ cloudTh.join(120000); }catch(Exception ignored){}
+                        if(cloudOut[0]!=null){ raceCloudOut=cloudOut[0]; }
+                        else if(localOut[0]!=null){ // 云端赢了首字却断了，本地兜底
+                            c.messages.add(new String[]{"assistant",localOut[0]}); store.upsertConversation(c);
+                            if(holder!=null) runOnUiThread(()->ensureReplyBubble(holder,localOut[0]));
+                            return localOut[0];
+                        }
+                    }
+                    // 都没赢（本地不适合产出/云端首字前失败）：落到下面正常云端流程
+                } else if(LocalModel.suitable(last[1]) && LocalModel.ready(this)){
+                    // 无云端 Key 时本地直答
                     String local=LocalModel.answer(this,c.messages,last[1],callActive);
                     if(local!=null && !cancelled.getAsBoolean()){
-                        c.messages.add(new String[]{"assistant",local});
-                        store.upsertConversation(c);
-                        java.util.function.Consumer<String> sink2=earlySpeakSink;
-                        if(sink2!=null) sink2.accept(local);
+                        ChatClient.cachePut(store,last[1],local);
+                        c.messages.add(new String[]{"assistant",local}); store.upsertConversation(c);
+                        java.util.function.Consumer<String> sink2=earlySpeakSink; if(sink2!=null) sink2.accept(local);
                         if(holder!=null) runOnUiThread(()->ensureReplyBubble(holder,local));
                         return local;
                     }
@@ -1073,12 +1135,13 @@ public class MainActivity extends Activity {
             if(cancelled.getAsBoolean()) throw new Exception("已停止");
             final boolean first = step==0;
             final long[] lastUi={0};
-            out=ChatClient.chat(store,new ArrayList<>(c.messages),first?image:null,partial->{
+            if(first && raceCloudOut!=null){ out=raceCloudOut; raceCloudOut=null; }
+            else out=ChatClient.chat(store,new ArrayList<>(c.messages),first?image:null,partial->{
                 // v0.6.2：通话逐句早播（不等全文）；聊天 UI 节流 60ms 防逐 token 卡顿，首字立即显示
                 java.util.function.Consumer<String> sink=earlySpeakSink;
                 if(sink!=null && !cancelled.getAsBoolean()) sink.accept(partial);
                 long now=System.currentTimeMillis();
-                if(lastUi[0]!=0 && now-lastUi[0]<60) return;
+                if(lastUi[0]!=0 && now-lastUi[0]<30) return; // v0.7.4 流式首字更快上屏
                 lastUi[0]=now;
                 runOnUiThread(()->{
                     if(cancelled.getAsBoolean()) return;
@@ -1112,6 +1175,7 @@ public class MainActivity extends Activity {
                 }
                 c.messages.add(new String[]{"assistant",out});
                 store.upsertConversation(c);
+                if(first && image==null && c.messages.size()>=2) ChatClient.cachePut(store,c.messages.get(c.messages.size()-2)[1],Tools.stripProtocol(out));
                 return out;
             }
             c.messages.add(new String[]{"assistant",out});
@@ -1511,6 +1575,10 @@ public class MainActivity extends Activity {
     void vadTurn(byte[] wav){
         if(vadBusy || !callActive || callMuted) return;
         vadBusy=true;
+        // v0.7.4 人一停说话立马本地应声（不等转写/大模型），应完再干活、结果随后汇报
+        final EarlySpeaker earlyInstant=new EarlySpeaker(callEpoch);
+        earlyInstant.ack("好嘞。");
+        runOnUiThread(()->{ setMascotState(XiaobaiView.State.TALKING); setCallState("说话中"); });
         if(vadListener!=null) vadListener.setPaused(true);
         final int epoch=callEpoch;
         Thread worker=new Thread(()->{
@@ -1524,8 +1592,7 @@ public class MainActivity extends Activity {
                 store.upsertConversation(c);
                 runOnUiThread(()->setMascotState(XiaobaiView.State.THINKING));
                 String display="";
-                EarlySpeaker early=new EarlySpeaker(epoch);
-                early.ack(callAckFor(text)); // 先应一句，再工作（并行播放不阻塞）
+                EarlySpeaker early=earlyInstant; // 已即时应声，不再重复应
                 try{
                     earlySpeakSink=early::accept;
                     String out=agentLoop(c,null,null,()->epoch!=callEpoch || !callActive,false,epoch);
@@ -1543,6 +1610,7 @@ public class MainActivity extends Activity {
                 if(callActive && epoch==callEpoch) early.finish(say);
                 else early.abandon();
             }catch(Exception e){
+                earlyInstant.abandon();
                 if(epoch!=callEpoch || !callActive) return;
                 final String msg=e.getMessage()==null?"没听清，再说一次。":e.getMessage();
                 if(speaker!=null && callActive) speaker.speakBlocking(msg,callSpeakListener());

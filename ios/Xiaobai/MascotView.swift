@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 小白形象 v0.7.2：真实毛茸茸全身图样子不变，按状态像真人来回变。
+/// 小白形象 v0.7.4 互动精细化：扫视眼神、连眨、微笑、呼吸深浅、手臂滞后；原 v0.7.2：真实毛茸茸全身图样子不变，按状态像真人来回变。
 /// 闲时全身无道具、说话张嘴手势、工作(working)小圆圈戴耳机抱电脑打字、开心蹦跳；平滑交叉淡入。
 /// 动画只做整图变换，样子不变；v0.6.7 动作自然化：非对称呼吸、相位错开、
 /// 伪随机小动作（歪头/小跳/伸懒腰/点头/挥手感）、说话音节包络，缓入缓出不生硬。
@@ -60,10 +60,14 @@ struct MascotView: View {
             }
         }
         // 真图切片层参数：眨眼/嘴巴/手臂，全部裁自同一张真图，绝不重绘
-        let blinkP = (t.truncatingRemainder(dividingBy: 3.7)) / 0.22
-        let blink = blinkP < 1 ? sin(blinkP * .pi) : 0.0
+        let blinkCycle = t.truncatingRemainder(dividingBy: 3.7)
+        let blinkP = blinkCycle / 0.22
+        let blink2P = (blinkCycle - 0.31) / 0.22 // 偶尔连眨
+        let blink = max(blinkP < 1 ? sin(blinkP * .pi) : 0.0, hash(floor(t / 3.7)) < 0.18 && blink2P > 0 && blink2P < 1 ? sin(blink2P * .pi) * 0.9 : 0.0)
+        let gaze = sin(t * 0.37) * size * 0.008 // 眼神缓漂扫视
+        let smile = 0.3 + 0.2 * sin(t * 0.23) // 微表情笑意缓变
         let mouth = 0.08 // 说话张嘴由安卓/通话层驱动；iOS working=思考工作，嘴巴安静
-        let armSwing = sin(t * 1.9 + 0.9) * 2.2 // v0.7.2 小幅绕肩摆，不黏肚子不拉变形
+        let armSwing = sin(t * 1.9 + 0.9) * 2.2 + sin(t * 3.4 + 1.0) * 0.7 // 手势次级律动，胳膊独立不黏肚子 // v0.7.2 小幅绕肩摆，不黏肚子不拉变形
         return ZStack {
           Group {
             if !fullBody {
@@ -81,11 +85,11 @@ struct MascotView: View {
             // 眼睛切片：眨眼压扁（裁自真图）
             patch(x: 0.30, y: fullBody ? 0.17 : 0.28, w: 0.40, h: 0.11)
                 .scaleEffect(x: 1, y: 1 - blink * 0.8, anchor: UnitPoint(x: 0.5, y: 0.5))
-                .offset(x: tx, y: ty + (fullBody ? 0 : size * 0.06))
+                .offset(x: tx + gaze, y: ty + (fullBody ? 0 : size * 0.06))
                 .rotationEffect(.degrees(rot), anchor: UnitPoint(x: 0.5, y: 0.92))
             // 嘴巴切片：说话张合
             patch(x: 0.42, y: fullBody ? 0.235 : 0.38, w: 0.16, h: 0.06)
-                .scaleEffect(x: 1 + mouth * 0.08, y: 1 + mouth * 0.5, anchor: UnitPoint(x: 0.5, y: 0.3))
+                .scaleEffect(x: 1 + mouth * 0.08 + smile * 0.06, y: 1 + mouth * 0.5, anchor: UnitPoint(x: 0.5, y: 0.3)) // 微笑嘴角
                 .offset(x: tx, y: ty + (fullBody ? 0 : size * 0.06))
             // 左臂切片：肩部为轴摆动
             patch(x: 0.0, y: fullBody ? 0.44 : 0.58, w: 0.17, h: 0.34)

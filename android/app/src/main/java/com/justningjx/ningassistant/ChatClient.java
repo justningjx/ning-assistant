@@ -17,6 +17,79 @@ import java.text.SimpleDateFormat;
 
 /** OpenAI 兼容聊天客户端：支持 SSE 流式输出与图片（视觉模型）。 */
 public class ChatClient {
+    static { // v0.7.4 连接复用：keep-alive 连接池，省重复 TLS 握手
+        System.setProperty("http.keepAlive", "true");
+        System.setProperty("http.maxConnections", "8");
+    }
+    // ---- v0.7.4 自动选最快：记录各服务商首字延迟(EMA)，太慢自动切已配置的国内直连快模型 ----
+    static long ttftEma(Store store, String provId){ return store.prefs.getLong("ttft_"+provId, 0); }
+    static void recordTtft(Store store, String provId, long ms){
+        long old=ttftEma(store,provId);
+        store.prefs.edit().putLong("ttft_"+provId, old==0?ms:(old*3+ms)/4).apply();
+    }
+    static String fastModelOf(String provId){
+        switch(provId){
+            case "siliconflow": return "Qwen/Qwen2.5-7B-Instruct";
+            case "zhipu": return "glm-4.7-flash";
+            case "gemini": return "gemini-2.0-flash-lite";
+            case "groq": return "llama-3.1-8b-instant";
+            case "modelscope": return "Qwen/Qwen3-8B";
+            case "dashscope": return "qwen-turbo";
+            case "ark": return "doubao-seed-2.0-mini";
+            case "qianfan": return "ernie-speed-8k";
+            case "hunyuan": return "hunyuan-lite";
+            case "openrouter": return "qwen/qwen3-8b:free";
+            default: return null;
+        }
+    }
+    static boolean slowModel(String m){
+        String x=m==null?"":m.toLowerCase();
+        return x.contains("r1")||x.contains("qwq")||x.contains("thinking")||x.contains("reasoning")||x.contains("z1")||x.contains("235b")||x.contains("480b")||x.contains("max");
+    }
+    /** 本次请求实际用的服务商+模型：推理慢模型在通话/实测太慢时自动换同家快模型；
+     *  当前家首字实测>6秒且已配置国内直连快家时自动切过去（不改用户设置）。 */
+    static String[] route(Store store, boolean needVision){
+        Providers.Provider cur=Providers.byId(store.providerId());
+        String model=store.model();
+        long ema=ttftEma(store,cur.id);
+        if((voiceFast||ema>3500) && slowModel(model) && fastModelOf(cur.id)!=null) model=fastModelOf(cur.id);
+        if(ema>6000 && (!needVision || cur.vision)){
+            for(String id:new String[]{"siliconflow","zhipu","qianfan","hunyuan","modelscope"}){
+                if(id.equals(cur.id)) continue;
+                Providers.Provider alt=Providers.byId(id);
+                if(needVision && !alt.vision) continue;
+                if(!store.apiKey(id).isEmpty() && (ttftEma(store,id)==0 || ttftEma(store,id)<ema))
+                    return new String[]{id, fastModelOf(id)};
+            }
+        }
+        return new String[]{cur.id, model};
+    }
+    public static boolean cloudReady(Store store){
+        Providers.Provider prov=Providers.byId(store.providerId());
+        if(prov.id.equals("mock")) return false;
+        return prov.id.equals("ollama") || !store.apiKey(prov.id).isEmpty();
+    }
+    // ---- v0.7.4 回答缓存：相同问题秒回（时效类不缓存，7天过期，最多100条）----
+    static String cacheKey(String q){
+        if(q==null) return null;
+        String s=q.trim().replaceAll("[\\s，。！？!?、,.；;：:]+","");
+        if(s.length()<4||s.length()>120) return null;
+        if(s.matches(".*(天气|新闻|今天|明天|昨天|现在|几点|日期|星期|价格|多少钱|股价|最新|提醒|打开|查一下|搜索).*")) return null;
+        return "ans_"+Integer.toHexString(s.hashCode())+"_"+s.length();
+    }
+    public static String cacheGet(Store store,String q){
+        String k=cacheKey(q); if(k==null) return null;
+        String v=store.prefs.getString(k,null); if(v==null) return null;
+        int i=v.indexOf('\n'); if(i<0) return null;
+        long at=0; try{ at=Long.parseLong(v.substring(0,i)); }catch(Exception ignored){}
+        if(System.currentTimeMillis()-at>7L*86400000) return null;
+        return v.substring(i+1);
+    }
+    public static void cachePut(Store store,String q,String ans){
+        String k=cacheKey(q);
+        if(k==null||ans==null||ans.trim().length()<4||ans.contains("[[TOOL")||ans.contains("[[OPTIONS")) return;
+        store.prefs.edit().putString(k,System.currentTimeMillis()+"\n"+ans.trim()).apply();
+    }
     public interface OnToken { void token(String partial); }
     /** 当前进行中的连接，任务卡「停止」时断开（真实取消请求）。 */
     public static volatile HttpURLConnection activeConnection;
@@ -43,6 +116,7 @@ public class ChatClient {
         if(prov.base!=null && !prov.base.isEmpty()) bases.add(prov.base);
         Providers.Provider stt=SttClient.pick(store);
         if(stt!=null && stt.base!=null && !stt.base.isEmpty()) bases.add(stt.base);
+        bases.add("https://api.siliconflow.cn/v1"); // 语音合成域名一并预热
         for(String base:bases){
             Thread th=new Thread(()->{
                 try{
@@ -52,7 +126,7 @@ public class ChatClient {
                     c.setConnectTimeout(5000); c.setReadTimeout(5000);
                     c.setRequestMethod("HEAD");
                     c.setRequestProperty("Connection","keep-alive");
-                    c.getResponseCode(); c.getInputStream().close();
+                    try{ c.getResponseCode(); java.io.InputStream in=c.getInputStream(); byte[] b=new byte[1024]; while(in.read(b)>0){} in.close(); }catch(Exception e2){ try{ if(c.getErrorStream()!=null) c.getErrorStream().close(); }catch(Exception ignored2){} } // 读完关闭，连接回池复用
                 }catch(Exception ignored){}
             },"xiaobai-warmup");
             th.setDaemon(true); th.start();
@@ -100,7 +174,8 @@ public class ChatClient {
     /** 自定义系统提示版：简报 / 点子 / 空间生成等内部任务用。 */
     public static String chatCustom(Store store, String system,
                               List<String[]> history, String imageBase64, OnToken onToken) throws Exception {
-        Providers.Provider prov = Providers.byId(store.providerId());
+        String[] rt = route(store, imageBase64!=null); // v0.7.4 自动选最快
+        Providers.Provider prov = Providers.byId(rt[0]);
         if(prov.id.equals("mock")) return mockReply(history, onToken);
         String key = store.apiKey(prov.id);
         if(!prov.id.equals("ollama") && key.isEmpty())
@@ -133,7 +208,7 @@ public class ChatClient {
         Fail last=null;
         for(int attempt=0;attempt<2;attempt++){
             if(epoch!=cancelEpoch) throw new Exception("已停止。");
-            try{ return attemptOnce(store,prov,base,key,msgs,true,onToken); }
+            try{ return attemptOnce(store,prov,base,key,rt[1],msgs,true,onToken); }
             catch(Fail f){
                 last=f;
                 if(epoch!=cancelEpoch) throw new Exception("已停止。");
@@ -142,7 +217,7 @@ public class ChatClient {
             }
         }
         if(epoch!=cancelEpoch) throw new Exception("已停止。");
-        try{ return attemptOnce(store,prov,base,key,msgs,false,onToken); }
+        try{ return attemptOnce(store,prov,base,key,rt[1],msgs,false,onToken); }
         catch(Fail f){ throw new Exception(epoch!=cancelEpoch?"已停止。":f.getMessage()); }
     }
 
@@ -151,10 +226,11 @@ public class ChatClient {
         Fail(String msg,boolean retryable){ super(msg); this.retryable=retryable; }
     }
 
-    static String attemptOnce(Store store,Providers.Provider prov,String base,String key,
+    static String attemptOnce(Store store,Providers.Provider prov,String base,String key,String model,
                               JSONArray msgs,boolean stream,OnToken onToken) throws Exception {
-        JSONObject body = new JSONObject().put("model",store.model()).put("messages",msgs).put("stream",stream).put("max_tokens",voiceFast?320:900); // v0.7.0 通话限长320，防长篇拖尾
-        if(prov.id.equals("siliconflow")||prov.id.equals("zhipu")) body.put("enable_thinking",false); // 关推理思考拖尾
+        final long reqAt=System.currentTimeMillis(); final boolean[] firstTok={false};
+        JSONObject body = new JSONObject().put("model",model).put("messages",msgs).put("stream",stream).put("max_tokens",voiceFast?320:900); // v0.7.0 通话限长320，防长篇拖尾
+        if(prov.id.equals("siliconflow")||prov.id.equals("zhipu")||prov.id.equals("modelscope")) body.put("enable_thinking",false); // 关推理思考拖尾
         HttpURLConnection c = (HttpURLConnection)new URL(base+"/chat/completions").openConnection();
         activeConnection=c;
         c.setRequestMethod("POST"); c.setConnectTimeout(8000); c.setReadTimeout(60000);
@@ -198,7 +274,7 @@ public class ChatClient {
         StringBuilder nativeName = new StringBuilder();
         StringBuilder nativeArgs = new StringBuilder();
         try{
-            BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8));
+            BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8), 8192);
             String line;
             while((line=br.readLine())!=null){
                 line=line.trim();
@@ -231,6 +307,7 @@ public class ChatClient {
                     if(!think.isEmpty()) reasoning.append(think);
                     String piece = JsonText.str(delta,"content","");
                     if(!piece.isEmpty()){
+                        if(!firstTok[0]){ firstTok[0]=true; recordTtft(store,prov.id,System.currentTimeMillis()-reqAt); }
                         full.append(piece);
                         if(onToken!=null) onToken.token(JsonText.clean(full.toString()));
                     }

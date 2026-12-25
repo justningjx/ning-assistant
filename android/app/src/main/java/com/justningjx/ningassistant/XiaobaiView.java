@@ -14,7 +14,7 @@ import java.io.InputStream;
 import java.util.Random;
 
 /**
- * 小白动态形象 v0.7.2 全面排查：每处出现（顶栏/通话/空状态/设置/侧边栏/惊喜/互联）统一同一套动作。
+ * 小白动态形象 v0.7.4 互动精细化像真人：微表情眼神嘴型手势头部重心呼吸眨眼节奏、说话律动、聆听反应、随机小动作、状态过渡全面细腻；原 v0.7.2 全面排查：每处出现（顶栏/通话/空状态/设置/侧边栏/惊喜/互联）统一同一套动作。
  * v0.7.2 修胳膊黏连：旧版胳膊整片平移且半程往肚子里挤、权重带到肚皮；现改胶囊权重只罩胳膊本身、
  * 绕肩关节真旋转、常驻微外摆留间隙，肚子不跟动；整体幅度收小不拉变形，像真人。原 v0.6.8：真实毛茸茸全身图样子绝对不变，按状态像真人来回变。
  * 闲时全身无道具、聆听侧头、说话张嘴手势、思考歪头、工作(THINKING)小圆圈戴耳机抱电脑打字、开心蹦跳；状态平滑交叉淡入。
@@ -63,7 +63,11 @@ public class XiaobaiView extends FrameLayout {
     private int gesture = -1; private double gestureStart = 0, gestureDur = 1, nextGestureAt = 3 + Math.random() * 4;
     private float gestureDir = 1f;
     private double gestureEnv = 0; private int gestureKind = -1;
-    private double nextBlinkAt = 2, blinkStart = -9;
+    private double nextBlinkAt = 2, blinkStart = -9, blinkDur = 0.24; private boolean doubleBlink = false;
+    // v0.7.4 微表情/眼神：扫视(saccade)快跳+停留、微笑/脸颊、嘴型宽窄、弹簧次级运动
+    private float gazeX = 0, gazeY = 0, gazeTX = 0, gazeTY = 0; private double nextGazeAt = 1;
+    private float smileCur = 0, velRot = 0, velTx = 0, velTy = 0, armVelL = 0, armVelR = 0, headVel = 0, headCur = 0;
+    private double nextNodAt = 2, nodStart = -9; private float breathDepth = 1f;
     // 说话音量包络：外部脉冲（TTS onRangeStart）+ 内部音节模拟，平滑衰减
     private static volatile float voicePulse = 0f;
     private float voiceLevel = 0f;
@@ -74,7 +78,7 @@ public class XiaobaiView extends FrameLayout {
         "嘿嘿，我在呢", "戳我干嘛呀", "今天也要加油哦", "有什么事交给我？",
         "我胖乎乎的，很可靠", "想我了吗？", "陪你聊天最开心了", "点子、目标、简报，都交给我"};
     private final Runnable tick = new Runnable() {
-        public void run() { step(); handler.postDelayed(this, 33); }
+        public void run() { step(); handler.postDelayed(this, 24); }
     };
 
     public XiaobaiView(Context c) {
@@ -227,6 +231,12 @@ public class XiaobaiView extends FrameLayout {
     private static float approach(float cur, float target, double dt, double k) {
         return cur + (target - cur) * (float) (1 - Math.exp(-k * dt));
     }
+    /** 二阶弹簧：带速度的次级运动（头/手臂滞后回弹，像真人肌肉感），返回新位置，vel[0] 更新。 */
+    private static float spring(float cur, float target, float[] vel, double dt, double stiff, double damp) {
+        double acc = stiff * (target - cur) - damp * vel[0];
+        vel[0] += (float) (acc * dt);
+        return cur + vel[0] * (float) dt;
+    }
 
     /** 整图变换动画：样子不变，只动起来；动作自然不生硬。 */
     private void step() {
@@ -252,7 +262,7 @@ public class XiaobaiView extends FrameLayout {
         pokeScale = approach(pokeScale, pokeTarget, dt, pokeTarget < 1f ? 22 : 9); // 按下快、回弹带一点弹性感
 
         // 基础层（所有状态共享，衔接不断）：呼吸 + 重心，相位错开、周期互质
-        double br = breath(t);
+        breathDepth = approach(breathDepth, 0.82f + 0.35f * (float) (0.5 + 0.5 * Math.sin(t * 0.23 + seed)), dt, 0.4); double br = breath(t) * breathDepth * (gestureKind == 5 ? 1 + gestureEnv * 0.9 : 1); // 呼吸深浅缓变+叹气深呼吸
         float rot = (float) (Math.sin(t * 0.83 + 1.3) * 1.1);            // 缓慢晃，周期~7.6s
         float tx = (float) (Math.sin(t * 0.83 + 0.55) * W * 0.009);      // 重心滞后于倾斜，像真人
         float ty = (float) (-br * H * 0.004);
@@ -264,7 +274,7 @@ public class XiaobaiView extends FrameLayout {
                 rot += (float) (Math.sin(t * 0.47) * 0.7);
                 // 随机小动作：间隔随机、种类随机、方向随机，包络缓入缓出
                 if (gesture < 0 && t > nextGestureAt) {
-                    gesture = rnd.nextInt(5);
+                    gesture = rnd.nextInt(8);
                     gestureStart = t;
                     gestureDur = 1.4 + rnd.nextDouble() * 1.1;
                     gestureDir = rnd.nextBoolean() ? 1f : -1f;
@@ -280,7 +290,10 @@ public class XiaobaiView extends FrameLayout {
                             case 1: ty -= H * 0.022f * (float) (env * env); sy += 0.02f * (float) env; break;                  // 小跳
                             case 2: sy += 0.025f * (float) env; sx -= 0.011f * (float) env; ty -= H * 0.008f * (float) env; break; // 伸懒腰
                             case 3: ty += H * 0.016f * (float) (Math.sin(gp * Math.PI * 4) * env); break;                       // 点两下头
-                            default: rot += gestureDir * (2.4f + (float) Math.sin(t * 9) * 1.3f) * (float) env; ty -= H * 0.015f * (float) env; break; // 挥手感
+                            case 4: rot += gestureDir * (2.4f + (float) Math.sin(t * 9) * 1.3f) * (float) env; ty -= H * 0.015f * (float) env; break; // 挥手感
+                            case 5: ty += H * 0.010f * (float) env; rot += gestureDir * 1.2f * (float) env; break; // 叹气：深呼吸+肩膀一沉
+                            case 6: tx += gestureDir * W * 0.020f * (float) env; rot += gestureDir * 1.8f * (float) env; ty -= H * 0.006f * (float) (env * env); break; // 重心换脚站
+                            default: rot += gestureDir * 2.0f * (float) env; ty += H * 0.008f * (float) (Math.sin(gp * Math.PI * 2) * env); break; // 歪头微笑
                         }
                     }
                 }
@@ -288,8 +301,10 @@ public class XiaobaiView extends FrameLayout {
             }
             case LISTENING: {
                 rot += 2.4f + (float) (Math.sin(t * 0.9 + 0.8) * 0.8);       // 侧头倾听
-                double nod = Math.pow(Math.max(0, Math.sin(t * 1.9 + 0.4)), 2); // 点头有停顿感
-                ty += (float) (nod * H * 0.011);
+                if (t > nextNodAt) { nodStart = t; nextNodAt = t + 1.6 + rnd.nextDouble() * 2.4; } // 随机附和点头，不机械
+                double nodP = (t - nodStart) / 0.55;
+                double nod = nodP >= 0 && nodP < 1 ? Math.sin(nodP * Math.PI * 2) * Math.sin(nodP * Math.PI) : 0;
+                ty += (float) (nod * H * 0.013); rot += (float) (nod * 0.7);
                 break;
             }
             case THINKING: {
@@ -327,14 +342,34 @@ public class XiaobaiView extends FrameLayout {
             }
         }
         // ---- 切片分层动作（真图网格形变，静止恒等=原图）----
-        if (t > nextBlinkAt) { blinkStart = t; nextBlinkAt = t + 2.2 + rnd.nextDouble() * 3.2; }
-        double blinkP = (t - blinkStart) / 0.22;
-        img.blink = (blinkP >= 0 && blinkP < 1) ? (float) Math.sin(blinkP * Math.PI) : 0f;
+        if (t > nextBlinkAt) { blinkStart = t; blinkDur = state == State.SLEEPY ? 0.5 : 0.19 + rnd.nextDouble() * 0.09;
+            doubleBlink = rnd.nextDouble() < 0.18; nextBlinkAt = t + (state == State.TALKING ? 1.6 : 2.2) + rnd.nextDouble() * 3.4; }
+        double blinkP = (t - blinkStart) / blinkDur;
+        // 眨眼不对称：闭得快、睁得慢；偶尔连眨两下，像真人
+        java.util.function.DoubleUnaryOperator blinkCurve = pp -> pp < 0 || pp >= 1 ? 0 : (pp < 0.38 ? Math.sin(pp / 0.38 * Math.PI / 2) : Math.cos((pp - 0.38) / 0.62 * Math.PI / 2));
+        img.blink = (float) Math.max(blinkCurve.applyAsDouble(blinkP), doubleBlink ? blinkCurve.applyAsDouble((t - blinkStart - blinkDur - 0.09) / blinkDur) * 0.9 : 0);
         if (state == State.HAPPY) img.blink = Math.max(img.blink, 0.55f); // 开心弯眼
         if (state == State.SLEEPY) img.blink = Math.max(img.blink, 0.8f);
-        img.mouth = state == State.TALKING ? (float) Math.max(voiceLevel, 0.35 + 0.4 * Math.abs(Math.sin(t * 6.1))) : (state == State.HAPPY ? 0.45f : 0.06f + (float) Math.max(0, Math.sin(t * 0.9)) * 0.05f);
-        img.lookX = (float) (Math.sin(t * 0.37 + seed) * 0.5 + (gestureKind == 0 ? gestureDir * gestureEnv : 0));
-        img.lookY = (float) (Math.sin(t * 0.53) * 0.3 + (state == State.THINKING ? -0.5 : 0));
+        // 眼神扫视：目标随机、快跳过去再停留；聆听看对方、思考飘开、说话基本看对方
+        if (t > nextGazeAt) { nextGazeAt = t + 0.7 + rnd.nextDouble() * 1.9;
+            if (state == State.LISTENING || state == State.TALKING) { gazeTX = (float) (rnd.nextGaussian() * 0.16); gazeTY = (float) (rnd.nextGaussian() * 0.10); }
+            else if (state == State.THINKING) { gazeTX = (rnd.nextBoolean() ? 1 : -1) * (0.45f + rnd.nextFloat() * 0.4f); gazeTY = -0.35f - rnd.nextFloat() * 0.3f; }
+            else { gazeTX = (float) (rnd.nextGaussian() * 0.55); gazeTY = (float) (rnd.nextGaussian() * 0.28); } }
+        gazeX = approach(gazeX, gazeTX, dt, 16); gazeY = approach(gazeY, gazeTY, dt, 16); // 扫视快
+        img.lookX = gazeX + (gestureKind == 0 ? gestureDir * (float) gestureEnv * 0.7f : 0);
+        img.lookY = gazeY + (state == State.THINKING ? -0.25f : 0);
+        // 微表情：微笑/脸颊随状态缓变，点戳/开心笑意最浓，思考抿嘴
+        float smileT = state == State.HAPPY ? 1f : state == State.TALKING ? 0.45f : state == State.LISTENING ? 0.4f
+            : state == State.THINKING ? 0.05f : state == State.SLEEPY ? 0.15f : 0.3f + (gestureKind == 7 ? (float) gestureEnv * 0.5f : 0);
+        smileCur = approach(smileCur, smileT, dt, 3.5);
+        img.smile = smileCur; img.cheek = smileCur * 0.8f;
+        // 嘴型：说话开合与宽窄反相（音节感），音量大张大、停顿合上；闲时微笑弧
+        if (state == State.TALKING) {
+            double syl = 0.5 + 0.5 * Math.sin(t * 9.3 + Math.sin(t * 3.1) * 1.6);
+            double open = Math.max(voiceLevel * 1.15, syl * 0.5) * (0.35 + 0.65 * Math.max(voiceLevel, 0.35));
+            img.mouth = (float) Math.min(1, open);
+            img.mouthW = (float) (0.55 - open * 0.35 + smileCur * 0.25);
+        } else { img.mouth = state == State.HAPPY ? 0.4f : 0.05f + smileCur * 0.08f; img.mouthW = 0.4f + smileCur * 0.45f; }
         // 胳膊绕肩真旋转（弧度）：常驻微外摆与肚子留间隙，左右反相像真人走路/说话手势，绝不往肚子里挤
         float swing = (float) Math.sin(t * 1.9 + 0.9);
         float targetArmL = 0.065f + swing * 0.05f, targetArmR = -0.065f + swing * 0.05f;
@@ -343,12 +378,15 @@ public class XiaobaiView extends FrameLayout {
         if (gestureKind == 2) { targetArmL += (float) gestureEnv * 0.13f; targetArmR -= (float) gestureEnv * 0.13f; } // 伸懒腰
         if (state == State.HAPPY) { targetArmL = 0.16f + (float) Math.sin(t * 10) * 0.03f; targetArmR = -0.16f - (float) Math.sin(t * 10) * 0.03f; }
         if (gestureKind == 4) targetArmR = targetArmR * (1 - (float) gestureEnv) + (-0.32f + (float) Math.sin(t * 9) * 0.06f) * (float) gestureEnv; // 挥手
-        img.armL = approach(img.armL, targetArmL, dt, 6); // 平滑衔接不跳变
-        img.armR = approach(img.armR, targetArmR, dt, 6);
+        if (state == State.TALKING) { float emph = voiceLevel * 0.05f; targetArmL += emph; targetArmR -= emph; } // 重音手势
+        float[] avL = {armVelL}, avR = {armVelR};
+        img.armL = spring(img.armL, targetArmL, avL, dt, 42, 9); armVelL = avL[0]; // 弹簧次级运动：手臂滞后回弹
+        img.armR = spring(img.armR, targetArmR, avR, dt, 42, 9); armVelR = avR[0];
         double stepPh = state == State.HAPPY ? Math.sin(e * 5.2) : Math.sin(t * 0.83 + 0.55);
         img.legL = (float) Math.max(0, stepPh) * (state == State.HAPPY ? 1f : 0.35f);
         img.legR = (float) Math.max(0, -stepPh) * (state == State.HAPPY ? 1f : 0.35f);
-        img.headTilt = (float) (Math.sin(t * 0.83 + 1.3) * 0.28 + (state == State.LISTENING ? 0.7 : state == State.THINKING ? -0.8 : 0));
+        float headT = (float) (Math.sin(t * 0.83 + 1.3) * 0.28 + Math.sin(t * 0.31 + seed) * 0.14 + (state == State.LISTENING ? 0.7 : state == State.THINKING ? -0.8 : state == State.TALKING ? Math.sin(t * 1.63) * 0.22 : 0));
+        float[] hv = {headVel}; headCur = spring(headCur, headT, hv, dt, 30, 8.5); headVel = hv[0]; img.headTilt = headCur;
         img.invalidate();
         // 工作圆圈平滑进出：THINKING 淡入戴耳机抱电脑，闲时淡出恢复全身无道具
         workMix = approach(workMix, state == State.THINKING && workBmp != null ? 1f : 0f, dt, 5.5);
@@ -363,9 +401,10 @@ public class XiaobaiView extends FrameLayout {
         workImg.typingPhase = t * 10.5;
         workImg.invalidate();
         // 姿态平滑衔接：状态切换/小动作起落都不跳变；位移比旋转稍慢，带跟随感
-        curRot = approach(curRot, rot, dt, 7);
-        curTx = approach(curTx, tx, dt, 5.5);
-        curTy = approach(curTy, ty, dt, 9);
+        float[] vr = {velRot}, vx = {velTx}, vy = {velTy};
+        curRot = spring(curRot, rot, vr, dt, 55, 11); velRot = vr[0];
+        curTx = spring(curTx, tx, vx, dt, 38, 9.5); velTx = vx[0];
+        curTy = spring(curTy, ty, vy, dt, 80, 13); velTy = vy[0];
         curSx = approach(curSx, sx, dt, 8);
         curSy = approach(curSy, sy, dt, 8);
         img.setPivotX(W / 2f); img.setPivotY(H * 0.92f);
@@ -394,7 +433,7 @@ public class XiaobaiView extends FrameLayout {
      */
     static class MeshImageView extends View {
         private Bitmap bmp; private boolean crop = false;
-        float blink = 0, mouth = 0, lookX = 0, lookY = 0;
+        float blink = 0, mouth = 0, lookX = 0, lookY = 0, smile = 0, cheek = 0, mouthW = 0.5f;
         float armL = 0, armR = 0, wave = 0, waveSwing = 0, legL = 0, legR = 0, headTilt = 0;
         boolean workingImg = false; float typing = 0; double typingPhase = 0;
         private static final int COLS = 40, ROWS = 54; // 加密网格：胳膊/腿权重过渡细腻不拉扯
@@ -473,7 +512,11 @@ public class XiaobaiView extends FrameLayout {
                     // 嘴巴：说话张合（下唇下拉）/开心微笑上提两角
                     double gm = gauss(x, y, 0.5, mouthY, 0.07, 0.04);
                     dy += mouth * 0.009 * gm * (y >= mouthY ? 1 : 0.25);
-                    dx += (x - 0.5) * mouth * 0.10 * gm;
+                    dx += (x - 0.5) * (mouth * 0.10 + mouthW * 0.06) * gm; // 嘴型宽窄
+                    dy -= smile * 0.007 * gauss(x, y, 0.455, mouthY, 0.028, 0.025); // 嘴角上提
+                    dy -= smile * 0.007 * gauss(x, y, 0.545, mouthY, 0.028, 0.025);
+                    dy -= cheek * 0.006 * gauss(x, y, 0.36, mouthY - 0.015, 0.07, 0.04); // 脸颊苹果肌上提
+                    dy -= cheek * 0.006 * gauss(x, y, 0.64, mouthY - 0.015, 0.07, 0.04);
                     // 胳膊+手：胶囊权重只罩胳膊，绕肩关节真旋转；肚子不跟动，不黏连不拉变形
                     double asp = dw / dh;
                     double shLX = crop ? 0.17 : 0.205, shRX = crop ? 0.83 : 0.795, shY = crop ? 0.64 : 0.475;

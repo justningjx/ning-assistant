@@ -1,4 +1,4 @@
-/** 吉祥物小白 v0.7.2：真实毛茸茸全身图样子不变，按状态像真人来回变。
+/** 吉祥物小白 v0.7.4 互动精细化：扫视眼神、连眨、微笑、手势次级律动；原 v0.7.2：真实毛茸茸全身图样子不变，按状态像真人来回变。
  *  闲时全身无道具、工作(working)小圆圈戴耳机抱电脑打字；平滑交叉淡入。
  *  v0.6.7 真图切片分层：眼/嘴/胳膊裁自同一张真图灵活活动，绝不手绘，静止拼回原图。 */
 @Component
@@ -78,10 +78,13 @@ export struct Mascot {
         else { rot += dir * (2.4 + Math.sin(t * 9) * 1.3) * env; ty -= this.size * 0.015 * env; }
       }
     }
-    const blinkP = (t % 3.7) / 0.22;
-    const blink = blinkP < 1 ? Math.sin(blinkP * Math.PI) : 0;
+    const blinkCycle = t % 3.7;
+    const blinkP = blinkCycle / 0.22;
+    const blink2P = (blinkCycle - 0.31) / 0.22;
+    const blink = Math.max(blinkP < 1 ? Math.sin(blinkP * Math.PI) : 0,
+      this.hash(Math.floor(t / 3.7)) < 0.18 && blink2P > 0 && blink2P < 1 ? Math.sin(blink2P * Math.PI) * 0.9 : 0);
     const mouth = 0.08;
-    const armSwing = Math.sin(t * 1.9 + 0.9) * 2.2; // v0.7.2 小幅绕肩摆，不黏肚子
+    const armSwing = Math.sin(t * 1.9 + 0.9) * 2.2 + Math.sin(t * 3.4 + 1.0) * 0.7; // 手势次级律动 // v0.7.2 小幅绕肩摆，不黏肚子
     Stack({ alignContent: Alignment.TopStart }) {
       if (!this.fullBody) {
         Circle().width(this.size).height(this.size)

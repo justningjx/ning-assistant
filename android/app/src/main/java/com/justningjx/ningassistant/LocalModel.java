@@ -120,6 +120,23 @@ public class LocalModel {
         }, "xiaobai-localmodel-auto").start();
     }
 
+    /** v0.7.4 本地模型常驻：打开/预热时后台把引擎+模型加载进内存常驻，首答不用等加载。 */
+    public static void preloadResident(Context c) {
+        if (!ready(c)) return;
+        new Thread(() -> { try { ensureLoaded(c); } catch (Throwable ignored) {} }, "xiaobai-local-resident").start();
+    }
+    static boolean ensureLoaded(Context c) {
+        File f = readyFile(c);
+        if (f == null || !LocalModelNative.available()) return false;
+        synchronized (LocalModel.class) {
+            if (engine == null) engine = new LocalModelNative();
+            if (!f.getAbsolutePath().equals(loadedPath)) {
+                if (!engine.load(f.getAbsolutePath())) return false;
+                loadedPath = f.getAbsolutePath();
+            }
+            return true;
+        }
+    }
     public static void deleteAll(Context c) {
         cancelDownload = true;
         synchronized (LocalModel.class) {
@@ -144,13 +161,7 @@ public class LocalModel {
         File f = readyFile(c);
         if (f == null || !LocalModelNative.available()) return null;
         try {
-            synchronized (LocalModel.class) {
-                if (engine == null) engine = new LocalModelNative();
-                if (!f.getAbsolutePath().equals(loadedPath)) {
-                    if (!engine.load(f.getAbsolutePath())) return null;
-                    loadedPath = f.getAbsolutePath();
-                }
-            }
+            if (!ensureLoaded(c)) return null; // 常驻已加载则零等待
             StringBuilder p = new StringBuilder();
             p.append("<|im_start|>system\n你是小白，白色毛茸茸的AI助手。说话像朋友，简短自然、说人话，")
              .append(voice ? "语音对话中，回答两三句以内，第一句直接回答。" : "一般三五句以内。")
