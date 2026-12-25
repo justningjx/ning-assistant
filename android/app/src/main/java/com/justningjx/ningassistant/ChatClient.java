@@ -11,23 +11,38 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Date;
+import java.util.Locale;
+import java.text.SimpleDateFormat;
 
 /** OpenAI 兼容聊天客户端：支持 SSE 流式输出与图片（视觉模型）。 */
 public class ChatClient {
     public interface OnToken { void token(String partial); }
 
     public static String systemPrompt(Store store){
+        String now=new SimpleDateFormat("yyyy年M月d日 EEEE HH:mm",Locale.CHINA).format(new Date());
+        String city=store.prefs.getString("briefing_city","章丘");
         return "你是小白，一个白色圆脸、胖乎乎的个人 AI 助手。性格温暖聪明，像朋友一样帮忙。\n"
             +"你是一个能干活的个人 AI 助手，风格像一位靠谱的朋友：先把事情做完再汇报，"
             +"能自己查证的先查证，不编造事实；不确定就明说。用中文回答，简洁有用，适当用列表。\n\n"
-            +"【工具】需要实时信息或执行动作时，输出一行工具调用（只能一行，不要加解释），格式：\n"
+            +"【当前上下文】现在是 "+now+"（用户手机本地时间），用户所在城市："+city+"。"
+            +"问现在几点/今天几号/星期几，直接根据这里回答，不要调用工具；"
+            +"问天气没说城市时默认查"+city+"。\n\n"
+            +"【工具】需要实时信息（天气/新闻/搜索）或执行动作时，输出一行工具调用，格式必须完整：\n"
             +"[[TOOL: 工具名 {\"参数\":\"值\"}]]\n"
-            +"可用工具：time（当前时间，无参数 {}）、calc（计算器 {\"expr\":\"1+2*3\"}）、"
-            +"weather（天气 {\"city\":\"章丘\"}）、fetch（抓网页文本 {\"url\":\"https://...\"}）、"
+            +"例如查天气只能写：[[TOOL: weather {\"city\":\""+city+"\"}]]\n"
+            +"绝对不要只写 weather {\"city\":\""+city+"\"} 或 time {} 这种没有 [[TOOL: ]] 外壳的写法，"
+            +"也不要在工具调用前后加任何解释文字。一次只调用一个工具。\n"
+            +"可用工具：time（当前时间 {}）、calc（计算器 {\"expr\":\"1+2*3\"}）、"
+            +"weather（天气 {\"city\":\""+city+"\"}）、search（联网搜索 {\"query\":\"今天的新闻\"}）、"
+            +"fetch（抓网页文本 {\"url\":\"https://...\"}）、"
             +"note（记笔记 {\"text\":\"...\"}）、notes（列出笔记 {}）、"
             +"remind（定时提醒 {\"minutes\":10,\"text\":\"...\"}）、"
-            +"remember（记住用户信息 {\"text\":\"用户喜欢...\"}）、goal（新建目标 {\"title\":\"...\"}）。\n"
-            +"工具结果会以【工具结果】返回，然后你再继续回答。一次只调用一个工具。\n\n"
+            +"remember（记住用户信息 {\"text\":\"用户喜欢...\"}）、recall（翻长期记忆 {}）、"
+            +"goal（新建目标 {\"title\":\"...\"}）、"
+            +"connector_search（在平台搜索 {\"service\":\"淘宝\",\"query\":\"...\"}）、"
+            +"connector_open（打开平台 {\"service\":\"微信\"}）。\n"
+            +"工具结果会以【工具结果】返回，然后你再用自然的中文继续回答，不要复述工具语法。\n\n"
             +"【选项按钮】当你需要用户在几个选项里选时，在回答最后单独一行写：[[OPTIONS: 选项一 | 选项二]]，"
             +"界面会变成可点按钮。不要滥用，只在真的需要选择时用。"
             + connectorBlock(store)
@@ -121,7 +136,13 @@ public class ChatClient {
             try{
                 JSONObject msg=new JSONObject(resp).getJSONArray("choices").getJSONObject(0)
                                 .optJSONObject("message");
-                if(msg!=null) out=msg.optString("content","");
+                if(msg!=null){
+                    out=msg.optString("content","");
+                    String nativeCall=nativeToolCall(msg);
+                    if(nativeCall!=null) out=nativeCall; // 原生 tool_calls 转统一协议执行
+                    else if(out.trim().isEmpty())
+                        out=msg.optString("reasoning_content","");
+                }
             }catch(Exception ignored){}
             if(out.trim().isEmpty())
                 throw new Fail("模型没有返回内容（"+prov.name+" / "+store.model()+"）。推理模型偶尔会这样，已自动重试；还不行就换 Qwen/Qwen2.5-7B-Instruct 这类响应快的模型。",true);
@@ -130,6 +151,8 @@ public class ChatClient {
         }
         StringBuilder full = new StringBuilder();
         StringBuilder reasoning = new StringBuilder();
+        StringBuilder nativeName = new StringBuilder();
+        StringBuilder nativeArgs = new StringBuilder();
         try{
             BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8));
             String line;
@@ -145,6 +168,19 @@ public class ChatClient {
                     if(choices==null || choices.length()==0) continue;
                     JSONObject delta = choices.getJSONObject(0).optJSONObject("delta");
                     if(delta==null) continue;
+                    // 原生 tool_calls 流式分片：name/arguments 分段到达，拼完整后统一执行
+                    JSONArray tcs=delta.optJSONArray("tool_calls");
+                    if(tcs!=null) for(int ti=0;ti<tcs.length();ti++){
+                        JSONObject fn=tcs.getJSONObject(ti).optJSONObject("function");
+                        if(fn==null) continue;
+                        if(nativeName.length()==0) nativeName.append(fn.optString("name",""));
+                        nativeArgs.append(fn.optString("arguments",""));
+                    }
+                    JSONObject fc=delta.optJSONObject("function_call");
+                    if(fc!=null){
+                        if(nativeName.length()==0) nativeName.append(fc.optString("name",""));
+                        nativeArgs.append(fc.optString("arguments",""));
+                    }
                     // DeepSeek-R1 等推理模型先流 reasoning_content，正文后到，不能当失败
                     String think = delta.optString("reasoning_content","");
                     if(!think.isEmpty()) reasoning.append(think);
@@ -159,6 +195,10 @@ public class ChatClient {
             if(full.length()>0) return full.toString(); // 已收到正文，断流也交付
             throw new Fail(friendlyNetwork(prov,e),true);
         }
+        if(nativeName.length()>0 && Tools.normalizeName(nativeName.toString())!=null)
+            return canonicalCall(nativeName.toString(),nativeArgs.toString());
+        if(full.toString().trim().isEmpty() && Tools.parseCall(reasoning.toString())!=null)
+            return reasoning.toString(); // 个别模型把工具调用写进 reasoning
         if(full.toString().trim().isEmpty())
             throw new Fail(reasoning.length()>0
                 ? "模型只输出了思考过程、没给正文（"+store.model()+"）。已自动重试；还不行就换 Qwen/Qwen2.5-7B-Instruct 这类响应快的模型。"
@@ -167,6 +207,28 @@ public class ChatClient {
     }
 
 
+
+    /** 原生 function calling 的 message -> [[TOOL: name {args}]]，无则 null。 */
+    static String nativeToolCall(JSONObject msg){
+      try{
+        JSONArray tcs=msg.optJSONArray("tool_calls");
+        if(tcs!=null && tcs.length()>0){
+            JSONObject fn=tcs.getJSONObject(0).optJSONObject("function");
+            if(fn!=null && Tools.normalizeName(fn.optString("name"))!=null)
+                return canonicalCall(fn.optString("name"),fn.optString("arguments",""));
+        }
+        JSONObject fc=msg.optJSONObject("function_call");
+        if(fc!=null && Tools.normalizeName(fc.optString("name"))!=null)
+            return canonicalCall(fc.optString("name"),fc.optString("arguments",""));
+      }catch(Exception ignored){}
+        return null;
+    }
+    static String canonicalCall(String name,String argsJson){
+        String a=argsJson==null?"":argsJson.trim();
+        if(a.isEmpty()) a="{}";
+        if(!a.startsWith("{")) a="{\"value\":"+JSONObject.quote(a)+"}";
+        return "[[TOOL: "+Tools.normalizeName(name)+" "+a+"]]";
+    }
 
     public static String friendlyError(Providers.Provider prov,int code,String resp){
         String detail=resp==null?"":resp.replaceAll("\\s+"," ").trim();

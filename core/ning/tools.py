@@ -1,4 +1,4 @@
-"""小白的工具：时间/计算/天气（Open-Meteo 免 Key）/网页/笔记/记忆/目标。"""
+"""小白的工具：时间/计算/天气（Open-Meteo 免 Key，wttr.in 兜底）/搜索/网页/笔记/记忆/目标/连接器。"""
 import ast, json, operator, re, urllib.parse, urllib.request
 from datetime import datetime
 
@@ -42,11 +42,11 @@ def _code_text(code):
     if code>=95: return "雷阵雨"
     return f"天气代码{code}"
 
-def weather(city):
+def _weather_open_meteo(city):
     geo = _get_json("https://geocoding-api.open-meteo.com/v1/search?count=1&language=zh&name="
                     + urllib.parse.quote(city))
     results = geo.get("results") or []
-    if not results: return f"没找到城市：{city}"
+    if not results: raise ValueError(f"没找到城市：{city}")
     place = results[0]
     fc = _get_json("https://api.open-meteo.com/v1/forecast?current=temperature_2m,relative_humidity_2m,"
                    "weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,weather_code"
@@ -62,11 +62,26 @@ def weather(city):
 def execute(name, args, memory=None):
     try:
         if name=="time":
-            return datetime.now().strftime("%Y年%m月%d日 %H:%M")
+            now = datetime.now()
+            return now.strftime("%Y年%m月%d日 %H:%M:%S") + " 星期" + "一二三四五六日"[now.weekday()]
         if name=="calc":
             return f"{args.get('expr','')} = {calc(str(args.get('expr','')))}"
         if name=="weather":
-            return weather(args.get("city","北京"))
+            return weather(args.get("city","章丘"))
+        if name=="search":
+            return search(args.get("query", args.get("q","")))
+        if name=="recall":
+            facts = memory.facts() if memory else []
+            q = args.get("query","")
+            hits = [f for f in facts if not q or q in f]
+            if not facts:
+                return "还没有长期记忆。"
+            return "\n".join(f"- {f}" for f in hits) or f"记忆里没有和「{q}」相关的内容。"
+        if name in ("connector_search","connector_open"):
+            from . import connectors as conn
+            if name=="connector_search":
+                return conn.connector_search(args.get("service",""), args.get("query",""))
+            return conn.connector_open(args.get("service",""))
         if name=="fetch":
             return fetch_text(args.get("url",""))
         if name=="note":
@@ -86,3 +101,71 @@ def execute(name, args, memory=None):
         return f"未知工具：{name}"
     except Exception as e:
         return f"工具执行失败（{name}）：{e}"
+
+
+def _weather_wttr(city):
+    data = _get_json("https://wttr.in/" + urllib.parse.quote(city) + "?format=j1")
+    cur = data["current_condition"][0]
+    desc = (cur.get("weatherDesc") or [{}])[0].get("value", "")
+    lines = [f"{city}现在 {cur.get('temp_C')}°C，{desc}，体感 {cur.get('FeelsLikeC')}°C，"
+             f"湿度 {cur.get('humidity')}%。未来三天："]
+    for d in (data.get("weather") or [])[:3]:
+        lines.append(f"{d.get('date')} {d.get('mintempC')}~{d.get('maxtempC')}°C")
+    return "\n".join(lines)
+
+def weather(city):
+    city = (city or "章丘").strip() or "章丘"
+    try:
+        return _weather_open_meteo(city)
+    except Exception:
+        try:
+            return _weather_wttr(city)
+        except Exception:
+            return f"天气查询失败（{city}）：网络可能不通，稍后再试。"
+
+def _clean_html(s):
+    s = re.sub(r"<[^>]+>", " ", s or "")
+    return re.sub(r"\s+", " ", s.replace("&nbsp;", " ").replace("&amp;", "&")
+                  .replace("&quot;", '"').replace("&#39;", "'")).strip()
+
+def _parse_search_html(html):
+    items = []
+    snippets = [_clean_html(m) for m in re.findall(
+        r'(?is)<a[^>]+class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</a>', html)]
+    for i, (url, title) in enumerate(re.findall(
+            r'(?is)<a[^>]+class="[^"]*result__a[^"]*"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', html)):
+        if len(items) >= 5:
+            break
+        url = url.replace("&amp;", "&")
+        if "uddg=" in url:
+            url = urllib.parse.unquote(url.split("uddg=", 1)[1].split("&")[0])
+        snip = snippets[i] if i < len(snippets) else ""
+        items.append(f"{len(items)+1}. {_clean_html(title)}"
+                     + (f"\n   {snip}" if snip else "") + f"\n   {url}")
+    if not items:
+        for url, title, snip in re.findall(
+                r'(?is)<li class="b_algo".*?<h2[^>]*><a[^>]+href="([^"]+)"[^>]*>(.*?)</a>'
+                r'.*?(?:<p[^>]*>(.*?)</p>)?', html):
+            if len(items) >= 5:
+                break
+            items.append(f"{len(items)+1}. {_clean_html(title)}"
+                         + (f"\n   {_clean_html(snip)}" if snip else "")
+                         + f"\n   {url.replace('&amp;', '&')}")
+    return "\n".join(items)
+
+def search(query):
+    """联网搜索（免 Key）：DuckDuckGo HTML 优先，Bing 兜底。"""
+    query = (query or "").strip()
+    if not query:
+        return "搜索词为空。"
+    for url in ("https://html.duckduckgo.com/html/?q=" + urllib.parse.quote(query),
+                "https://cn.bing.com/search?q=" + urllib.parse.quote(query)):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 xiaobai/0.4.8"})
+            html = urllib.request.urlopen(req, timeout=30).read().decode(errors="ignore")
+            r = _parse_search_html(html)
+            if r:
+                return r
+        except Exception:
+            continue
+    return f"搜索失败（{query}）：网络可能不通或搜索服务暂时不可用，稍后再试。"

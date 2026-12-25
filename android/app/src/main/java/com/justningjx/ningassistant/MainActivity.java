@@ -479,6 +479,8 @@ public class MainActivity extends Activity {
             case "time": return "正在查时间";
             case "calc": return "正在计算";
             case "weather": return "正在查"+call.args.optString("city","")+"天气";
+            case "search": return "正在联网搜索";
+            case "recall": return "正在翻记忆";
             case "fetch": return "正在抓网页";
             case "note": return "正在记笔记";
             case "notes": return "正在翻笔记";
@@ -807,7 +809,7 @@ public class MainActivity extends Activity {
                 String finalOut=agentLoop(c,image,thinking);
                 runOnUiThread(()->{
                     String display=Tools.stripProtocol(finalOut);
-                    thinking.setText(Markdown.render(display.isEmpty()?"（无内容）":display));
+                    thinking.setText(Markdown.render(display.isEmpty()?"我查了一下，但没整理出结果，你换个说法再问我一次好吗？":display));
                     addOptions(Tools.parseOptions(finalOut));
                     setWorkStatus(null);
                     setMascotState(XiaobaiView.State.HAPPY);
@@ -836,6 +838,18 @@ public class MainActivity extends Activity {
                 }));
             Tools.Call call=Tools.parseCall(out);
             if(call==null){
+                if(Tools.looksLikeToolCall(out) && step<3){
+                    // 像工具调用但解析不了：绝不把原始语法显示给用户，
+                    // 让模型按正确格式重来或直接中文回答。
+                    c.messages.add(new String[]{"assistant",out});
+                    c.messages.add(new String[]{"user","【系统】你刚才输出的是工具调用语法，用户看不懂。"
+                        +"需要查信息就严格按 [[TOOL: 工具名 {\"参数\":\"值\"}]] 一行输出；"
+                        +"不需要工具就直接用自然的中文回答。不要再输出裸的工具名和 JSON。"});
+                    store.upsertConversation(c);
+                    runOnUiThread(()->{ setWorkStatus("正在重新整理");
+                        if(thinking!=null) thinking.setText("···"); });
+                    continue;
+                }
                 c.messages.add(new String[]{"assistant",out});
                 store.upsertConversation(c);
                 return out;

@@ -8,7 +8,8 @@ from ning.providers import (PROVIDERS, ChatClient, ConfigStore, auth_header,
 from ning.stt import (pick_provider, endpoint, build_multipart,
                       gemini_body, parse_transcript, STT_MODELS)
 from ning.memory import Memory, MAIN
-from ning.agent import run_agent, system_prompt, parse_options, parse_tool, strip_protocol
+from ning.agent import (run_agent, system_prompt, parse_options, parse_tool,
+                        strip_protocol, looks_like_tool_call)
 from ning import tools as toolmod
 from ning.briefing import generate_briefing
 from ning.ideas import (IdeasStore, generate_ideas,
@@ -369,3 +370,80 @@ class TestDomesticProviders(unittest.TestCase):
             self.assertTrue(p.free_note, pid)
             cfg = ConfigStore({"provider": pid, "model": model})
             self.assertEqual(cfg.model(), model)
+
+
+class TestToolCallParsing(unittest.TestCase):
+    """v0.4.8：工具调用泄漏修复——智谱丢外壳等全格式解析。"""
+    def test_screenshot_exact_strings(self):
+        self.assertEqual(parse_tool("time {}"), ("time", {}))
+        self.assertEqual(parse_tool('weather {"city":"章丘"}'),
+                         ("weather", {"city": "章丘"}))
+    def test_all_formats(self):
+        cases = [
+            ('[[TOOL: weather {"city":"章丘"}]]', ("weather", {"city": "章丘"})),
+            ('[[TOOL: remind {"minutes":10,"text":"喝水"}]]',
+             ("remind", {"minutes": 10, "text": "喝水"})),
+            ('<tool_call>{"name":"weather","arguments":{"city":"济南"}}</tool_call>',
+             ("weather", {"city": "济南"})),
+            ('<tool_call>weather {"city":"济南"}</tool_call>',
+             ("weather", {"city": "济南"})),
+            ('```json\n{"tool":"weather","args":{"city":"北京"}}\n```',
+             ("weather", {"city": "北京"})),
+            ('{"tool":"calc","args":{"expr":"1+2*3"}}', ("calc", {"expr": "1+2*3"})),
+            ('{"name":"time","arguments":{}}', ("time", {})),
+            ('{"name":"weather","arguments":"{\\"city\\":\\"上海\\"}"}',
+             ("weather", {"city": "上海"})),
+            ('weather("章丘")', ("weather", {"city": "章丘"})),
+            ('calc(123*456)', ("calc", {"expr": "123*456"})),
+            ('weather 章丘', ("weather", {"city": "章丘"})),
+            ('search 今天章丘新闻', ("search", {"query": "今天章丘新闻"})),
+            ('get_weather {"city":"章丘"}', ("weather", {"city": "章丘"})),
+            ("weather {'city':'章丘'}", ("weather", {"city": "章丘"})),
+            ('weather {city:"章丘",}', ("weather", {"city": "章丘"})),
+            ('我来查一下\nweather {"city":"章丘"}', ("weather", {"city": "章丘"})),
+            ('connector_open {"service":"淘宝"}', ("connector_open", {"service": "淘宝"})),
+            ('recall {}', ("recall", {})),
+        ]
+        for text, expected in cases:
+            self.assertEqual(parse_tool(text), expected, text)
+    def test_no_false_positives(self):
+        self.assertIsNone(parse_tool("今天天气不错，适合出门散步。"))
+        self.assertIsNone(parse_tool("Search results are shown below."))
+        self.assertIsNone(parse_tool("Time is money, as the saying goes."))
+    def test_strip_never_leaks(self):
+        self.assertEqual(strip_protocol("time {}"), "")
+        self.assertEqual(strip_protocol('weather {"city":"章丘"}'), "")
+        self.assertEqual(strip_protocol('我来查一下\nweather {"city":"章丘"}'), "我来查一下")
+        self.assertEqual(strip_protocol('weather {"ci'), "")   # 流式半截
+        self.assertEqual(strip_protocol("weath"), "")
+        self.assertEqual(strip_protocol("[[TO"), "")
+        self.assertEqual(strip_protocol("章丘现在 2°C，晴。"), "章丘现在 2°C，晴。")
+        self.assertTrue(looks_like_tool_call('weather {"city":}'))
+    def test_agent_loop_executes_leaked_format(self):
+        # 模型吐裸格式 -> 执行工具 -> 自然回答，用户看不到工具语法
+        replies = iter(['weather {"city":"章丘"}', "章丘现在晴，2°C。"])
+        class FakeClient:
+            def chat(self, msgs):
+                return next(replies)
+        a = mock_assistant()
+        a.client = lambda api_keys=None: FakeClient()
+        with mock.patch.object(toolmod, "weather", return_value="章丘现在 2°C，晴"):
+            r = run_agent(a, "今天天气怎么样")
+        self.assertEqual(r["tools_used"], ["weather"])
+        self.assertIn("章丘", r["reply"])
+        self.assertNotIn("weather", r["reply"])
+    def test_system_prompt_has_context_and_strict_format(self):
+        sp = system_prompt(mock_assistant())
+        self.assertIn("当前上下文", sp)
+        self.assertIn("绝对不要只写", sp)
+        self.assertIn("search", sp)
+    def test_tools_time_recall_search_parse(self):
+        self.assertIn("星期", toolmod.execute("time", {}))
+        with tempfile.TemporaryDirectory() as d:
+            mem = Memory(os.path.join(d, "m.db"))
+            mem.remember_fact("用户住在章丘")
+            self.assertIn("章丘", toolmod.execute("recall", {}, mem))
+        html = ('<a class="result__a" href="//duckduckgo.com/l/?uddg='
+                'https%3A%2F%2Fexample.com">标题</a>'
+                '<a class="result__snippet">摘要</a>')
+        self.assertIn("example.com", toolmod._parse_search_html(html))
