@@ -5,6 +5,8 @@ struct ContentView: View {
         TabView {
             ChatView()
                 .tabItem { Label("聊天", systemImage: "bubble.left.and.bubble.right") }
+            AutobiographyTab()
+                .tabItem { Label("人生大事记", systemImage: "book") }
             ConnectorsView()
                 .tabItem { Label("连接器", systemImage: "link") }
             SettingsView()
@@ -24,6 +26,13 @@ struct ChatView: View {
     @State private var options: [String] = []
     @State private var inCall = false
     @State private var showActivity = false // v0.7.6 点头像出活动页
+    // v0.7.8 自传回忆 + 习惯判定
+    @State private var bioActive = false
+    @State private var bioAwaitingConsent = false
+    @State private var bioTopic = "童年记忆"
+    @State private var bioTurn = 0
+    @State private var lastCallActivity = Date()
+    @State private var bioPromptedThisCall = false
 
     // 气泡配色（对齐 Muse 截图）：用户浅蓝右、小白浅灰左，大圆角
     static let userBubble = Color(red: 0.85, green: 0.92, blue: 1.00)
@@ -134,6 +143,7 @@ struct ChatView: View {
                     store.messages.append(Message(role: "assistant", text: greet))
                     store.saveMessages()
                 }
+                if store.messages.last?.text.contains("整理成书") == true { bioActive = true }
                 // 云端预热：提前建好 DNS/TLS 连接，首字更快
                 Task { await ChatClient.prewarm(store: store) }
             }
@@ -192,7 +202,75 @@ struct ChatView: View {
     private func startCall() {
         voice.onFinalText = { text in send(text) }
         inCall = true
+        bioPromptedThisCall = false
+        lastCallActivity = Date()
         voice.startListening()
+        scheduleBioIdleCheck() // v0.7.8 久不聊且喜欢聊才主动问自传
+    }
+    /// 判定习惯：不想被打扰绝不话唠；喜欢聊才在闲置60秒后轻轻问一次，不催不重复。
+    private func scheduleBioIdleCheck() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+            guard inCall, !bioPromptedThisCall, !bioActive else { return }
+            if Date().timeIntervalSince(lastCallActivity) >= 60, !voice.speaking, !busy,
+               Autobiography.canPromptIdle(noDisturb: store.bioNoDisturb, score: store.bioHabitScore,
+                                           lastPrompt: store.bioLastPrompt,
+                                           now: Date().timeIntervalSince1970) {
+                bioPromptedThisCall = true
+                bioAwaitingConsent = true
+                store.bioLastPrompt = Date().timeIntervalSince1970
+                voice.stopListening()
+                voice.speak(Autobiography.idlePrompt)
+                lastCallActivity = Date()
+            } else {
+                scheduleBioIdleCheck()
+            }
+        }
+    }
+    /// 自传对话拦截：返回回复则不走模型；nil=正常陪聊（想聊其他话题也陪聊）。
+    private func bioReply(_ text: String) -> String? {
+        if Autobiography.wantsNoDisturb(text) {
+            store.setBioNoDisturb(true); bioActive = false; bioAwaitingConsent = false
+            return "好，我安静陪着你，不打扰了。想说话的时候喊我就行。"
+        }
+        if Autobiography.wantsChatty(text) { store.setBioNoDisturb(false); store.bumpHabit(5) }
+        if text.count >= 30 { store.bumpHabit(1) }
+        if bioAwaitingConsent {
+            bioAwaitingConsent = false
+            if Autobiography.declines(text) {
+                store.bumpHabit(-5)
+                store.bioLastPrompt = Date().timeIntervalSince1970 + 27 * 24 * 3600
+                return "好，不写也没关系。咱们随便聊聊，或者就这样安安静静待着都行。"
+            }
+            if let t = Autobiography.topicOf(text) { bioTopic = t }
+            if ["好", "好啊", "行", "可以", "嗯", "聊聊", "写吧"].contains(text) || Autobiography.topicOf(text) != nil {
+                bioActive = true; bioTurn = 0; store.bumpHabit(2)
+                return "好，那咱们慢慢聊，想到哪儿说到哪儿，我帮你记下来，最后整理成书。" + Autobiography.opener(bioTopic)
+            }
+            return nil // 聊别的就陪聊，不硬拉回自传
+        }
+        if !bioActive {
+            if Autobiography.wantsBio(text) {
+                bioActive = true; bioTurn = 0
+                if let t = Autobiography.topicOf(text) { bioTopic = t }
+                return Autobiography.intro + "\n\n" + Autobiography.opener(bioTopic)
+            }
+            return nil
+        }
+        if Autobiography.declines(text) || text.contains("先不聊了") {
+            bioActive = false
+            return "好，先聊到这儿。刚才讲的我都记好了，什么时候想接着讲，喊我就行。想聊点别的也可以。"
+        }
+        if text.contains("换个话题") || text.contains("聊聊别的") || text.contains("天气")
+            || text.contains("新闻") || text.contains("笑话") || text.contains("几点") {
+            bioActive = false; return nil // 想聊其他话题也陪聊
+        }
+        if text.count <= 12, let t = Autobiography.topicOf(text), t != bioTopic {
+            bioTopic = t; bioTurn = 0
+            return "好，换到\(t)。" + Autobiography.opener(t)
+        }
+        store.addLifeStory(topic: bioTopic, text: text)
+        defer { bioTurn += 1 }
+        return Autobiography.gentleReply(turn: bioTurn, story: text)
     }
 
     private func endCall() {
@@ -262,6 +340,15 @@ struct ChatView: View {
         guard !text.isEmpty, !busy else { return }
         store.messages.append(Message(role: "user", text: text))
         options = []
+        lastCallActivity = Date()
+        // v0.7.8 自传回忆（想聊别的返回 nil 正常陪聊）
+        if let bio = bioReply(text) {
+            store.messages.append(Message(role: "assistant", text: bio))
+            store.saveMessages()
+            if bioActive { options = Autobiography.topics + ["聊聊别的", "先整理成书"] }
+            if inCall { voice.speak(bio) }
+            return
+        }
         // v0.6.9 按需权限的本机命令：同步生日（读联系人/日历）/ 看今天日程
         if LocalBrain.isBirthdaySyncCommand(text) || LocalBrain.isTodayScheduleCommand(text) {
             store.saveMessages()
@@ -704,5 +791,17 @@ extension Color {
         self.init(red: Double((hex >> 16) & 0xFF) / 255,
                   green: Double((hex >> 8) & 0xFF) / 255,
                   blue: Double(hex & 0xFF) / 255)
+    }
+}
+
+/// 人生大事记页签：点话题回聊天慢慢讲（与安卓同步）。
+struct AutobiographyTab: View {
+    @EnvironmentObject var store: Store
+    var body: some View {
+        AutobiographyView { topic in
+            store.messages.append(Message(role: "assistant",
+                text: Autobiography.intro + "\n\n" + Autobiography.opener(topic)))
+            store.saveMessages()
+        }
     }
 }

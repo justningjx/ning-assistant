@@ -102,6 +102,10 @@ public class MainActivity extends Activity {
     int activeTasks=0, taskSeq=0;
     String taskTitleText="", taskStepText="";
     String curActivityId=null, pendingActivityTitle=""; // v0.7.6 活动页记录
+    // v0.7.8 人生大事记：自传回忆模式 + 习惯判定（不想被打扰绝不话唠，喜欢聊才主动）
+    boolean bioActive=false, bioAwaitingConsent=false, bioPromptedThisCall=false;
+    String bioTopic="童年记忆", bioStage=""; int bioTurn=0, bioShortTurns=0;
+    volatile long lastCallActivityMs=0, callStartMs=0;
     final java.util.Set<Thread> taskThreads=Collections.synchronizedSet(new java.util.HashSet<Thread>());
     // 声音设置卡：试听选择与当前启用分开
     String previewVoiceId=null, currentVoiceId=null;
@@ -117,6 +121,7 @@ public class MainActivity extends Activity {
         {"connect","connect","小白互联功能"},
     };
     static final String[][] MORE = {
+        {"autobiography","library","人生大事记"},
         {"library","library","资源库"},
         {"connectors","plug","连接器"},
         {"spaces","space","创建空间"},
@@ -277,6 +282,7 @@ public class MainActivity extends Activity {
             case "search": showSearch(); break;
             case "gift": showGift(); break;
             case "activity": showActivity(); break;
+            case "autobiography": showAutobiography(); break;
             default: conv=store.conversation("main"); showChat();
         }
     }
@@ -989,6 +995,12 @@ public class MainActivity extends Activity {
         pendingImageBase64=null; pendingBitmap=null;
         addBubble("我",text,true);
         String trimmed=text.trim();
+        pendingBioUserText=trimmed;
+        noteHabitSignal(trimmed); // v0.7.8 判定习惯：长讲述/明确表态更新习惯分
+        if(handleBioChat(c,trimmed)) return; // v0.7.8 自传回忆/想聊别的陪聊（内部决定是否拦截）
+        if(Autobiography.wantsBio(trimmed)){ c.messages.add(new String[]{"user",text}); store.upsertConversation(c);
+            startBioChat(Autobiography.topicOf(trimmed),""); return; }
+        if(trimmed.equals("先整理成书") && !store.lifeStories().isEmpty()){ exportBook(); return; }
         if(trimmed.startsWith("记住")){
             String fact=trimmed.substring(2).replaceFirst("^[：:，,\\s]+","");
             if(!fact.isEmpty()){
@@ -1261,6 +1273,8 @@ public class MainActivity extends Activity {
         }
         if(!pageId.equals("chat")) showChat(); // 悬浮层叠在聊天界面上方
         callActive=true; callMuted=false; callExpanded=true;
+        bioPromptedThisCall=false; callStartMs=System.currentTimeMillis();
+        lastCallActivityMs=callStartMs; scheduleBioIdleCheck(); // v0.7.8 通话久不聊且喜欢聊才主动问自传
         ChatClient.voiceFast=true; ChatClient.warmUp(store,true); // v0.7.0 进通话预热聊天+转写连接
         geminiSuspendedByMute=false;
         setCallState("思考中");
@@ -1411,6 +1425,11 @@ public class MainActivity extends Activity {
         callMuted=false; geminiSuspendedByMute=false;
     }
     void endCall(){
+        // v0.7.8 习惯信号：通话久多半喜欢聊，很快挂断则少打扰
+        if(callStartMs>0){ long dur=System.currentTimeMillis()-callStartMs;
+            if(dur>180000) bumpHabit(2); else if(dur<20000 && !bioActive) bumpHabit(-1);
+            callStartMs=0; }
+        bioAwaitingConsent=false;
         callActive=false; callEpoch++; ChatClient.voiceFast=false; earlySpeakSink=null;
         synchronized(callThreads){
             for(Thread t:new ArrayList<>(callThreads)) t.interrupt();
@@ -1615,12 +1634,22 @@ public class MainActivity extends Activity {
                 final String text=heard;
                 if(epoch!=callEpoch || !callActive) return;
                 runOnUiThread(()->setCallState("思考中"));
+                lastCallActivityMs=System.currentTimeMillis();
+                noteHabitSignal(text);
                 Store.Conversation c=store.conversation("main");
                 c.messages.add(new String[]{"user",text});
                 store.upsertConversation(c);
                 runOnUiThread(()->setMascotState(XiaobaiView.State.THINKING));
                 String display="";
                 EarlySpeaker early=earlyInstant;
+                String bioReply=bioVoiceReply(text); // v0.7.8 自传回忆通话：同意/讲述/拒绝/想聊别的
+                if(bioReply!=null){
+                    c.messages.add(new String[]{"assistant",bioReply}); store.upsertConversation(c);
+                    earlySpeakSink=null;
+                    if(callActive && epoch==callEpoch) early.finish(bioReply); else early.abandon();
+                    lastCallActivityMs=System.currentTimeMillis();
+                    return;
+                }
                 early.ack(callAckFor(text)); // 听懂后按意图回应，本地秒答类不加应声
                 try{
                     earlySpeakSink=early::accept;
@@ -1663,6 +1692,21 @@ public class MainActivity extends Activity {
     }
 
     void callTurn(String text){
+        lastCallActivityMs=System.currentTimeMillis(); noteHabitSignal(text);
+        String bioReply=bioVoiceReply(text); // v0.7.8 自传回忆通话
+        if(bioReply!=null){
+            Store.Conversation bc=store.conversation("main");
+            bc.messages.add(new String[]{"user",text});
+            bc.messages.add(new String[]{"assistant",bioReply});
+            store.upsertConversation(bc);
+            final int bepoch=callEpoch;
+            Thread bw=new Thread(()->{
+                if(speaker!=null && callActive) speaker.speakBlocking(bioReply,callSpeakListener());
+                lastCallActivityMs=System.currentTimeMillis();
+                runOnUiThread(()->{ if(callActive && bepoch==callEpoch) setCallState("聆听中"); });
+            },"xiaobai-bio-voice"); bw.setDaemon(true); callThreads.add(bw); bw.start();
+            return;
+        }
         setCallState("思考中");
         Store.Conversation c=store.conversation("main");
         c.messages.add(new String[]{"user",text});
@@ -1698,6 +1742,315 @@ public class MainActivity extends Activity {
         worker.setDaemon(true);
         callThreads.add(worker);
         worker.start();
+    }
+
+    // ================= 人生大事记 / 自传回忆（v0.7.8 照截图） =================
+    // 判定习惯：不想被打扰绝不话唠，喜欢聊才主动；想聊其他话题也陪聊，不困在自传里。
+    int habitScore(){
+        if(!store.prefs.contains("bio_habit_score")){
+            int cnt=0, chars=0;
+            for(String[] m:store.conversation("main").messages)
+                if(m[0].equals("user")){ cnt++; chars+=m[1].length(); }
+            int init=Autobiography.habitFromHistory(cnt,chars);
+            store.prefs.edit().putInt("bio_habit_score",init).apply();
+            return init;
+        }
+        return store.prefs.getInt("bio_habit_score",0);
+    }
+    void bumpHabit(int delta){
+        int v=Math.max(-10,Math.min(10,habitScore()+delta));
+        store.prefs.edit().putInt("bio_habit_score",v).apply();
+    }
+    void noteHabitSignal(String text){
+        if(text==null) return;
+        if(Autobiography.wantsNoDisturb(text)){
+            store.prefs.edit().putBoolean("bio_no_disturb",true).putInt("bio_habit_score",-10).apply();
+            bioActive=false; bioAwaitingConsent=false; return;
+        }
+        if(Autobiography.wantsChatty(text)){
+            store.prefs.edit().putBoolean("bio_no_disturb",false).apply(); bumpHabit(5); return;
+        }
+        int sig=Autobiography.turnSignal(text);
+        if(sig!=0) bumpHabit(sig);
+    }
+    boolean bioNoDisturb(){ return store.prefs.getBoolean("bio_no_disturb",false); }
+    /** 通话闲置检查：久不聊（60秒）+判定喜欢聊+不在冷却期，才轻轻问一次；问完不催、不重复。 */
+    void scheduleBioIdleCheck(){
+        uiHandler.postDelayed(new Runnable(){ public void run(){
+            if(!callActive) return;
+            long now=System.currentTimeMillis();
+            boolean idle=now-lastCallActivityMs>=60000;
+            if(idle && !bioPromptedThisCall && !bioActive && !callMuted && !vadBusy
+                    && geminiLive==null // Gemini Live 无注入接口，只在近实时通话主动开口
+                    && (speaker==null || !speaker.isSpeaking())
+                    && Autobiography.canPromptIdle(bioNoDisturb(),habitScore(),
+                        store.prefs.getLong("bio_last_prompt_ts",0),now)){
+                bioPromptedThisCall=true; bioAwaitingConsent=true;
+                store.prefs.edit().putLong("bio_last_prompt_ts",now).apply();
+                if(vadListener!=null) vadListener.setPaused(true);
+                io.execute(()->{
+                    if(speaker!=null && callActive)
+                        speaker.speakBlocking(Autobiography.IDLE_PROMPT,callSpeakListener());
+                    lastCallActivityMs=System.currentTimeMillis(); // 说完重新计时，不连环追问
+                    if(callActive && vadListener!=null) vadListener.setPaused(callMuted);
+                    runOnUiThread(()->{ if(callActive) setCallState("聆听中"); });
+                });
+                return; // 本通话只问这一次
+            }
+            uiHandler.postDelayed(this,5000);
+        }},5000);
+    }
+    boolean isOtherTopic(String s){
+        return s.matches(".*(聊聊别的|聊点别的|换个话题|换话题|不想聊这个|别聊这个|聊别的吧).*")
+            || s.matches(".*(天气|几点|新闻|笑话|提醒我|闹钟|打开|搜索|查一下|多少钱|等于多少).*")
+            || (s.endsWith("?")||s.endsWith("？")) && s.length()<=30
+                && !s.matches(".*(小时候|童年|从前|以前|奶奶|爷爷|妈妈|爸爸|老师|同学|工作|家人).*");
+    }
+    boolean isFollowupChip(String s){
+        for(String[] f:Autobiography.FOLLOWUPS) for(String x:f) if(x.equals(s)) return true;
+        return false;
+    }
+    /** 通话中的自传对话：返回要说的话；返回 null 表示走正常陪聊/办事（想聊别的也陪聊）。 */
+    String bioVoiceReply(String text){
+        if(text==null) return null;
+        String s=text.trim();
+        if(Autobiography.wantsNoDisturb(s)){ bioActive=false; bioAwaitingConsent=false;
+            return "好，我安静陪着你，不打扰了。想说话的时候喊我就行。"; }
+        if(bioAwaitingConsent){
+            bioAwaitingConsent=false;
+            if(Autobiography.declines(s)){
+                bumpHabit(-5); // 拒绝后长期不再主动提（冷却由 last_prompt + 低分双重保证）
+                store.prefs.edit().putLong("bio_last_prompt_ts",
+                    System.currentTimeMillis()+27L*24*3600*1000).apply(); // 约30天内不再问
+                return "好，不写也没关系。咱们随便聊聊，或者就这样安安静静待着都行。";
+            }
+            String topic=Autobiography.topicOf(s);
+            if(Autobiography.agrees(s) || topic!=null){
+                bioActive=true; bioTurn=0; bioShortTurns=0;
+                bioTopic=topic!=null?topic:"童年记忆"; bumpHabit(2);
+                return "好，那咱们慢慢聊，想到哪儿说到哪儿，我帮你记下来，最后整理成书。"
+                    +Autobiography.opener(bioTopic);
+            }
+            // 没答应也没拒绝，而是聊别的：陪聊，不硬拉回自传
+            return null;
+        }
+        if(!bioActive){
+            if(Autobiography.wantsBio(s)){
+                bioActive=true; bioTurn=0; bioShortTurns=0;
+                String t=Autobiography.topicOf(s); if(t!=null) bioTopic=t;
+                return Autobiography.INTRO.replace("\n"," ")+" "+Autobiography.opener(bioTopic);
+            }
+            return null;
+        }
+        // 自传模式中
+        if(Autobiography.declines(s) || s.matches(".*(先不聊了|不聊了|停一下|休息一下).*")){
+            bioActive=false;
+            return "好，先聊到这儿。刚才讲的我都记好了，什么时候想接着讲，喊我就行。想聊点别的也可以。";
+        }
+        if(Autobiography.wantsBook(s)){
+            int n=store.lifeStories().size();
+            return n==0?"还没记下往事呢。先讲一小段给我听，攒几段我就能帮你整理成书。"
+                :"好，我把记下的"+n+"段往事按童年、求学、工作、家人、转折整理成书了。"
+                +"挂了电话在「人生大事记」里就能导出。咱们接着聊，或者聊点别的都行。";
+        }
+        String topic=Autobiography.topicOf(s);
+        if(s.length()<=12 && topic!=null && !topic.equals(bioTopic)){
+            bioTopic=topic; bioTurn=0;
+            return "好，换到"+topic+"。"+Autobiography.opener(topic);
+        }
+        if(isOtherTopic(s)){ bioActive=false; return null; } // 想聊其他话题也陪聊，走正常回复
+        if(isFollowupChip(s)) return "好，就说说「"+s+"」。你慢慢讲，我听着。";
+        store.addLifeStory(bioTopic,bioStage,s);
+        if(s.length()<=4){ if(++bioShortTurns>=2){ bioActive=false;
+            return "嗯，我记下了。今天先聊到这儿，不勉强。想聊别的，或者安静待着，都好。"; } }
+        else bioShortTurns=0;
+        return Autobiography.gentleReply(bioTopic,s,bioTurn++);
+    }
+    /** 聊天中的自传对话：true=已处理不走模型；false=正常陪聊/办事。 */
+    boolean handleBioChat(Store.Conversation c,String s){
+        if(Autobiography.wantsNoDisturb(s)){
+            bioActive=false; bioAwaitingConsent=false;
+            bioReplyBubble(c,"好，我安静陪着，不主动打扰你了。想聊的时候喊我就行。",null);
+            return true;
+        }
+        if(!bioActive) return false;
+        if(Autobiography.declines(s) || s.matches(".*(先不聊了|不聊了|休息一下).*")){
+            bioActive=false;
+            bioReplyBubble(c,"好，先聊到这儿。刚才讲的都记好了，什么时候想接着讲喊我就行。想聊点别的也可以。",
+                new String[]{"聊聊别的","看看人生大事记"});
+            return true;
+        }
+        if(s.equals("看看人生大事记")){ bioActive=false; navigate("autobiography"); return true; }
+        if(Autobiography.wantsBook(s)){ exportBook(); 
+            bioReplyBubble(c,"整理好了，书稿已经打开分享，你可以存下来或发给家人。咱们接着聊，或者聊点别的都行。",
+                Autobiography.chips(bioTopic));
+            return true; }
+        String topic=Autobiography.topicOf(s);
+        if(s.length()<=12 && topic!=null){
+            bioTopic=topic; bioTurn=0;
+            bioReplyBubble(c,Autobiography.opener(topic),Autobiography.chips(topic));
+            return true;
+        }
+        if(s.matches(".*(换个话题|聊聊别的|聊点别的).*")){
+            bioActive=false;
+            bioReplyBubble(c,"好，不聊往事了。想聊什么？日常、新闻、笑话，或者有什么事要我办，都行。",
+                new String[]{"讲个笑话","今天有什么新鲜事","帮我列个今日计划"});
+            return true;
+        }
+        if(isOtherTopic(s)){ bioActive=false; return false; } // 想聊其他话题也陪聊
+        if(isFollowupChip(s)){
+            bioReplyBubble(c,"好，就说说「"+s+"」。你慢慢讲，我听着。",null);
+            return true;
+        }
+        store.addLifeStory(bioTopic,bioStage,s);
+        if(s.length()<=4 && ++bioShortTurns>=2){ bioActive=false;
+            bioReplyBubble(c,"嗯，我记下了。今天先聊到这儿，不勉强。想聊别的，或者安静待着，都好。",
+                new String[]{"聊聊别的","先整理成书"});
+            return true; }
+        if(s.length()>4) bioShortTurns=0;
+        bioReplyBubble(c,Autobiography.gentleReply(bioTopic,s,bioTurn++),Autobiography.chips(bioTopic));
+        return true;
+    }
+    void bioReplyBubble(Store.Conversation c,String reply,String[] chips){
+        c.messages.add(new String[]{"user",lastUserText(c)});
+        // 上面 sendMessage 尚未把本条入 conv（拦截在入队前），这里补齐一问一答
+        c.messages.add(new String[]{"assistant",reply});
+        store.upsertConversation(c);
+        addBubble("小白",reply,false);
+        if(chips!=null) addOptions(chips);
+        setMascotState(XiaobaiView.State.HAPPY);
+        scrollChat();
+    }
+    String lastUserText(Store.Conversation c){ return pendingBioUserText; }
+    String pendingBioUserText="";
+    void startBioChat(String topic,String stage){
+        bioActive=true; bioAwaitingConsent=false; bioTurn=0; bioShortTurns=0;
+        if(topic!=null) bioTopic=topic;
+        bioStage=stage==null?"":stage;
+        if(!pageId.equals("chat") || conv==null || !conv.id.equals("main")){
+            conv=store.conversation("main"); showChat();
+        }
+        hideEmptyState();
+        String reply=Autobiography.INTRO+"\n\n"+Autobiography.opener(bioTopic);
+        conv.messages.add(new String[]{"assistant",reply});
+        store.upsertConversation(conv);
+        addBubble("小白",reply,false);
+        addOptions(Autobiography.TOPICS);
+        scrollChat();
+    }
+    void exportBook(){
+        java.util.List<Store.LifeStory> stories=store.lifeStories();
+        String book=Autobiography.bookText(stories);
+        store.addResource("note","人生大事记（自传书稿）",book);
+        Intent send=new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_SUBJECT,"人生大事记");
+        send.putExtra(Intent.EXTRA_TEXT,book);
+        try{ startActivity(Intent.createChooser(send,"导出自传书稿")); }
+        catch(Exception e){ toast("书稿已存入资源库"); }
+    }
+    /** 人生大事记页（照截图：宣纸底、红印、时间线、话题胶囊）。 */
+    void showAutobiography(){
+        final int paper=0xFFF3EDE2, ink=0xFF2B2620, sub=0xFF7A6F63, seal=0xFFB03A2E, chipBg=0xFFE3D2C0;
+        LinearLayout col=new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(22),dp(14),dp(22),dp(30));
+        LinearLayout head=new LinearLayout(this); head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title=tv("人生大事记",30,ink,true);
+        head.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        TextView sealView=tv("记",20,0xFFFFFFFF,true); sealView.setGravity(Gravity.CENTER);
+        sealView.setBackground(round(seal,6)); sealView.setPadding(dp(8),dp(6),dp(8),dp(6));
+        head.addView(sealView);
+        col.addView(head);
+        col.addView(tv("点击故事卡片，翻阅往事",15,sub,false),lp(-1,-2,6));
+        col.addView(tv("从一段往事说起，或聊聊人生感悟，我们整理成书。",21,ink,true),lp(-1,-2,22));
+        // 话题胶囊
+        for(String topic:Autobiography.TOPICS){
+            Button b=btn(topic,chipBg,ink); b.setTextSize(16);
+            b.setBackground(round(chipBg,22)); b.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
+            b.setPadding(dp(20),dp(13),dp(20),dp(13));
+            final String t=topic;
+            b.setOnClickListener(v->startBioChat(t,""));
+            LinearLayout.LayoutParams blp=lp(-2,-2,10); blp.gravity=Gravity.START;
+            col.addView(b,blp);
+        }
+        // 主动陪聊习惯开关：不想被打扰就关，绝不话唠
+        LinearLayout habitRow=new LinearLayout(this); habitRow.setGravity(Gravity.CENTER_VERTICAL);
+        habitRow.setPadding(0,dp(18),0,0);
+        TextView habitLab=tv(bioNoDisturb()
+            ?"主动陪聊：已关（小白不会主动打扰你）"
+            :"主动陪聊：开（通话久不聊、且你喜欢聊时，小白才会轻轻问一句）",13,sub,false);
+        habitRow.addView(habitLab,new LinearLayout.LayoutParams(0,-2,1));
+        Button habitBtn=btn(bioNoDisturb()?"打开":"别打扰我",chipBg,ink); habitBtn.setTextSize(13);
+        habitBtn.setOnClickListener(v->{
+            boolean now=!bioNoDisturb();
+            store.prefs.edit().putBoolean("bio_no_disturb",now)
+                .putInt("bio_habit_score",now?-10:3).apply();
+            toast(now?"好，小白不会主动打扰你":"好，喜欢聊的时候小白会主动陪你");
+            showAutobiography();
+        });
+        habitRow.addView(habitBtn);
+        col.addView(habitRow);
+        // 时间线
+        java.util.List<Store.LifeStory> stories=store.lifeStories();
+        col.addView(tv("人生时间线 · 已记 "+stories.size()+" 段",17,ink,true),lp(-1,-2,26));
+        for(String[] stage:Autobiography.STAGES){
+            LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.TOP);
+            row.setPadding(0,dp(12),0,dp(12));
+            LinearLayout left=new LinearLayout(this); left.setOrientation(LinearLayout.VERTICAL);
+            boolean numeric=stage[0].matches("[0-9]+");
+            TextView age=tv(stage[0],numeric?34:16,ink,false);
+            left.addView(age);
+            if(numeric) left.addView(tv("岁之后",13,sub,false));
+            row.addView(left,new LinearLayout.LayoutParams(dp(92),-2));
+            // 竖线 + 圆点
+            LinearLayout lineCol=new LinearLayout(this); lineCol.setOrientation(LinearLayout.VERTICAL);
+            lineCol.setGravity(Gravity.CENTER_HORIZONTAL);
+            View dot=new View(this); dot.setBackground(circle(seal));
+            lineCol.addView(dot,new LinearLayout.LayoutParams(dp(9),dp(9)));
+            View vline=new View(this); vline.setBackgroundColor(0xFFC9BBA6);
+            lineCol.addView(vline,new LinearLayout.LayoutParams(Math.max(1,dp(1)),dp(44)));
+            row.addView(lineCol,new LinearLayout.LayoutParams(dp(24),-2));
+            TextView q=tv(stage[1],16,ink,false); q.setLineSpacing(dp(3),1f);
+            row.addView(q,new LinearLayout.LayoutParams(0,-2,1));
+            final String stageName=numeric?stage[0]+"岁之后":stage[0];
+            row.setClickable(true);
+            row.setOnClickListener(v->{
+                if(stage[0].equals("未知年岁")){
+                    toast("用法：点话题或时间线，慢慢讲给小白听；每段存本机，攒多了点下方整理成书导出。");
+                    return;
+                }
+                String topic=stage[0].equals("我的童年")||stage[0].equals("10")?"童年记忆"
+                    :stage[0].equals("20")?"工作与选择"
+                    :stage[0].equals("30")||stage[0].equals("40")?"人生的转折":"家人与朋友";
+                startBioChat(topic,stageName);
+            });
+            col.addView(row);
+        }
+        // 已记往事
+        if(!stories.isEmpty()){
+            col.addView(tv("已记下的往事",17,ink,true),lp(-1,-2,24));
+            for(Store.LifeStory st:stories){
+                LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
+                card.setBackground(round(0xFFFFFFFF,16)); card.setPadding(dp(16),dp(12),dp(16),dp(12));
+                card.addView(tv(st.topic+(st.stage.isEmpty()?"":" · "+st.stage)
+                    +" · "+fmtTime(st.ts),12,sub,false));
+                card.addView(tv(st.text,15,ink,false),lp(-1,-2,6));
+                Button del=btn("删除这一段",chipBg,ink); del.setTextSize(12);
+                final String id=st.id;
+                del.setOnClickListener(v->confirm("删除这一段往事？","删掉后书稿里也不会有这一段。",()->{
+                    store.deleteLifeStory(id); showAutobiography(); }));
+                LinearLayout.LayoutParams dlp=lp(-2,-2,8); dlp.gravity=Gravity.START;
+                card.addView(del,dlp);
+                col.addView(card,lp(-1,-2,10));
+            }
+        }
+        Button export=btn(stories.isEmpty()?"先聊一段往事":"整理成书并导出",ink,0xFFFFFFFF);
+        export.setOnClickListener(v->{ if(stories.isEmpty()) startBioChat("童年记忆",""); else exportBook(); });
+        col.addView(export,lp(-1,-2,26));
+        col.addView(tv("往事只存在这台手机上。不想聊自传也没关系，想聊什么小白都陪你聊。",12,sub,false),lp(-1,-2,12));
+        ScrollView scroll=new ScrollView(this); scroll.setBackgroundColor(paper);
+        scroll.addView(col);
+        setPage("autobiography",shell("人生大事记",scroll,null));
     }
 
     // ================= 今日惊喜（顶栏礼物） =================

@@ -803,3 +803,36 @@ class TestV071Fixes(unittest.TestCase):
         self.assertEqual(place["name"], "海口市")
         self.assertAlmostEqual(place["latitude"], 20.03)
 
+
+class TestAutobiography(unittest.TestCase):
+    def test_habit_no_disturb_never_chatty(self):
+        from ning.autobiography import can_prompt_idle, wants_no_disturb, wants_chatty
+        self.assertTrue(wants_no_disturb("别打扰我，安静点"))
+        self.assertTrue(wants_chatty("我喜欢聊天，多陪我聊聊"))
+        # 不想被打扰：分数再高也不主动
+        self.assertFalse(can_prompt_idle(True, 10, 0, 10**10))
+        # 未知/偏安静：不主动话唠
+        self.assertFalse(can_prompt_idle(False, 0, 0, 10**10))
+        self.assertFalse(can_prompt_idle(False, 1, 0, 10**10))
+        # 喜欢聊且不在冷却期：才主动
+        self.assertTrue(can_prompt_idle(False, 3, 0, 10**10))
+        self.assertFalse(can_prompt_idle(False, 3, 10**10 - 3600, 10**10))
+    def test_topics_and_gentle_followup(self):
+        from ning.autobiography import topic_of, gentle_reply, wants_bio, declines
+        self.assertTrue(wants_bio("帮我写自传"))
+        self.assertEqual(topic_of("聊聊童年记忆"), "童年记忆")
+        self.assertEqual(topic_of("我奶奶以前常说"), "家人与朋友")
+        self.assertTrue(declines("不用了"))
+        r = gentle_reply("童年记忆", "小时候我养了两只小兔子，过年时被父亲杀了，我特别伤心", 0)
+        self.assertIn("谢谢你愿意", r)
+        self.assertIn("多大年纪", r)
+    def test_other_topic_companion_and_book(self):
+        from ning.autobiography import is_other_topic, book_text
+        self.assertTrue(is_other_topic("聊聊别的吧"))
+        self.assertTrue(is_other_topic("今天天气怎么样"))
+        self.assertFalse(is_other_topic("小时候家里住在村东头"))
+        book = book_text([("童年记忆", "我的童年", "小时候家里很热闹。"),
+                          ("家人与朋友", "", "奶奶总护着我。")])
+        self.assertIn("## 童年记忆", book)
+        self.assertIn("奶奶总护着我", book)
+        self.assertIn("还没有记下往事", book_text([]))

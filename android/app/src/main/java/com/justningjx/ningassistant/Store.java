@@ -125,6 +125,41 @@ public class Store {
         saveActivities(list);
     }
 
+    // ---- 人生大事记（自传往事，只存本机） ----
+    public static class LifeStory {
+        public String id, topic, stage, text; public long ts;
+        LifeStory(String id,String topic,String stage,String text,long ts){
+            this.id=id;this.topic=topic;this.stage=stage;this.text=text;this.ts=ts; }
+    }
+    public List<LifeStory> lifeStories(){
+        List<LifeStory> out=new ArrayList<>();
+        try{ JSONArray a=new JSONArray(prefs.getString("life_stories","[]"));
+            for(int i=0;i<a.length();i++){ JSONObject o=a.getJSONObject(i);
+                out.add(new LifeStory(JsonText.str(o,"id"),JsonText.str(o,"topic"),
+                    JsonText.str(o,"stage"),JsonText.str(o,"text"),o.optLong("ts"))); }
+        }catch(Exception ignored){}
+        return out;
+    }
+    private void saveLifeStories(List<LifeStory> list){
+        try{ JSONArray a=new JSONArray();
+            for(LifeStory s:list) a.put(new JSONObject().put("id",s.id).put("topic",s.topic)
+                .put("stage",s.stage).put("text",s.text).put("ts",s.ts));
+            prefs.edit().putString("life_stories",a.toString()).apply();
+        }catch(Exception ignored){}
+    }
+    public LifeStory addLifeStory(String topic,String stage,String text){
+        if(text==null || text.trim().isEmpty()) return null;
+        List<LifeStory> list=lifeStories();
+        LifeStory s=new LifeStory(UUID.randomUUID().toString().substring(0,8),
+            topic==null?"童年记忆":topic,stage==null?"":stage,text.trim(),System.currentTimeMillis());
+        list.add(s); saveLifeStories(list); return s;
+    }
+    public void deleteLifeStory(String id){
+        List<LifeStory> list=lifeStories();
+        for(int i=list.size()-1;i>=0;i--) if(list.get(i).id.equals(id)) list.remove(i);
+        saveLifeStories(list);
+    }
+
     // ---- 长期记忆 ----
     public static class MemoryItem {
         public String id, text; public long ts;
