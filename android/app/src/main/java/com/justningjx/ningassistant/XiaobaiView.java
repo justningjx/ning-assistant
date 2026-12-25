@@ -202,7 +202,15 @@ public class XiaobaiView extends FrameLayout {
     }
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
         super.onSizeChanged(w, h, ow, oh);
-        if (!ningStyle || w == 0 || h == 0) return;
+        if (w == 0 || h == 0) return;
+        if (circleAvatar && !callAvatar && !ningStyle) { // v0.7.15 侧栏头像：形象内缩居中，浅灰圆底整圈均匀露出，灰白协调
+            int m = Math.round(Math.min(w, h) * 0.08f);
+            LayoutParams lp = (LayoutParams) img.getLayoutParams();
+            lp.leftMargin = m; lp.rightMargin = m; lp.topMargin = m; lp.bottomMargin = 0;
+            img.setLayoutParams(lp);
+            return;
+        }
+        if (!ningStyle) return;
         int d = Math.min(w, h);
         LayoutParams nbp = (LayoutParams) ningBg.getLayoutParams();
         nbp.width = d; nbp.height = d; nbp.gravity = Gravity.CENTER;
@@ -223,7 +231,7 @@ public class XiaobaiView extends FrameLayout {
         if (circle) {
             android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
             bg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-            bg.setColor(0xFFE8E9EB);
+            bg.setColor(0xFFF2F2F3); // v0.7.15 侧边栏头像灰白不协调整改：统一浅灰圆底整圆铺满，不再灰白月牙拼凑
             setBackground(bg);
             clipCircle(this);
         } else {
@@ -323,7 +331,7 @@ public class XiaobaiView extends FrameLayout {
                 rot += (float) (Math.sin(t * 0.47) * 0.7);
                 // 随机小动作：间隔随机、种类随机、方向随机，包络缓入缓出
                 if (gesture < 0 && t > nextGestureAt) {
-                    gesture = new int[]{0,3,4,7,8}[rnd.nextInt(5)]; // v0.7.13 只留自然小动作，去掉难过/欢呼等夸张姿态 // v0.7.12 姿态库扩到12种：挥手/指点/看书/难过/欢呼等照图
+                    gesture = new int[]{0,3,4,4,7,8,8}[rnd.nextInt(7)]; // v0.7.15 抬胳膊挥手/指点更常出现像图 // v0.7.13 只留自然小动作，去掉难过/欢呼等夸张姿态 // v0.7.12 姿态库扩到12种：挥手/指点/看书/难过/欢呼等照图
                     gestureStart = t;
                     gestureDur = 1.4 + rnd.nextDouble() * 1.1;
                     gestureDir = rnd.nextBoolean() ? 1f : -1f;
@@ -451,14 +459,14 @@ public class XiaobaiView extends FrameLayout {
         // v0.7.12 身体部位灵活姿态（照大哥图：挥手/指点/看书/难过/生气/欢呼/工作打字），胳膊绕肩大角度独立动
         float pose=(float)gestureEnv;
         if(state==State.IDLE && pose>0){
-            if(gestureKind==4){ targetArmR=targetArmR*(1-pose)+(-0.72f+(float)Math.sin(t*6)*0.10f)*pose; } // 举手挥手：向外抬起像Ning，腰侧不露
-            else if(gestureKind==8){ targetArmL=targetArmL*(1-pose)+(0.62f+(float)Math.sin(t*3)*0.05f)*pose; targetArmR=targetArmR*(1-pose)+(0.10f)*pose; } // 指点讲解：一手向外指、一手自然垂放
+            if(gestureKind==4){ targetArmR=targetArmR*(1-pose)+(-1.08f+(float)Math.sin(t*6)*0.12f)*pose; } // v0.7.15 举手挥手照图抬高过肩
+            else if(gestureKind==8){ targetArmL=targetArmL*(1-pose)+(0.98f+(float)Math.sin(t*3)*0.05f)*pose; targetArmR=targetArmR*(1-pose)+(0.10f)*pose; } // 指点讲解：一手向外指、一手自然垂放
             else if(gestureKind==9){ targetArmL=targetArmL*(1-pose)-0.35f*pose; targetArmR=targetArmR*(1-pose)+0.35f*pose; } // 双手捧书：向内收（左负右正=向内）
             else if(gestureKind==10){ targetArmL=targetArmL*(1-pose)-0.55f*pose; targetArmR=targetArmR*(1-pose)+0.55f*pose; } // 难过双手抱胸：向内收
-            else if(gestureKind==11){ targetArmL=targetArmL*(1-pose)+(1.15f+(float)Math.sin(t*9)*0.12f)*pose; targetArmR=targetArmR*(1-pose)+(-1.15f-(float)Math.sin(t*9+1)*0.12f)*pose; } // 双手欢呼：向外举高封顶不露腰
+            else if(gestureKind==11){ targetArmL=targetArmL*(1-pose)+(1.38f+(float)Math.sin(t*9)*0.12f)*pose; targetArmR=targetArmR*(1-pose)+(-1.38f-(float)Math.sin(t*9+1)*0.12f)*pose; } // v0.7.15 双手欢呼照图举高 // 双手欢呼：向外举高封顶不露腰
             else if(gestureKind==2){ targetArmL+=(float)gestureEnv*0.70f; targetArmR-=(float)gestureEnv*0.70f; } // 伸懒腰举手
         }
-        if(state==State.HAPPY){ targetArmL=0.55f+(float)Math.sin(t*6)*0.07f; targetArmR=-0.55f-(float)Math.sin(t*6)*0.07f; } // 开心双手向外举高
+        if(state==State.HAPPY){ targetArmL=0.98f+(float)Math.sin(t*6)*0.08f; targetArmR=-0.98f-(float)Math.sin(t*6)*0.08f; } // v0.7.15 开心双手照图抬高
         img.emotion = state==State.HAPPY?1f:(state==State.IDLE&&gestureKind==10)?-(float)gestureEnv:(state==State.IDLE&&gestureKind==11)?(float)gestureEnv:state==State.TALKING?0.35f:0f;
         if(img.emotion<-0.3f){ img.smile=-0.6f; img.mouth=0.02f; } // 难过嘴角下弯
         if(img.emotion>0.6f){ img.mouth=Math.max(img.mouth,0.75f); img.mouthW=0.85f; } // 开心张嘴笑
@@ -549,15 +557,15 @@ public class XiaobaiView extends FrameLayout {
             // 左腿, 右腿, 躯干, 左臂, 右臂, 头
             {{.14f,.80f},{.50f,.86f},{.50f,1f},{.18f,1f},{.15f,.90f}},
             {{.50f,.86f},{.86f,.80f},{.85f,.90f},{.82f,1f},{.50f,1f}},
-            {{.20f,.36f},{.80f,.36f},{.86f,.50f},{.875f,.66f},{.83f,.82f},{.68f,.905f},{.32f,.905f},{.17f,.82f},{.125f,.66f},{.14f,.50f}},
-            {{.205f,.42f},{.16f,.50f},{.14f,.66f},{.15f,.775f},{.09f,.79f},{.03f,.75f},{.015f,.60f},{.07f,.46f},{.14f,.40f}},
-            {{.795f,.42f},{.84f,.50f},{.86f,.66f},{.85f,.775f},{.91f,.79f},{.97f,.75f},{.985f,.60f},{.93f,.46f},{.86f,.40f}},
+            {{.24f,.36f},{.76f,.36f},{.815f,.50f},{.835f,.66f},{.80f,.82f},{.68f,.905f},{.32f,.905f},{.20f,.82f},{.165f,.66f},{.185f,.50f}}, // v0.7.15 躯干收窄不含胳膊，胳膊/身体分界清楚
+            {{.195f,.43f},{.15f,.52f},{.12f,.66f},{.125f,.765f},{.07f,.79f},{.02f,.74f},{.03f,.58f},{.09f,.465f},{.15f,.41f}}, // v0.7.15 左臂按真图轮廓收窄，抬起不拉成带子
+            {{.805f,.43f},{.85f,.52f},{.88f,.66f},{.875f,.765f},{.93f,.79f},{.98f,.74f},{.97f,.58f},{.91f,.465f},{.85f,.41f}}, // v0.7.15 右臂同左
             {{.17f,0f},{.83f,0f},{.85f,.28f},{.81f,.44f},{.19f,.44f},{.15f,.28f}},
         };
         private static final float[][][] CALL_POLY = {
             {{.16f,.52f},{.84f,.52f},{.90f,1f},{.10f,1f}},                 // 躯干
-            {{.21f,.56f},{.14f,.70f},{.11f,1f},{0f,1f},{0f,.76f},{.08f,.62f}}, // 左臂
-            {{.79f,.56f},{.86f,.70f},{.89f,1f},{1f,1f},{1f,.76f},{.92f,.62f}}, // 右臂
+            {{.20f,.56f},{.145f,.70f},{.12f,1f},{.02f,1f},{.02f,.76f},{.09f,.62f}}, // 左臂 v0.7.15 收窄分界
+            {{.80f,.56f},{.855f,.70f},{.88f,1f},{.98f,1f},{.98f,.76f},{.91f,.62f}}, // 右臂 v0.7.15 收窄分界
             {{.14f,0f},{.86f,0f},{.875f,.42f},{.83f,.60f},{.17f,.60f},{.125f,.42f}}, // 头
         };
         private static Part makePart(Bitmap src, float[][] poly) {
@@ -615,6 +623,30 @@ public class XiaobaiView extends FrameLayout {
                 ox + part.x0 * dw + part.bmp.getWidth() * dw / bmp.getWidth(),
                 oy + part.y0 * dh + part.bmp.getHeight() * dh / bmp.getHeight());
             canvas.drawBitmap(part.bmp, null, dst, paint);
+            canvas.restore();
+        }
+
+        /** v0.7.15 胳膊/身体分界线：沿胳膊内侧画柔和褶皱阴影，随胳膊一起抬，白色胳膊与白色肚子分得清。 */
+        private void drawArm(android.graphics.Canvas canvas, Part part, float ox, float oy, float dw, float dh,
+                             float pivotX, float pivotY, float deg, boolean left) {
+            drawPart(canvas, part, ox, oy, dw, dh, pivotX, pivotY, deg, 0, 0, 1f);
+            canvas.save();
+            float px = ox + pivotX * dw, py = oy + pivotY * dh;
+            canvas.translate(px, py); canvas.rotate(deg); canvas.translate(-px, -py);
+            android.graphics.Paint cp = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            cp.setStyle(android.graphics.Paint.Style.STROKE);
+            cp.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            cp.setColor(0x557A6A5E); cp.setStrokeWidth(Math.max(1.2f, dw * 0.009f));
+            cp.setMaskFilter(new android.graphics.BlurMaskFilter(Math.max(1f, dw * 0.006f), android.graphics.BlurMaskFilter.Blur.NORMAL));
+            android.graphics.Path path = new android.graphics.Path();
+            if (!crop) {
+                if (left) { path.moveTo(ox + 0.185f * dw, oy + 0.47f * dh); path.quadTo(ox + 0.135f * dw, oy + 0.62f * dh, ox + 0.125f * dw, oy + 0.75f * dh); }
+                else { path.moveTo(ox + 0.815f * dw, oy + 0.47f * dh); path.quadTo(ox + 0.865f * dw, oy + 0.62f * dh, ox + 0.875f * dw, oy + 0.75f * dh); }
+            } else {
+                if (left) { path.moveTo(ox + 0.19f * dw, oy + 0.62f * dh); path.quadTo(ox + 0.145f * dw, oy + 0.82f * dh, ox + 0.13f * dw, oy + 0.97f * dh); }
+                else { path.moveTo(ox + 0.81f * dw, oy + 0.62f * dh); path.quadTo(ox + 0.855f * dw, oy + 0.82f * dh, ox + 0.87f * dw, oy + 0.97f * dh); }
+            }
+            canvas.drawPath(path, cp);
             canvas.restore();
         }
         /** 头部：刚体转动 + 脸部小网格（眨眼/眼神/嘴巴），其余部位不参与形变。 */
@@ -710,13 +742,13 @@ public class XiaobaiView extends FrameLayout {
                 // 胳膊绕肩刚体摆动，与肚子分开（下层肚皮填充露出边缘）
                 // v0.7.14 修手一动背景不对腰露出来：旧版旋转方向反了，手横扫肚子把腰侧露出来；
                 // 现左臂正角顺时针向外、右臂负角逆时针向外，绕肩自然抬放像Ning；胳膊不缩放不带背景楔子
-                drawPart(canvas, ps[3], ox, oy, dw, dh, 0.185f, 0.45f, armL * 57.3f + swingL * 1.5f, 0, 0, 1f);
-                drawPart(canvas, ps[4], ox, oy, dw, dh, 0.815f, 0.45f, armR * 57.3f - swingR * 1.5f, 0, 0, 1f);
+                drawArm(canvas, ps[3], ox, oy, dw, dh, 0.185f, 0.45f, armL * 57.3f + swingL * 1.5f, true); // v0.7.15 带分界线
+                drawArm(canvas, ps[4], ox, oy, dw, dh, 0.815f, 0.45f, armR * 57.3f - swingR * 1.5f, false);
                 drawHead(canvas, ps[5], ox, oy, dw, dh);
             } else {
                 drawPart(canvas, ps[0], ox, oy, dw, dh, 0.5f, 0.98f, hip * 0.8f, hip * dw * 0.006f, 0, 1f + belly * 0.006f);
-                drawPart(canvas, ps[1], ox, oy, dw, dh, 0.17f, 0.60f, armL * 57.3f + swingL * 1.5f, 0, 0, 1f); // v0.7.14 通话半身同样向外自然抬放，不横扫腰、不带白背景楔子
-                drawPart(canvas, ps[2], ox, oy, dw, dh, 0.83f, 0.60f, armR * 57.3f - swingR * 1.5f, 0, 0, 1f);
+                drawArm(canvas, ps[1], ox, oy, dw, dh, 0.17f, 0.60f, armL * 57.3f + swingL * 1.5f, true); // v0.7.15 通话半身同样抬胳膊带分界线
+                drawArm(canvas, ps[2], ox, oy, dw, dh, 0.83f, 0.60f, armR * 57.3f - swingR * 1.5f, false);
                 drawHead(canvas, ps[3], ox, oy, dw, dh);
             }
         }

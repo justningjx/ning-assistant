@@ -692,7 +692,7 @@ public class MainActivity extends Activity {
         LinearLayout center=new LinearLayout(this); center.setOrientation(LinearLayout.VERTICAL);
         center.setGravity(Gravity.CENTER_HORIZONTAL);
         headerBaseName=isMain?"小白":conv.title;
-        headerMascot=makeMascot(84,84,false); // v0.7.7 照 Ning：浅灰圆底+全身占圆高约92%，与下方胶囊比例一致（除身体颜色外同款）
+        headerMascot=makeMascot(62,62,false); // v0.7.15 顶栏小白变大整改：84dp→62dp照Ning小巧比例，浅灰圆底+全身占圆高约92%不变
         headerMascot.setNingStyle(true);
         // v0.7.14 点小白头像直接跟小白说话：进通话先问想干什么，不再出菜单白屏
         headerMascot.setListener(new XiaobaiView.Listener(){
@@ -700,15 +700,15 @@ public class MainActivity extends Activity {
             public void onLongPress(){ if(!callActive) showVoiceCall(); }
         });
         headerMascot.setContentDescription("点一下跟小白说话");
-        LinearLayout.LayoutParams hmp=new LinearLayout.LayoutParams(dp(84),dp(84));
+        LinearLayout.LayoutParams hmp=new LinearLayout.LayoutParams(dp(62),dp(62));
         hmp.gravity=Gravity.CENTER_HORIZONTAL;
         center.addView(headerMascot,hmp);
         LinearLayout pill=new LinearLayout(this); pill.setOrientation(LinearLayout.VERTICAL);
         pill.setGravity(Gravity.CENTER_HORIZONTAL);
         pill.setBackground(round(dark?CARD:0xFFFFFFFF,28)); // v0.7.7 胶囊照 Ning 更窄更圆
         pill.setElevation(dp(4));
-        pill.setPadding(dp(15),dp(7),dp(15),dp(9));
-        TextView namePill=tv(headerBaseName,17,TEXT,true);
+        pill.setPadding(dp(12),dp(4),dp(12),dp(5)); // v0.7.15 胶囊随顶栏小白同步收小
+        TextView namePill=tv(headerBaseName,15,TEXT,true); // v0.7.15
         headerNamePill=namePill;
         namePill.setGravity(Gravity.CENTER);
         namePill.setSingleLine(true);
@@ -2609,7 +2609,7 @@ public class MainActivity extends Activity {
     void showConnect(){
         LinearLayout col=new LinearLayout(this);
         LinearLayout head=new LinearLayout(this); head.setGravity(Gravity.CENTER);
-        head.addView(makeMascot(96,117,false));
+        head.addView(makeMascot(84,102,false)); // v0.7.15 互联页形象收小，胳膊不再变形抢眼
         col.addView(head);
         col.addView(tv("小白互联功能",25,TEXT,true),lp(-1,-2,8));
         String connected=store.connectedConnectorsText();
