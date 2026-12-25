@@ -781,10 +781,13 @@ class TestLocalBrainBirthdayAndCache(unittest.TestCase):
 class TestV071Fixes(unittest.TestCase):
     def test_call_ack_local_preset(self):
         from ning.local_brain import call_ack
-        self.assertEqual(call_ack("海口的天气怎么样"), "好嘞，我这就查天气。")
-        self.assertEqual(call_ack("帮我查一下新闻"), "好嘞，我这就查。")
-        self.assertIsNone(call_ack("现在几点"))
+        self.assertEqual(call_ack("海口的天气怎么样"), "好，我看看天气。")
+        self.assertEqual(call_ack("帮我查一下新闻"), "好，我查一下。")
+        self.assertIsNone(call_ack("现在几点"))  # 直接答时间，不应好嘞
         self.assertIsNone(call_ack("你好"))
+        self.assertIsNone(call_ack("为什么天空是蓝色的"))
+        self.assertIsNone(call_ack("陪我聊聊天吧"))
+        self.assertEqual(call_ack("提醒我明天开会"), "好嘞，我这就办。")
     def test_pick_place_haikou_is_hainan_city(self):
         # 海口首条地理编码是云南同名镇，必须选海南海口市
         def fake(url):

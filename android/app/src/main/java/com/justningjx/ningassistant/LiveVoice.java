@@ -346,7 +346,7 @@ public class LiveVoice {
                     if (bargeIn && rms > Math.max(2200, noiseFloor * 5)) {
                         if (bargeStart == 0) bargeStart = now0;
                         preRoll.write(chunk, 0, n);
-                        if (now0 - bargeStart >= 200) {
+                        if (now0 - bargeStart >= 160) {
                             bargeStart = 0; paused = false; inSpeech = true;
                             speechStart = now0; lastVoice = now0;
                             seg.reset(); byte[] pre = preRoll.toByteArray();
@@ -377,7 +377,8 @@ public class LiveVoice {
                 } else {
                     seg.write(chunk, 0, n);
                     if (rms > threshold * 0.7) lastVoice = now;
-                    boolean silenceEnd = now - lastVoice > 300; // v0.7.0 断句静音480→300ms，说完更快开口
+                    long endpointMs = (now - speechStart < 1200) ? 220 : 260; // v0.7.5 自适应断句：短句220ms/长句260ms
+                    boolean silenceEnd = now - lastVoice > endpointMs;
                     boolean tooLong = now - speechStart > 30000;
                     if (silenceEnd || tooLong) {
                         inSpeech = false;
@@ -404,7 +405,7 @@ public class LiveVoice {
                 }
             }
             if (first < 0) return pcm;
-            int pad = rate * 2 * 80 / 1000;
+            int pad = rate * 2 * 40 / 1000; // v0.7.5 首尾只留40ms，上传更小
             int from = Math.max(0, first - pad), to = Math.min(pcm.length, last + pad);
             byte[] out = new byte[to - from];
             System.arraycopy(pcm, from, out, 0, out.length);

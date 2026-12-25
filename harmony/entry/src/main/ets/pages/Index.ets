@@ -511,23 +511,23 @@ struct Index {
         .margin({ top: -24 })
       }.width('100%').alignItems(HorizontalAlign.Center).margin({ top: 48 })
       // 右侧竖排白色胶囊：红色挂断 / 静音 / 展开收起
-      Column({ space: 30 }) {
-        Text('📞').fontSize(20).fontColor('#D92D20')
+      Column({ space: 38 }) { // v0.7.5 照Ning截图右侧高白胶囊
+        Text('📞').fontSize(28).fontColor('#D92D20')
           .rotate({ angle: 135 })
           .onClick(() => { this.endCall(); })
-        Text(this.muted ? '🔇' : '🎙').fontSize(20)
+        Text(this.muted ? '🔇' : '🎙').fontSize(28)
           .onClick(() => {
             this.muted = !this.muted;
             if (this.muted) { speaker.stop(); this.callState = '已静音'; }
             else { this.callState = '聆听中'; this.listenOnce(); }
           })
-        Text(this.callExpanded ? '⤡' : '⤢').fontSize(20).fontColor('#111111')
+        Text(this.callExpanded ? '⤡' : '⤢').fontSize(28).fontColor('#111111')
           .onClick(() => { this.callExpanded = !this.callExpanded; })
       }
-      .padding({ left: 16, right: 16, top: 20, bottom: 20 })
-      .backgroundColor('#FFFFFF').borderRadius(30)
+      .width(68).padding({ top: 24, bottom: 24 })
+      .backgroundColor('#FFFFFF').borderRadius(34)
       .shadow({ radius: 12, color: '#1A000000', offsetY: 3 })
-      .margin({ top: 48, right: 10 })
+      .margin({ top: 18, right: 8 })
     }.width('100%').height('100%')
     .backgroundColor('rgba(255,255,255,0.10)') // v0.7.1 更透明，气泡可见
   }

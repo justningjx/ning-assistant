@@ -202,15 +202,16 @@ public class VoiceSpeaker {
     private boolean speakSystem(String sentence, int gen){
         try{
             sysTts.setLanguage(new Locale("zh", "CN"));
-            sysTts.setPitch(1.15f);
-            sysTts.setSpeechRate(store.prefs.getFloat("tts_rate", 1.0f));
+            // v0.7.5 像真人：音高随句子微变，不句句一个调；语速略快更自然
+            sysTts.setPitch(1.12f + (Math.abs(sentence.hashCode()) % 5) * 0.015f);
+            sysTts.setSpeechRate(store.prefs.getFloat("tts_rate", 1.04f));
             sysLatch = new CountDownLatch(1);
             int r = sysTts.speak(sentence, TextToSpeech.QUEUE_FLUSH, null, "xiaobai-sys");
             if(r == TextToSpeech.ERROR) return false;
             long deadline = System.currentTimeMillis() + 60000;
             while(sysLatch.getCount() > 0 && gen == generation.get()
                     && System.currentTimeMillis() < deadline){
-                sysLatch.await(50, TimeUnit.MILLISECONDS);
+                sysLatch.await(20, TimeUnit.MILLISECONDS);
             }
             return true;
         }catch(Exception e){ return false; }

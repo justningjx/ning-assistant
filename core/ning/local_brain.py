@@ -656,23 +656,27 @@ def import_birthdays_file(path, memory):
 
 
 def call_ack(text):
-    """v0.7.1 通话回应语本机预置（纯本地规则，不走大模型）：办事先应一句再工作，
-    时间/计算/闲聊秒答不加。None 表示直接回复即可。"""
+    """v0.7.5 通话回应人性化（纯本地规则）：先听懂再回应。
+    问时间/日期/计算/闲聊/普通提问直接答，不机械应「好嘞」；
+    问天气应查天气；明确办事（查/提醒/打开/写做）才先应一句。
+    None 表示直接回复即可。"""
     s = (text or '').strip()
     if not s:
         return None
+    # 本机秒答与直接对话：不加应声，答案本身就是回应
+    if re.search(r'几点|现在.*时间|几号|星期几|什么日期|算一下|计算|等于多少', s):
+        return None
+    if len(s) <= 12 and re.search(r'你好|谢谢|再见|拜拜|笑话|你是谁|在吗|你好吗|怎么样$|聊聊|陪我', s) and '天气' not in s:
+        return None
     if '天气' in s:
-        return '好嘞，我这就查天气。'
-    if re.search(r'新闻|搜索|查一下|查查|搜一下|联网', s):
-        return '好嘞，我这就查。'
-    if re.search(r'提醒|闹钟|记一下|记笔记|记住|目标|生日', s):
+        return '好，我看看天气。'
+    if re.search(r'新闻|搜索|查一下|查查|查一查|搜一下|联网|查查.*|帮我查', s):
+        return '好，我查一下。'
+    if re.search(r'提醒|闹钟|记一下|记笔记|记住|定个|叫我起床', s):
         return '好嘞，我这就办。'
     if re.search(r'打开|淘宝|京东|微信|美团|支付宝|抖音|快手|小红书|微博', s):
         return '好嘞，我这就打开。'
-    if re.search(r'几点|时间|几号|星期|日期|算一下|计算|等于多少', s):
-        return None
-    if len(s) <= 8 and re.search(r'你好|谢谢|再见|拜拜|笑话|你是谁|在吗', s):
-        return None
-    if len(s) >= 10 or re.search(r'为什么|怎么|如何|帮我|写|做|分析|推荐|介绍', s):
-        return '好嘞，我想想，马上回你。'
+    if re.search(r'帮我(写|做|生成|整理|翻译|画|制作)|写(一|个|篇)|做(一|个)|生成', s):
+        return '好，我来弄。'
+    # 普通提问/闲聊/长句：直接回答，不预先机械应声
     return None

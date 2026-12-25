@@ -392,26 +392,27 @@ struct CallView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.top, expanded ? 48 : 16)
-            VStack(spacing: 30) {
+            VStack(spacing: 38) { // v0.7.5 照Ning截图右侧高白胶囊
                 Button(action: onHangup) {
-                    Image(systemName: "phone.down.fill").foregroundColor(.red).font(.title3)
+                    Image(systemName: "phone.down.fill").foregroundColor(.red).font(.system(size: 30, weight: .semibold))
                 }
                 Button {
                     muted.toggle()
                     if muted { voice.stopListening() } else { voice.startListening() }
                 } label: {
-                    Image(systemName: muted ? "mic.slash" : "mic").foregroundColor(.primary).font(.title3)
+                    Image(systemName: muted ? "mic.slash" : "mic").foregroundColor(.primary).font(.system(size: 30))
                 }
                 Button { withAnimation { expanded.toggle() } } label: {
                     Image(systemName: expanded ? "arrow.down.right.and.arrow.up.left"
                                                : "arrow.up.left.and.arrow.down.right")
-                        .foregroundColor(.primary).font(.title3)
+                        .foregroundColor(.primary).font(.system(size: 28, weight: .semibold))
                 }
             }
-            .padding(.horizontal, 16).padding(.vertical, 20)
+            .frame(width: 68)
+            .padding(.vertical, 24)
             .background(Color.white).clipShape(Capsule())
             .shadow(color: .black.opacity(0.10), radius: 5, y: 2)
-            .padding(.top, expanded ? 48 : 16).padding(.trailing, 10)
+            .padding(.top, expanded ? 18 : 16).padding(.trailing, 8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }

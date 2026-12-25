@@ -1299,9 +1299,9 @@ public class MainActivity extends Activity {
         // 右侧竖排白色胶囊：红色挂断 / 静音切换 / 展开收起
         LinearLayout side=new LinearLayout(this); side.setOrientation(LinearLayout.VERTICAL);
         side.setGravity(Gravity.CENTER_HORIZONTAL);
-        side.setBackground(round(dark?CARD:0xFFFFFFFF,32));
-        side.setElevation(dp(5));
-        side.setPadding(dp(6),dp(14),dp(6),dp(14));
+        side.setBackground(round(dark?CARD:0xFFFFFFFF,34));
+        side.setElevation(dp(6));
+        side.setPadding(dp(5),dp(16),dp(5),dp(16)); // v0.7.5 照Ning截图：右侧高白胶囊
         side.addView(callSideButton("hangup",0xFFD92D20,true,"挂断",v->endCall()));
         side.addView(callSideButton(callMuted?"micOff":"mic",TEXT,false,
             callMuted?"取消静音":"静音",v->toggleCallMute()));
@@ -1312,7 +1312,7 @@ public class MainActivity extends Activity {
             }));
         FrameLayout.LayoutParams sideLp=new FrameLayout.LayoutParams(-2,-2);
         sideLp.gravity=Gravity.TOP|Gravity.END;
-        sideLp.topMargin=dp(callExpanded?48:14); sideLp.rightMargin=dp(10);
+        sideLp.topMargin=dp(callExpanded?18:14); sideLp.rightMargin=dp(8);
         callLayer.addView(side,sideLp);
         setMascotState("说话中".equals(callStateText)?XiaobaiView.State.TALKING
             :("努力工作中".equals(callStateText))
@@ -1321,9 +1321,9 @@ public class MainActivity extends Activity {
     FrameLayout callSideButton(String iconName,int color,boolean filled,String desc,
                                View.OnClickListener click){
         FrameLayout f=new FrameLayout(this);
-        f.setLayoutParams(new LinearLayout.LayoutParams(dp(56),dp(64))); // v0.6.4 竖胶囊间距比例照参考图
-        Icons i=icon(iconName,30,color,filled);
-        FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(dp(30),dp(30));
+        f.setLayoutParams(new LinearLayout.LayoutParams(dp(58),dp(68))); // v0.7.5 照Ning截图大小间距
+        Icons i=icon(iconName,34,color,filled);
+        FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(dp(34),dp(34));
         ip.gravity=Gravity.CENTER;
         f.addView(i,ip);
         f.setClickable(true); f.setFocusable(true);
@@ -1530,11 +1530,11 @@ public class MainActivity extends Activity {
                 if(ch=='。'||ch=='！'||ch=='？'||ch=='\n') cut=i; }
             // v0.7.0 首句优先：还没等到句号，先按逗号分句开口（首分句≥8字），
             // 不等整句生成完；攒够24字无标点也先说，避免长句憋着不出声。
-            if(cut<0 && spoken.length()==0 && rest.length()>=12){
-                for(int i=8;i<rest.length();i++){ char ch=rest.charAt(i);
+            if(cut<0 && spoken.length()==0 && rest.length()>=9){
+                for(int i=6;i<rest.length();i++){ char ch=rest.charAt(i);
                     if(ch=='，'||ch=='、'||ch=='；'||ch=='：') cut=i; }
             }
-            if(cut<0 && rest.length()>=28) cut=27;
+            if(cut<0 && rest.length()>=22) cut=21;
             if(cut<0) return;
             String sentence=rest.substring(0,cut+1).trim();
             spoken.append(rest.substring(0,cut+1));
@@ -1555,30 +1555,35 @@ public class MainActivity extends Activity {
         }
         void abandon(){ done=true; q.offer(""); }
     }
-    /** v0.7.1 通话回应语本机预置分类（纯本地规则，不走大模型）：办事类先应一句；
-     *  时间/计算/闲聊等本机秒答或直接回复的不加，避免拖慢。 */
+    /** v0.7.5 通话回应人性化：先听懂再回应。问时间/计算/闲聊/普通提问直接答，
+     *  不机械应「好嘞」；问天气应查天气；明确办事才先应一句。 */
+    static int ackVariant=0;
     static String callAckFor(String text){
         if(text==null) return null;
         String s=text.trim();
         if(s.isEmpty()) return null;
-        if(s.contains("天气")) return "好嘞，我这就查天气。";
-        if(s.matches(".*(新闻|搜索|查一下|查查|查一查|搜一下|联网).*")) return "好嘞，我这就查。";
-        if(s.matches(".*(提醒|闹钟|记一下|记笔记|记住|目标|生日).*")) return "好嘞，我这就办。";
-        if(s.matches(".*(打开|淘宝|京东|微信|美团|支付宝|抖音|快手|小红书|微博).*")) return "好嘞，我这就打开。";
-        if(s.matches(".*(几点|时间|几号|星期|日期).*")) return null; // 本机秒答
-        if(s.matches("[0-9+\\-*/().×÷= ]+") || s.matches(".*(算一下|计算|等于多少).*")) return null;
-        if(s.length()<=8 && s.matches(".*(你好|谢谢|再见|拜拜|笑话|你是谁|在吗).*")) return null;
-        if(s.length()>=10 || s.matches(".*(为什么|怎么|如何|帮我|写|做|分析|推荐|介绍).*"))
-            return "好嘞，我想想，马上回你。";
-        return null;
+        if(s.matches(".*(几点|现在.*时间|几号|星期几|什么日期|算一下|计算|等于多少).*")) return null;
+        if(s.matches("[0-9+\\-*/().×÷= ]+")) return null;
+        if(s.length()<=12 && !s.contains("天气") && s.matches(".*(你好|谢谢|再见|拜拜|笑话|你是谁|在吗|你好吗|聊聊|陪我).*")) return null;
+        int v=(ackVariant++)%3; // 轮换说法，像真人，不句句同一句
+        if(s.contains("天气")) return new String[]{"好，我看看天气。","嗯，我查一下天气。","我看看啊。"}[v];
+        if(s.matches(".*(新闻|搜索|查一下|查查|查一查|搜一下|联网|帮我查).*"))
+            return new String[]{"好，我查一下。","嗯，我看看。","稍等，我查查。"}[v];
+        if(s.matches(".*(提醒|闹钟|记一下|记笔记|记住|定个|叫我起床).*"))
+            return new String[]{"好嘞，我这就办。","好，我记下了。","嗯，交给我。"}[v];
+        if(s.matches(".*(打开|淘宝|京东|微信|美团|支付宝|抖音|快手|小红书|微博).*"))
+            return new String[]{"好嘞，我这就打开。","好，我打开看看。","嗯，这就打开。"}[v];
+        if(s.matches(".*(帮我(写|做|生成|整理|翻译|画|制作)|写(一|个|篇)|做(一|个)|生成).*"))
+            return new String[]{"好，我来弄。","嗯，我想想怎么写。","好，交给我。"}[v];
+        return null; // 普通提问/闲聊直接回答
     }
     void vadTurn(byte[] wav){
         if(vadBusy || !callActive || callMuted) return;
         vadBusy=true;
-        // v0.7.4 人一停说话立马本地应声（不等转写/大模型），应完再干活、结果随后汇报
+        // v0.7.5 人一停说话立马进入思考/聆听反应，但不抢答：先听懂意图再回应，
+        // 问时间直接答时间、问天气应查天气、办事才应好嘞，不机械应声。
         final EarlySpeaker earlyInstant=new EarlySpeaker(callEpoch);
-        earlyInstant.ack("好嘞。");
-        runOnUiThread(()->{ setMascotState(XiaobaiView.State.TALKING); setCallState("说话中"); });
+        runOnUiThread(()->{ setMascotState(XiaobaiView.State.THINKING); setCallState("思考中"); });
         if(vadListener!=null) vadListener.setPaused(true);
         final int epoch=callEpoch;
         Thread worker=new Thread(()->{
@@ -1592,7 +1597,8 @@ public class MainActivity extends Activity {
                 store.upsertConversation(c);
                 runOnUiThread(()->setMascotState(XiaobaiView.State.THINKING));
                 String display="";
-                EarlySpeaker early=earlyInstant; // 已即时应声，不再重复应
+                EarlySpeaker early=earlyInstant;
+                early.ack(callAckFor(text)); // 听懂后按意图回应，本地秒答类不加应声
                 try{
                     earlySpeakSink=early::accept;
                     String out=agentLoop(c,null,null,()->epoch!=callEpoch || !callActive,false,epoch);
