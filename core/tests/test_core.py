@@ -557,7 +557,7 @@ class TestChatPersonality(unittest.TestCase):
     """v0.6.0：像朋友聊天的人格、自然演示回复、工具不泄漏。"""
     def test_version_unified(self):
         import ning
-        self.assertEqual(ning.__version__, "0.6.1")
+        self.assertEqual(ning.__version__, "0.6.2")
 
     def test_system_prompt_friend_personality(self):
         sp = system_prompt(mock_assistant())
@@ -624,3 +624,13 @@ class TestChatPersonality(unittest.TestCase):
         dirty = '好啦。\nweather {"city":"章丘"}\n[[OPTIONS: 再查一个 | 换个话题]]'
         self.assertEqual(strip_protocol(dirty), "好啦。")
         self.assertEqual(parse_options(dirty), ["再查一个", "换个话题"])
+
+    def test_tool_result_marker_never_leaks(self):
+        # v0.6.2 真机泄漏回归：模型把【工具结果】原样吐回
+        dirty = "【工具结果】济南章丘今天小雨，气温 12°C 到 4°C，北风 3级，空气质量良。"
+        out = strip_protocol(dirty)
+        self.assertNotIn("工具结果", out)
+        self.assertNotIn("【", out)
+        self.assertIn("章丘今天小雨", out)
+        self.assertNotIn("系统", strip_protocol("【系统】你刚才输出的是工具语法"))
+        self.assertEqual(strip_protocol("工具结果：123*456 = 56088"), "123*456 = 56088")

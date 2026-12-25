@@ -299,6 +299,10 @@ def strip_protocol(text):
             continue
         kept.append(line)
     s = "\n".join(kept)
+    # v0.6.2 输出守卫：内部标记绝不显示
+    s = re.sub(r"【\s*(工具结果|系统|内部|工具调用)\s*】\s*[:：]?\s*", "", s)
+    s = re.sub(r"(?m)^[ \t]*(工具结果|tool_result)\s*[:：]\s*", "", s)
+    s = s.replace("（已查到：", "").replace("请用大白话告诉用户。", "")
     # 【说人话】最终守卫：显示/朗读前清掉残留协议与术语痕迹
     s = re.sub(r"（调用[^）]*\{[^）]*）", "", s)
     s = re.sub(r"\(调用[^)]*\{[^)]*\)", "", s)

@@ -42,11 +42,13 @@ struct ChatView: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {
                             if store.messages.isEmpty && !busy {
-                                // v0.6.1 整洁空状态：无大头像，只留问候（建议胶囊在输入栏上方）
+                                // v0.6.2 整洁空状态：无大头像，只留问候（建议胶囊在输入栏上方）
                                 VStack(spacing: 10) {
                                     Text("你好，我是小白").font(.title3.bold())
                                     Text("有什么事交给我？")
                                         .foregroundColor(.secondary).font(.subheadline)
+                                    Text("\(store.provider.name.components(separatedBy: "（").first ?? store.provider.name) · \(store.model.components(separatedBy: "/").last ?? store.model)")
+                                        .foregroundColor(.secondary).font(.caption)
                                     HStack(spacing: 8) {
                                         ForEach(["现在几点", "章丘天气怎么样", "帮我列个今日计划"], id: \.self) { s in
                                             Button(s) { send(s) }
@@ -60,7 +62,7 @@ struct ChatView: View {
                                 }
                                 .frame(maxWidth: .infinity).padding(.top, 90)
                             }
-                            ForEach(store.messages) { m in bubble(m) }
+                            ForEach(store.messages.filter { !$0.text.hasPrefix("【工具结果】") && !$0.text.hasPrefix("【系统】") }) { m in bubble(m) }
                             if busy {
                                 HStack(alignment: .top, spacing: 8) {
                                     VStack(alignment: .leading, spacing: 6) {
@@ -118,12 +120,10 @@ struct ChatView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    HStack(spacing: 8) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("小白").font(.headline)
-                            Text(inCall ? callStatus : (busy ? "思考中" : "在线"))
-                                .font(.caption2).foregroundColor(.secondary)
-                        }
+                    // v0.6.2 顶栏中央小圆头像+名字（通话时同一头像放大，见 CallView）
+                    HStack(spacing: 7) {
+                        MascotView(size: 34)
+                        Text("小白").font(.headline)
                     }
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -170,7 +170,7 @@ struct ChatView: View {
             }
         } else {
             HStack(alignment: .top, spacing: 8) {
-                Text(m.text)
+                Text(ToolParser.stripProtocol(m.text))
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(Self.assistantBubble)
                     .clipShape(RoundedRectangle(cornerRadius: 22))
@@ -252,7 +252,7 @@ struct ChatView: View {
                         continue
                     }
                     options = ToolParser.parseOptions(reply)
-                    final = TextGuard.clean(reply)
+                    final = ToolParser.stripProtocol(reply) // v0.6.2 守卫拦截内部标记
                     break
                 } catch {
                     final = (error as? ChatClient.ClientError)?.errorDescription
@@ -329,7 +329,7 @@ struct CallView: View {
             .padding(.bottom, 44)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(UIColor.systemBackground)) // v0.6.1 不透明背景，不与聊天内容重叠
+        .background(Color(UIColor.systemBackground)) // v0.6.2 不透明背景，不与聊天内容重叠
     }
 }
 
@@ -497,7 +497,7 @@ struct SettingsView: View {
                     }
                 }
                 Section("关于") {
-                    LabeledContent("版本", value: "0.6.1 iOS")
+                    LabeledContent("版本", value: "0.6.2 iOS")
                     Text("小白是开源免费的 AI 助手，Key 只存在你手机的钥匙串里，不经过任何服务器。")
                         .font(.caption).foregroundColor(.secondary)
                 }

@@ -99,6 +99,10 @@ enum ToolParser {
     /// 流式半截工具语法也藏住，不闪给用户看。
     static func stripProtocol(_ text: String) -> String {
         var s = TextGuard.clean(text)
+        // v0.6.2 输出守卫：内部标记绝不显示
+        for marker in ["【工具结果】", "【系统】", "[工具结果]", "工具结果：", "工具结果:", "（已查到：", "请用大白话告诉用户。"] {
+            s = s.replacingOccurrences(of: marker, with: "")
+        }
         if let r = s.range(of: "[[OPT") { s = String(s[..<r.lowerBound]) }
         for name in known + Array(aliases.keys) {
             if s == name || s.hasPrefix(name + " {") || s.hasPrefix(name + "{") { return "" }

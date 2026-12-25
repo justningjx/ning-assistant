@@ -8,4 +8,4 @@ from .ideas import (Idea, FeedItem, IdeasStore, generate_ideas,
                     idea_to_side_chat, idea_to_goal)
 from .connectors import CONNECTORS, connector_search, connector_open
 
-__version__ = "0.6.1"
+__version__ = "0.6.2"

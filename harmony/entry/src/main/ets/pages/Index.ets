@@ -8,7 +8,7 @@ import { Mascot } from '../common/Mascot';
 import { guardOutput } from '../common/JsonText';
 
 /**
- * 小白鸿蒙版主界面（对齐安卓 v0.6.1 / Muse 现在的界面）：
+ * 小白鸿蒙版主界面（对齐安卓 v0.6.2 / Muse 现在的界面）：
  * 顶栏汉堡圆钮 + 中央头像名字胶囊 + 电话胶囊；浅蓝/浅灰大圆角气泡；
  * 三点打字气泡；白色浮动任务卡带「停止」；语音通话悬浮层（大圆头像+
  * 状态胶囊+右侧竖排挂断/静音/展开，不出转写字）；连接器 10 平台；
@@ -193,14 +193,10 @@ struct Index {
         .width(44).height(44).borderRadius(22).backgroundColor('#F1F1F3')
         .onClick(() => { this.tab = 2; })
       Blank()
-      // v0.6.1：中央只留名字/状态胶囊，去掉中间头像（通话悬浮层大圆保留）
-      Row() {
-        Column() {
-          Text('小白').fontSize(15).fontWeight(FontWeight.Bold).fontColor('#111111')
-          if (this.busy && this.stepLabel.length > 0) {
-            Text(this.stepLabel).fontSize(11).fontColor('#777777')
-          }
-        }.alignItems(HorizontalAlign.Center)
+      // v0.6.2：顶栏中央小圆头像+名字；状态只在任务浮卡，不重复
+      Row({ space: 7 }) {
+        if (!this.callOn || !this.callExpanded) { Mascot({ size: 34 }) }
+        Text('小白').fontSize(15).fontWeight(FontWeight.Bold).fontColor('#111111')
       }
       .padding({ left: 16, right: 16, top: 7, bottom: 7 })
       .backgroundColor('#FFFFFF').borderRadius(24)
@@ -221,7 +217,7 @@ struct Index {
             Column() {
               Row() {
                 if (m.role === 'user') { Blank() }
-                Text(m.content).fontSize(16).fontColor('#111111').lineHeight(23)
+                Text(guardOutput(m.content)).fontSize(16).fontColor('#111111').lineHeight(23)
                   .padding({ left: 16, right: 16, top: 11, bottom: 11 })
                   .backgroundColor(m.role === 'user' ? '#CFE6FB' : '#ECECEC')
                   .borderRadius(24)
@@ -408,7 +404,7 @@ struct Index {
         }
         .width('92%').padding(16).backgroundColor('#ECECEC').borderRadius(22)
         .alignItems(HorizontalAlign.Start).margin({ top: 14 })
-        Text('小白鸿蒙版 v0.6.1（源码）· 大脑是你自选的免费模型')
+        Text('小白鸿蒙版 v0.6.2（源码）· 大脑是你自选的免费模型')
           .fontSize(12).fontColor('#AAAAAA').margin({ top: 18, bottom: 24 })
       }.width('100%').alignItems(HorizontalAlign.Center)
     }.layoutWeight(1).width('100%')
@@ -472,6 +468,6 @@ struct Index {
       .shadow({ radius: 12, color: '#1A000000', offsetY: 3 })
       .margin({ top: 24, right: 14 })
     }.width('100%').height('100%')
-    .backgroundColor(this.callExpanded ? '#FFFFFF' : Color.Transparent) // v0.6.1 展开不透明不重叠
+    .backgroundColor(this.callExpanded ? '#FFFFFF' : Color.Transparent) // v0.6.2 展开不透明不重叠
   }
 }

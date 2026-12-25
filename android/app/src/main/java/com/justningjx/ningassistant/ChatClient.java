@@ -29,7 +29,7 @@ public class ChatClient {
     }
 
     private static volatile long lastWarmUp=0;
-    /** v0.6.1 延迟优化：后台预热当前服务商的 DNS/TLS（60 秒内只做一次），首字更快。 */
+    /** v0.6.2 延迟优化：后台预热当前服务商的 DNS/TLS（60 秒内只做一次），首字更快。 */
     public static void warmUp(Store store){
         long now=System.currentTimeMillis();
         if(now-lastWarmUp<60000) return;
@@ -52,7 +52,7 @@ public class ChatClient {
     public static String systemPrompt(Store store){
         String now=new SimpleDateFormat("yyyy年M月d日 EEEE HH:mm",Locale.CHINA).format(new Date());
         String city=store.prefs.getString("briefing_city","章丘");
-        // v0.6.1 延迟优化：系统提示精简（规则不变、少占 token、首字更快）
+        // v0.6.2 延迟优化：系统提示精简（规则不变、少占 token、首字更快）
         return "你是小白，白色圆脸胖乎乎的个人 AI 助手，也是能聊天的朋友。\n"
             +"【像朋友】自然口语中文，简短温暖有来有回；先接住话再展开，不列提纲、不客服腔、不每句总结。"
             +"闲聊好好聊，可适度追问/开玩笑；情绪不好先陪伴。记住上下文，长期记忆自然提起、不复述条目。\n"
@@ -97,7 +97,7 @@ public class ChatClient {
         String base = prov.id.equals("ollama") ? store.prefs.getString("ollama_base", prov.base) : prov.base;
         JSONArray msgs = new JSONArray();
         msgs.put(new JSONObject().put("role","system").put("content", system));
-        // v0.6.1 延迟优化：只带最近 24 条历史（约12轮），长会话不再越聊越慢
+        // v0.6.2 延迟优化：只带最近 24 条历史（约12轮），长会话不再越聊越慢
         int from=Math.max(0,history.size()-24);
         for(int i=from;i<history.size();i++){
             String[] m = history.get(i);
@@ -142,13 +142,13 @@ public class ChatClient {
 
     static String attemptOnce(Store store,Providers.Provider prov,String base,String key,
                               JSONArray msgs,boolean stream,OnToken onToken) throws Exception {
-        JSONObject body = new JSONObject().put("model",store.model()).put("messages",msgs).put("stream",stream).put("max_tokens",1536); // v0.6.1 限长防生成拖尾
+        JSONObject body = new JSONObject().put("model",store.model()).put("messages",msgs).put("stream",stream).put("max_tokens",1536); // v0.6.2 限长防生成拖尾
         HttpURLConnection c = (HttpURLConnection)new URL(base+"/chat/completions").openConnection();
         activeConnection=c;
         c.setRequestMethod("POST"); c.setConnectTimeout(8000); c.setReadTimeout(60000);
         c.setDoOutput(true);
         c.setRequestProperty("Content-Type","application/json");
-        c.setRequestProperty("Connection","keep-alive"); // v0.6.1 连接复用
+        c.setRequestProperty("Connection","keep-alive"); // v0.6.2 连接复用
         c.setRequestProperty("Accept", stream?"text/event-stream":"application/json");
         c.setRequestProperty("Authorization","Bearer "+(key.isEmpty()?"ollama":key));
         try(OutputStream os=c.getOutputStream()){ os.write(body.toString().getBytes(StandardCharsets.UTF_8)); }

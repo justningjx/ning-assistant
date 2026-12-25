@@ -320,6 +320,11 @@ public class Tools {
             kept.add(line);
         }
         s=String.join("\n",kept);
+        // v0.6.2 输出守卫：内部标记绝不显示（模型把【工具结果】原样吐回的真机泄漏）
+        s=s.replaceAll("【\\s*(工具结果|系统|内部|工具调用|tool_result)\\s*】\\s*[:：]?\\s*","");
+        s=s.replaceAll("\\[\\s*(工具结果|系统)\\s*\\]\\s*[:：]?\\s*","");
+        s=s.replaceAll("(?m)^[ \\t]*(工具结果|tool_result)\\s*[:：]\\s*","");
+        s=s.replaceAll("（已查到：",""); s=s.replaceAll("请用大白话告诉用户。?","");
         // 【说人话】最终守卫：显示/朗读前清掉残留的协议与术语痕迹
         s=s.replaceAll("（调用[^）]*\\{[^）]*）","");        // （调用weather {"city":...}）
         s=s.replaceAll("\\(调用[^)]*\\{[^)]*\\)","");
