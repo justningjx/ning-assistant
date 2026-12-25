@@ -80,6 +80,9 @@ public class MainActivity extends Activity {
     // 语音通话
     volatile boolean callActive = false;
     TextView callStatus; XiaobaiView callMascot;
+    LiveVoice.GeminiLive geminiLive; LiveVoice.VadListener vadListener;
+    volatile boolean vadBusy=false, dictating=false;
+    final StringBuilder liveUserBuf=new StringBuilder(), liveAsstBuf=new StringBuilder();
 
     static final String[][] MENU = {
         {"chat","chat","主聊天"},
@@ -271,7 +274,7 @@ public class MainActivity extends Activity {
                     public void onError(String id){}
                     public void onDone(String id){
                         // 语音通话循环：小白说完自动接着听你说
-                        if("xiaobai-call".equals(id) && callActive)
+                        if("xiaobai-call".equals(id) && callActive && vadListener==null && geminiLive==null)
                             runOnUiThread(()->{ if(callActive) startVoice(true); });
                     }
                 });
@@ -849,33 +852,162 @@ public class MainActivity extends Activity {
         callActive=true;
         LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG); root.setGravity(Gravity.CENTER_HORIZONTAL);
-        root.setPadding(dp(24),dp(30),dp(24),dp(24));
+        root.setPadding(dp(24),dp(36),dp(24),dp(24));
         root.addView(tv("小白",26,TEXT,true));
-        callStatus=tv("点下面的麦克风，和小白说话吧",15,SUB,false);
+        callStatus=tv("连接中…",15,SUB,false);
+        callStatus.setGravity(Gravity.CENTER);
         root.addView(callStatus,lp(-1,-2,8));
-        callMascot=makeMascot(220,220,false);
-        callMascot.setCircleAvatar(true); // 灰圆圈大头像；思考/回复时切工作图
-        LinearLayout.LayoutParams cmp=new LinearLayout.LayoutParams(dp(220),dp(220));
-        cmp.topMargin=dp(26);
+        callMascot=makeMascot(240,240,false);
+        callMascot.setCircleAvatar(true); // 灰圆圈大头像（高清全彩图）；思考/说话切工作图
+        LinearLayout.LayoutParams cmp=new LinearLayout.LayoutParams(dp(240),dp(240));
+        cmp.topMargin=dp(30);
         root.addView(callMascot,cmp);
-        LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.CENTER);
-        Button mic=btn("说话",PRIMARY,ON_PRIMARY); callMicBtn=mic; mic.setTextSize(17);
-        mic.setPadding(dp(26),dp(14),dp(26),dp(14));
-        mic.setOnClickListener(v->startVoice(true));
+        // 免提实时通话：进入即开始听，只留挂断；点小白打断朗读
         Button end=btn("挂断",0xFFDC2626,0xFFFFFFFF); end.setTextSize(17);
-        end.setPadding(dp(26),dp(14),dp(26),dp(14));
-        end.setOnClickListener(v->{
-            callActive=false; stopRecordingQuiet();
-            if(tts!=null) tts.stop();
-            conv=store.conversation("main"); showChat();
-        });
-        row.addView(mic);
-        LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(-2,-2); ep.leftMargin=dp(16);
-        row.addView(end,ep);
-        root.addView(row,lp(-1,-2,34));
-        root.addView(tv("通话内容会记在主聊天里。手机没有系统语音识别时，录音会发送给你配置的免费模型服务商（硅基流动/Groq/Gemini）转成文字。",13,SUB,false),lp(-1,-2,16));
+        end.setPadding(dp(44),dp(14),dp(44),dp(14));
+        end.setOnClickListener(v->endCall());
+        LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(-2,-2); ep.topMargin=dp(40);
+        root.addView(end,ep);
         setPage("call",root);
+        startRealTimeCall();
     }
+    void endCall(){
+        callActive=false; stopRecordingQuiet(); stopLiveVoice();
+        if(tts!=null) tts.stop();
+        conv=store.conversation("main"); showChat();
+    }
+    void stopLiveVoice(){
+        if(geminiLive!=null){ geminiLive.stop(); geminiLive=null; }
+        if(vadListener!=null){ vadListener.stop(); vadListener=null; }
+        vadBusy=false;
+    }
+    /** 实时通话：有 Gemini Key 走 Gemini Live 真实时；否则 VAD 连续聆听近实时。 */
+    void startRealTimeCall(){
+        if(Build.VERSION.SDK_INT>=23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED){
+            pendingVoiceForCall=true;
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},2);
+            if(callStatus!=null) callStatus.setText("请先允许录音权限");
+            return;
+        }
+        String geminiKey=store.apiKey("gemini");
+        if(!geminiKey.isEmpty()){
+            if(callStatus!=null) callStatus.setText("实时语音连接中…直接说话就行");
+            liveUserBuf.setLength(0); liveAsstBuf.setLength(0);
+            geminiLive=new LiveVoice.GeminiLive(new LiveVoice.Listener(){
+                public void onState(String st){ runOnUiThread(()->{
+                    if(!callActive) return;
+                    if(callStatus!=null && liveAsstBuf.length()==0) callStatus.setText(st+" · 直接说话就行");
+                    setMascotState(st.equals("说话中")?XiaobaiView.State.TALKING
+                        :st.equals("思考中")?XiaobaiView.State.THINKING:XiaobaiView.State.IDLE);
+                });}
+                public void onUserText(String text,boolean fin){
+                    liveUserBuf.append(text);
+                }
+                public void onAssistantText(String text,boolean fin){
+                    if(!fin) liveAsstBuf.append(text);
+                    runOnUiThread(()->{
+                        if(callStatus!=null && liveAsstBuf.length()>0)
+                            callStatus.setText("小白："+liveAsstBuf);
+                    });
+                    if(fin) saveLiveTurn();
+                }
+                public void onSegment(byte[] wav){}
+                public void onLevel(float lv){}
+                public void onError(String msg){ runOnUiThread(()->{
+                    if(!callActive) return;
+                    // Gemini 连不上（多为国内网络）自动降级 VAD 近实时
+                    if(geminiLive!=null){ geminiLive.stop(); geminiLive=null; }
+                    if(SttClient.hasUsableKey(store)){
+                        if(callStatus!=null) callStatus.setText("实时直连没通，切换近实时模式，直接说话就行");
+                        startVadCall();
+                    } else if(callStatus!=null) callStatus.setText(msg);
+                });}
+            });
+            geminiLive.start(geminiKey);
+        } else if(SttClient.hasUsableKey(store)){
+            startVadCall();
+        } else if(callStatus!=null){
+            callStatus.setText("还没填能语音的 Key。填 Gemini Key 可真·实时通话，填硅基流动 Key 可近实时通话（设置 → 模型配置）。");
+        }
+    }
+    void saveLiveTurn(){
+        String u=liveUserBuf.toString().trim(), a=liveAsstBuf.toString().trim();
+        liveUserBuf.setLength(0); liveAsstBuf.setLength(0);
+        if(u.isEmpty() && a.isEmpty()) return;
+        Store.Conversation c=store.conversation("main");
+        if(!u.isEmpty()) c.messages.add(new String[]{"user",u});
+        if(!a.isEmpty()) c.messages.add(new String[]{"assistant",a});
+        store.upsertConversation(c);
+    }
+    /** VAD 近实时：连续聆听自动断句，转写后流式回复逐句朗读，说完自动接着听。 */
+    void startVadCall(){
+        if(callStatus!=null) callStatus.setText("聆听中 · 直接说话就行");
+        vadListener=new LiveVoice.VadListener(new LiveVoice.Listener(){
+            public void onState(String st){ runOnUiThread(()->{
+                if(callActive && callStatus!=null && !vadBusy) callStatus.setText(st+" · 直接说话就行");
+            });}
+            public void onUserText(String text,boolean fin){}
+            public void onAssistantText(String text,boolean fin){}
+            public void onSegment(byte[] wav){ vadTurn(wav); }
+            public void onLevel(float lv){}
+            public void onError(String msg){ runOnUiThread(()->{
+                if(callStatus!=null) callStatus.setText(msg);
+            });}
+        });
+        vadListener.start();
+    }
+    void vadTurn(byte[] wav){
+        if(vadBusy || !callActive) return;
+        vadBusy=true;
+        if(vadListener!=null) vadListener.setPaused(true);
+        io.execute(()->{
+            try{
+                String text=SttClient.transcribeBytes(store,wav,"voice.wav","audio/wav");
+                runOnUiThread(()->{ if(callStatus!=null) callStatus.setText("你说："+text); });
+                Store.Conversation c=store.conversation("main");
+                c.messages.add(new String[]{"user",text});
+                store.upsertConversation(c);
+                runOnUiThread(()->setMascotState(XiaobaiView.State.THINKING));
+                // 流式回复逐句朗读，不等全文
+                final int[] spoken={0};
+                String out=agentLoop(c,null,null);
+                String display=Tools.stripProtocol(out);
+                runOnUiThread(()->{
+                    if(!callActive) return;
+                    if(callStatus!=null) callStatus.setText("小白："+display);
+                    setMascotState(XiaobaiView.State.TALKING);
+                });
+                speakSentences(display,spoken);
+                // 等朗读完再恢复聆听（onUtteranceDone 也会恢复，这里兜底轮询）
+                for(int i=0;i<120 && callActive && tts!=null && tts.isSpeaking();i++)
+                    Thread.sleep(250);
+            }catch(Exception e){
+                runOnUiThread(()->{ if(callStatus!=null) callStatus.setText(e.getMessage()); });
+            }finally{
+                vadBusy=false;
+                if(callActive && vadListener!=null){
+                    vadListener.setPaused(false);
+                    runOnUiThread(()->{
+                        setMascotState(XiaobaiView.State.IDLE);
+                        if(callStatus!=null) callStatus.setText("聆听中 · 直接说话就行");
+                    });
+                }
+            }
+        });
+    }
+    void speakSentences(String display,int[] spoken){
+        if(tts==null || !ttsReady || !ttsChineseOk) return;
+        String[] parts=display.split("(?<=[。！？!?\\n])");
+        boolean first=true;
+        for(String part:parts){
+            String t=part.trim();
+            if(t.isEmpty()) continue;
+            tts.speak(t,first?TextToSpeech.QUEUE_FLUSH:TextToSpeech.QUEUE_ADD,null,"xiaobai-call");
+            first=false;
+        }
+    }
+
     void callTurn(String text){
         if(callStatus!=null) callStatus.setText("你说："+text);
         Store.Conversation c=store.conversation("main");
@@ -2327,6 +2459,7 @@ public class MainActivity extends Activity {
 
     // ================= 语音与附件 =================
     void startVoice(final boolean forCall){
+        if(dictating){ stopDictation(); return; }
         if(recording){ stopRecordingAndTranscribe(forCall); return; }
         if(Build.VERSION.SDK_INT>=23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED){
@@ -2335,14 +2468,19 @@ public class MainActivity extends Activity {
             toast("请先允许录音权限");
             return;
         }
-        if(SpeechRecognizer.isRecognitionAvailable(this)) startSystemVoice(forCall,false);
-        else startRecording(forCall);
+        if(forCall){ startRealTimeCall(); return; }
+        // 聊天麦克风：实时听写。系统识别带中间结果；否则 VAD 分段转写实时追加到输入框，再点一次停。
+        if(SpeechRecognizer.isRecognitionAvailable(this)) startSystemVoice(false,false);
+        else if(SttClient.hasUsableKey(store)) startVadDictation();
+        else startRecording(false);
     }
     @Override public void onRequestPermissionsResult(int code,String[] perms,int[] results){
         super.onRequestPermissionsResult(code,perms,results);
         if(code==2 && pendingVoiceForCall!=null){
             boolean forCall=pendingVoiceForCall; pendingVoiceForCall=null;
-            if(results.length>0 && results[0]==PackageManager.PERMISSION_GRANTED) startVoice(forCall);
+            if(results.length>0 && results[0]==PackageManager.PERMISSION_GRANTED){
+                if(forCall && callActive) startRealTimeCall(); else startVoice(forCall);
+            }
             else toast("没有录音权限，语音用不了。可以在系统设置里给小白开麦克风权限。");
         }
     }
@@ -2353,6 +2491,7 @@ public class MainActivity extends Activity {
         Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"zh-CN");
+        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
         sr.setRecognitionListener(new RecognitionListener(){
             public void onReadyForSpeech(Bundle p){}
             public void onBeginningOfSpeech(){}
@@ -2375,7 +2514,13 @@ public class MainActivity extends Activity {
                 else if(forCall && callStatus!=null) callStatus.setText("没听清，再点「说话」试一次");
                 sr.destroy();
             }
-            public void onPartialResults(Bundle p){}
+            public void onPartialResults(Bundle p){
+                ArrayList<String> texts=p.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                if(texts!=null && !texts.isEmpty() && chatInput!=null && !forCall){
+                    chatInput.setText(texts.get(0));
+                    chatInput.setSelection(chatInput.getText().length());
+                }
+            }
             public void onEvent(int t,Bundle p){}
         });
         try{ sr.startListening(i); }
@@ -2461,6 +2606,36 @@ public class MainActivity extends Activity {
                 });
             }
         });
+    }
+    void startVadDictation(){
+        dictating=true;
+        toast("实时听写中…说话就行，再点麦克风结束");
+        vadListener=new LiveVoice.VadListener(new LiveVoice.Listener(){
+            public void onState(String st){}
+            public void onUserText(String text,boolean fin){}
+            public void onAssistantText(String text,boolean fin){}
+            public void onSegment(byte[] wav){
+                io.execute(()->{
+                    try{
+                        String text=SttClient.transcribeBytes(store,wav,"voice.wav","audio/wav");
+                        runOnUiThread(()->{
+                            if(chatInput==null) return;
+                            String cur=chatInput.getText().toString();
+                            chatInput.setText(cur.isEmpty()?text:cur+text);
+                            chatInput.setSelection(chatInput.getText().length());
+                        });
+                    }catch(Exception ignored){}
+                });
+            }
+            public void onLevel(float lv){}
+            public void onError(String msg){ runOnUiThread(()->toast(msg)); }
+        });
+        vadListener.start();
+    }
+    void stopDictation(){
+        dictating=false;
+        if(vadListener!=null){ vadListener.stop(); vadListener=null; }
+        toast("听写结束");
     }
     void pickImage(){
         Intent i=new Intent(Intent.ACTION_GET_CONTENT);

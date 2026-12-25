@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""小白 v0.4.5 形象精修：闲置图去毛边/光晕、工作图灰圆圈头像、全身启动图标。颜色不变。"""
+"""小白形象精修：闲置图去毛边/光晕、工作图灰圆圈头像、全身启动图标。颜色不变。
+v0.4.6：禁止调色板量化（旧版 256 色量化造成灰底斑点/色带），全彩 PNG 输出，
+尺寸加大，工作图背景中值去噪平滑渐变。"""
 import os
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageEnhance
@@ -49,9 +51,9 @@ def refine_idle():
     bbox = (max(0, bbox[0] - pad), max(0, bbox[1] - pad),
             min(img.width, bbox[2] + pad), min(img.height, bbox[3] + pad))
     img = img.crop(bbox)
-    # 输出宽 720（比旧版 640 更精致，体积仍小）
-    h = round(img.height * 720 / img.width)
-    img = img.resize((720, h), Image.LANCZOS)
+    # 输出宽 900，全彩不量化
+    h = round(img.height * 900 / img.width)
+    img = img.resize((900, h), Image.LANCZOS)
     return img
 
 
@@ -61,7 +63,7 @@ def circle_mask(size, ss=4):
     return m.resize((size, size), Image.LANCZOS)
 
 
-def idle_avatar(idle, size=512):
+def idle_avatar(idle, size=768):
     """闲置头像：上半身（头+躯干）在浅灰圆圈底上，像 Ning 头像的构图。"""
     canvas = Image.new("RGBA", (size, size), GRAY_BG + (255,))
     upper = idle.crop((0, 0, idle.width, int(idle.height * 0.62)))
@@ -74,7 +76,7 @@ def idle_avatar(idle, size=512):
     return canvas
 
 
-def working_avatar(size=512):
+def working_avatar(size=768):
     """工作头像：戴耳机敲笔记本，灰色圆圈背景，方形裁切（App 内再圆形裁切）。"""
     src = Image.open(SRC_WORK).convert("RGB")
     # 方形裁切：头顶到桌面，角色+笔记本居中
@@ -85,7 +87,17 @@ def working_avatar(size=512):
     bg = border_background(rgb, 246)
     gray = np.array([199, 203, 208])
     rgb[bg] = gray
-    img = Image.fromarray(rgb.astype(np.uint8), "RGB").convert("RGBA")
+    img = Image.fromarray(rgb.astype(np.uint8), "RGB")
+    # 背景渐变去噪：中值滤波版与原图混合，抹掉灰底斑点/色带，保留角色细节
+    smooth = img.filter(ImageFilter.MedianFilter(5)).filter(ImageFilter.GaussianBlur(1.2))
+    arr = np.array(img).astype(np.float32)
+    sm = np.array(smooth).astype(np.float32)
+    # 低饱和中灰区域（背景）多用平滑版；角色/脸部/笔记本保留原图
+    mx, mn = arr.max(axis=2), arr.min(axis=2)
+    bg_like = ((mx - mn) < 18) & (mn > 150) & (mn < 238)
+    w = ndimage.gaussian_filter(bg_like.astype(np.float32), 3)[:, :, None]
+    out = arr * (1 - 0.85 * w) + sm * (0.85 * w)
+    img = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), "RGB").convert("RGBA")
     img = img.resize((size, size), Image.LANCZOS)
     img.putalpha(circle_mask(size))
     return img
@@ -97,7 +109,7 @@ def launcher_icons(idle):
     h = int(432 * 0.64)
     w = int(idle.width * h / idle.height)
     fg.alpha_composite(idle.resize((w, h), Image.LANCZOS), ((432 - w) // 2, (432 - h) // 2))
-    fg.convert("RGBA").quantize(colors=256, method=Image.FASTOCTREE).save(os.path.join(RES, "drawable-nodpi/ic_launcher_foreground.png"), optimize=True)
+    fg.save(os.path.join(RES, "drawable-nodpi/ic_launcher_foreground.png"), optimize=True)  # 全彩，禁止量化
     # 旧版各密度：奶油底 + 全身高占 76%
     for name, px in [("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)]:
         canvas = Image.new("RGBA", (px, px), CREAM_BG + (255,))
@@ -121,13 +133,14 @@ def previews(idle, avatar, working):
     sheet2 = Image.new("RGB", (512 * 2 + 30, 532), (255, 255, 255))
     for i, im in enumerate([avatar, working]):
         panel = Image.new("RGBA", (512, 512), (255, 255, 255, 255))
-        panel.alpha_composite(im)
+        panel.alpha_composite(im.resize((512, 512), Image.LANCZOS))
         sheet2.paste(panel.convert("RGB"), (10 + i * 522, 10))
     sheet2.save(os.path.join(DOCS, "mascot-refined/preview-avatars.png"), optimize=True)
 
 
 def save_q(img, path):
-    img.convert("RGBA").quantize(colors=256, method=Image.FASTOCTREE).save(path, optimize=True)
+    # 全彩 PNG：调色板量化会在灰色渐变背景上产生斑点/色带（v0.4.5 真机问题）
+    img.convert("RGBA").save(path, optimize=True)
 
 
 def main():

@@ -241,7 +241,9 @@ if __name__ == "__main__":
 class TestKeyConfig(unittest.TestCase):
     def test_catalog_complete(self):
         self.assertEqual(set(PROVIDERS), {"gemini", "groq", "openrouter",
-                                          "siliconflow", "ollama", "mock"})
+                                          "siliconflow", "zhipu", "modelscope",
+                                          "dashscope", "ark", "qianfan",
+                                          "hunyuan", "ollama", "mock"})
         sf = PROVIDERS["siliconflow"].models
         for m in ("Qwen/Qwen2.5-7B-Instruct", "Qwen/Qwen3-8B",
                   "THUDM/glm-4-9b-chat",
@@ -348,3 +350,22 @@ class TestConfigPersistence(unittest.TestCase):
 
     def test_timeout_friendly_error(self):
         self.assertIn("超时", friendly_error("硅基流动", 504))
+
+class TestDomesticProviders(unittest.TestCase):
+    def test_domestic_free_catalog(self):
+        expect = {
+            "zhipu": ("https://open.bigmodel.cn/api/paas/v4", "glm-4.7-flash"),
+            "modelscope": ("https://api-inference.modelscope.cn/v1", "Qwen/Qwen3-8B"),
+            "dashscope": ("https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-turbo"),
+            "ark": ("https://ark.cn-beijing.volces.com/api/v3", "doubao-seed-2.0-lite"),
+            "qianfan": ("https://qianfan.baidubce.com/v2", "ernie-speed-8k"),
+            "hunyuan": ("https://api.hunyuan.cloud.tencent.com/v1", "hunyuan-lite"),
+        }
+        for pid, (base, model) in expect.items():
+            p = PROVIDERS[pid]
+            self.assertEqual(p.base_url, base, pid)
+            self.assertIn(model, p.models, pid)
+            self.assertTrue(p.key_url.startswith("https://"), pid)
+            self.assertTrue(p.free_note, pid)
+            cfg = ConfigStore({"provider": pid, "model": model})
+            self.assertEqual(cfg.model(), model)

@@ -48,22 +48,34 @@ public class SttClient {
     }
 
     public static String transcribe(Store store, File audio) throws Exception {
-        Providers.Provider prov = pick(store);
-        if(prov==null) throw new Exception(noKeyHint(store));
         if(audio==null || !audio.exists() || audio.length()<1024)
             throw new Exception("录音太短了，没听清。再点麦克风，说完整一句话再点「说完了」。");
+        byte[] bytes = new byte[(int)audio.length()];
+        FileInputStream fis = new FileInputStream(audio);
+        int off=0, n;
+        while((n=fis.read(bytes,off,bytes.length-off))>0) off+=n;
+        fis.close();
+        return transcribeBytes(store, bytes, "voice.m4a", "audio/mp4");
+    }
+
+    /** 实时语音 VAD 片段直接转写（WAV 字节）。 */
+    public static String transcribeBytes(Store store, byte[] audio, String filename, String mime) throws Exception {
+        Providers.Provider prov = pick(store);
+        if(prov==null) throw new Exception(noKeyHint(store));
+        if(audio==null || audio.length<2048)
+            throw new Exception("没听清，再说一次。");
         String key = store.apiKey(prov.id);
         store.recordUsage();
         String text = prov.id.equals("gemini")
-            ? transcribeGemini(store, prov, key, audio)
-            : transcribeMultipart(prov, key, audio);
+            ? transcribeGemini(store, prov, key, audio, mime)
+            : transcribeMultipart(prov, key, audio, filename, mime);
         text = text==null ? "" : text.trim();
         if(text.isEmpty())
             throw new Exception("没听清这段话。再试一次，离手机近一点、说慢一点。");
         return text;
     }
 
-    static String transcribeMultipart(Providers.Provider prov, String key, File audio) throws Exception {
+    static String transcribeMultipart(Providers.Provider prov, String key, byte[] audio, String filename, String mime) throws Exception {
         String boundary = "----xiaobai" + System.currentTimeMillis();
         HttpURLConnection c = (HttpURLConnection)new URL(endpoint(prov)).openConnection();
         c.setRequestMethod("POST"); c.setConnectTimeout(20000); c.setReadTimeout(120000);
@@ -78,13 +90,10 @@ public class SttClient {
                 writeField(os,boundary,"response_format","json");
             }
             String head = "--"+boundary+"\r\n"
-                + "Content-Disposition: form-data; name=\"file\"; filename=\"voice.m4a\"\r\n"
-                + "Content-Type: audio/mp4\r\n\r\n";
+                + "Content-Disposition: form-data; name=\"file\"; filename=\""+filename+"\"\r\n"
+                + "Content-Type: "+mime+"\r\n\r\n";
             os.write(head.getBytes(StandardCharsets.UTF_8));
-            FileInputStream fis = new FileInputStream(audio);
-            byte[] buf = new byte[8192]; int n;
-            while((n=fis.read(buf))>0) os.write(buf,0,n);
-            fis.close();
+            os.write(audio);
             os.write(("\r\n--"+boundary+"--\r\n").getBytes(StandardCharsets.UTF_8));
             os.flush(); os.close();
         }catch(java.io.IOException e){ throw new Exception(ChatClient.friendlyNetwork(prov,e)); }
@@ -103,17 +112,12 @@ public class SttClient {
         os.write(s.getBytes(StandardCharsets.UTF_8));
     }
 
-    static String transcribeGemini(Store store, Providers.Provider prov, String key, File audio) throws Exception {
-        byte[] bytes = new byte[(int)audio.length()];
-        FileInputStream fis = new FileInputStream(audio);
-        int off=0, n;
-        while((n=fis.read(bytes,off,bytes.length-off))>0) off+=n;
-        fis.close();
+    static String transcribeGemini(Store store, Providers.Provider prov, String key, byte[] bytes, String mime) throws Exception {
         String model = store.providerId().equals("gemini") ? store.model() : "gemini-2.0-flash";
         JSONObject part1 = new JSONObject().put("text",
             "把这段录音逐字转写成中文文本，只输出转写结果，不要解释、不要加引号。");
         JSONObject part2 = new JSONObject().put("inline_data", new JSONObject()
-            .put("mime_type","audio/mp4")
+            .put("mime_type",mime)
             .put("data", Base64.encodeToString(bytes, Base64.NO_WRAP)));
         JSONObject body = new JSONObject().put("contents", new JSONArray().put(
             new JSONObject().put("parts", new JSONArray().put(part1).put(part2))));
