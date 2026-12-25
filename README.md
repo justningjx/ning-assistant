@@ -1,14 +1,14 @@
 # 🌟 Ning 伙伴助手（ning-assistant）v0.3.0
 
-一个**界面与 Muse App 一致**的个人 AI 助手：左侧边栏（主聊天 / 动态 / 点子 / 目标 / 伙伴 / 协作项目 / 伙伴互联 / 连接器 / 设置）、简洁大方的浅色 UI（大留白、黑白灰 + 一处强调色、圆角卡片，可切深色）。**伙伴由你自己创建**：等于多个不同模型的 Ning 集成在一起，**可以互相沟通（伙伴互联群聊）、相互协作（协作项目）**。预置多家**免费大模型**，填上你自己免费申请的 Key 就能用，零花费。
+**小白**是一个**界面与 Muse App 一致**的个人 AI 助手：左侧边栏（主聊天 / 动态 / 点子 / 目标 / 伙伴 / 协作项目 / 伙伴互联 / 连接器 / 设置）、简洁大方的浅色 UI（大留白、黑白灰 + 一处强调色、圆角卡片，可切深色）。**伙伴由你自己创建**：等于多个不同模型的小白集成在一起，**可以互相沟通（伙伴互联群聊）、相互协作（协作项目）**。预置多家**免费大模型**，填上你自己免费申请的 Key 就能用，零花费。
 
 含 **安卓 App（APK）** + **Python 核心**，两边都支持多伙伴、协作、记忆、工具与简报。
 
-> English: A high-fidelity, original re-implementation of the Muse/Ning assistant experience — chat-first UI with streaming, option buttons, long-term memory, goals, morning briefings, tool use, and multiple partners each running its own free-tier LLM, collaborating on office tasks. Android app + Python core.
+> English: A high-fidelity, original re-implementation of the Muse-style assistant experience — chat-first UI with streaming, option buttons, long-term memory, goals, morning briefings, tool use, and multiple partners each running its own free-tier LLM, collaborating on office tasks. Android app + Python core.
 
-## 🎯 高仿对照：Ning 的能力 → 本项目实现
+## 🎯 高仿对照：Muse 的能力 → 本项目实现
 
-| Ning / Muse 的体验 | 本项目 v0.2.0 实现 |
+| Muse 的体验 | 本项目 v0.3.0 实现 |
 |---|---|
 | 聊天优先、流式打字输出 | ✅ SSE 流式输出 + 打字机效果（演示模式亦模拟） |
 | 选项按钮（点选回复） | ✅ `[[OPTIONS: 甲 \| 乙]]` 协议，界面渲染为可点按钮 |
@@ -26,13 +26,17 @@
 | Markdown 渲染 | ✅ 粗体、列表、链接、代码块基础渲染 |
 | 大脑（模型本身） | ⚠️ 边界说明：本项目**不包含也不复制** Muse 的模型与内部实现；大脑是你自选的免费大模型，聪明程度取决于你选的模型。架构与体验为原创高仿实现 |
 
+## 🤍 吉祥物小白
+
+白色圆脸、胖乎乎脸颊的原创吉祥物（Canvas 绘制 + 启动图标同款）：待机呼吸眨眼、思考时眼睛上看冒点点、说话时嘴巴开合、开心弹跳笑眼、久了会困打哈欠；点它会压扁回弹随机反应（眨眼/爱心/转圈）并冒泡说话，可以拖着它走，长按切伙伴。设置里可关动画。静态图：[docs/xiaobai-mascot.png](docs/xiaobai-mascot.png)。仓库名与包名保持 ning-assistant / com.justningjx.ningassistant 不变。
+
 ## ✨ 功能一览
 
 - **主聊天**：伙伴切换条、消息气泡、流式输出、选项按钮、工具活动提示、图片附件、语音输入、朗读
 - **动态**：晨间简报、项目完成、伙伴留言的卡片流；可手动生成简报/让伙伴写动态
 - **点子**：伙伴出点子卡片，运行→协作项目，收藏/忽略
 - **目标**：目标与进展、长期记忆、晨间简报定时设置
-- **伙伴**：用户自己创建多个 Ning——名字、头像、角色、性格、各自选不同免费模型，可设默认
+- **伙伴**：用户自己创建多个小白——名字、头像、角色、性格、各自选不同免费模型，可设默认
 - **协作项目**：项目列表/详情，流水线/圆桌/群聊三种协作方式，每位伙伴贡献可见，最终成果可存笔记/分享
 - **伙伴互联**：群聊房，伙伴互相沟通、@点名接力，用户插话或 @指定伙伴，停止按钮
 - **免费模型开箱配置**：Gemini、Groq、OpenRouter 免费模型、硅基流动免费模型、Ollama 本地模型，另有离线演示模式（可体验工具/记忆/选项全流程）
