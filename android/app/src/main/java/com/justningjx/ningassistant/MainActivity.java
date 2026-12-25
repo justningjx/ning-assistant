@@ -44,9 +44,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Ning 伙伴助手 v0.3.0 —— 界面与 Muse App 一致的左侧边栏结构：
+ * 小白 v0.3.0 —— 界面与 Muse App 一致的左侧边栏结构：
  * 主聊天 / 动态 / 点子 / 目标 / 伙伴 / 协作项目 / 伙伴互联 / 设置。
- * 伙伴由用户自己创建：等于多个不同模型的 Ning 集成在一起，
+ * 伙伴由用户自己创建：等于多个不同模型的小白 集成在一起，
  * 可以互相沟通（伙伴互联群聊）、相互协作（协作项目）。
  * 体验与架构为原创高仿实现，大脑是用户自选的免费大模型。
  */
@@ -71,6 +71,17 @@ public class MainActivity extends Activity {
     final Set<String> groupSelected = new HashSet<>();
     volatile boolean groupStop = false;
     LinearLayout groupMsgs; ScrollView groupScroll;
+    MascotView chatMascot;
+    MascotView makeMascot(int sizeDp){
+        MascotView m=new MascotView(this);
+        m.setAnimate(store.prefs.getBoolean("mascot_animate",true));
+        m.setListener(new MascotView.Listener(){
+            public void onPoke(String phrase){}
+            public void onLongPress(){ toast("长按小白：去切换伙伴"); showPartners(); }
+        });
+        m.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp),dp(sizeDp)));
+        return m;
+    }
 
     // 侧边栏菜单定义：id, 图标, 名称
     static final String[][] MENU = {
@@ -196,8 +207,13 @@ public class MainActivity extends Activity {
         panelScroll.setBackgroundColor(BG);
         LinearLayout panel=new LinearLayout(this); panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(22),dp(44),dp(14),dp(24));
-        String title = current!=null ? current.name : "Ning";
-        panel.addView(tv(title,34,TEXT,true));
+        String title = current!=null ? current.name : "小白";
+        LinearLayout header=new LinearLayout(this); header.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(makeMascot(76));
+        TextView titleView=tv(title,34,TEXT,true);
+        LinearLayout.LayoutParams tvLp=new LinearLayout.LayoutParams(0,-2,1); tvLp.leftMargin=dp(6);
+        header.addView(titleView,tvLp);
+        panel.addView(header);
         panel.addView(tv("选项卡",15,SUB,false),lp(-1,-2,34));
         panel.addView(tv(reorderMode?"点 ↑ ↓ 调整顺序，点任意项完成":"你可以长按来重新排序",16,SUB,false),lp(-1,-2,12));
         List<String[]> menu=orderedMenu();
@@ -225,7 +241,7 @@ public class MainActivity extends Activity {
             row.setOnLongClickListener(v->{ reorderMode=true; openDrawer(); return true; });
             panel.addView(row,lp(-1,-2,6));
         }
-        panel.addView(tv("伙伴由你自己创建：多个不同模型的 Ning，\n可以互相沟通、协作办公。",13,SUB,false),lp(-1,-2,26));
+        panel.addView(tv("伙伴由你自己创建：多个不同模型的小白，\n可以互相沟通、协作办公。",13,SUB,false),lp(-1,-2,26));
         panelScroll.addView(panel);
         FrameLayout.LayoutParams pp=new FrameLayout.LayoutParams(
             (int)(getResources().getDisplayMetrics().widthPixels*0.84),-1);
@@ -294,6 +310,9 @@ public class MainActivity extends Activity {
         chatScroll.addView(chatMsgs);
         root.addView(chatScroll,new LinearLayout.LayoutParams(-1,0,1));
         if(history.isEmpty() && current!=null){
+            LinearLayout hero=new LinearLayout(this); hero.setGravity(Gravity.CENTER);
+            hero.addView(makeMascot(150));
+            chatMsgs.addView(hero,lp(-1,-2,6));
             addBubble(current.emoji+" "+current.name,
                 "你好，我是"+current.name+"。有什么事交给我？\n试试说「记住我喜欢…」「章丘天气怎么样」，或点左上角 ☰ 打开侧边栏：动态、点子、目标、伙伴、协作项目、伙伴互联都在那里。",false);
             addOptions(new String[]{"现在几点","章丘天气怎么样","帮我列个今日计划"});
@@ -325,7 +344,13 @@ public class MainActivity extends Activity {
             chatInput.setText("");
             sendMessage(text.isEmpty()?"请看看这张图片":text);
         });
-        setPage("chat",shell(current!=null?current.name:"Ning",root));
+        FrameLayout frame=new FrameLayout(this);
+        frame.addView(root,new FrameLayout.LayoutParams(-1,-1));
+        chatMascot=makeMascot(68);
+        FrameLayout.LayoutParams mascotLp=new FrameLayout.LayoutParams(dp(68),dp(68));
+        mascotLp.gravity=Gravity.BOTTOM|Gravity.END; mascotLp.rightMargin=dp(12); mascotLp.bottomMargin=dp(84);
+        frame.addView(chatMascot,mascotLp);
+        setPage("chat",shell(current!=null?current.name:"小白",frame));
     }
     void scrollChat(){ if(chatScroll!=null) chatScroll.post(()->chatScroll.fullScroll(View.FOCUS_DOWN)); }
     TextView bubbleInto(LinearLayout container,String who,String text,boolean mine){
@@ -390,6 +415,7 @@ public class MainActivity extends Activity {
             }
         }
         history.add(new String[]{"user",text});
+        if(chatMascot!=null) chatMascot.setState(MascotView.State.THINKING);
         final TextView thinking=addBubble(p.emoji+" "+p.name,"思考中…",false);
         io.execute(()->{
             try{
@@ -398,12 +424,14 @@ public class MainActivity extends Activity {
                     String display=Tools.stripProtocol(finalOut);
                     thinking.setText(Markdown.render(display.isEmpty()?"（无内容）":display));
                     addOptions(Tools.parseOptions(finalOut));
+                    if(chatMascot!=null) chatMascot.setState(MascotView.State.HAPPY);
                     if(ttsOn && tts!=null)
                         tts.speak(display,TextToSpeech.QUEUE_FLUSH,null,"ning");
                     scrollChat();
                 });
             }catch(Exception e){
-                runOnUiThread(()->thinking.setText("⚠️ "+e.getMessage()));
+                runOnUiThread(()->{ thinking.setText("⚠️ "+e.getMessage());
+                    if(chatMascot!=null) chatMascot.setState(MascotView.State.IDLE); });
             }
         });
     }
@@ -414,6 +442,8 @@ public class MainActivity extends Activity {
             out=ChatClient.chat(store,p,new ArrayList<>(history),first?image:null,partial->
                 runOnUiThread(()->{
                     String d=Tools.stripProtocol(partial);
+                    if(chatMascot!=null && !d.isEmpty())
+                        chatMascot.setState(MascotView.State.TALKING);
                     thinking.setText(d.isEmpty()?"思考中…":d);
                     scrollChat();
                 }));
@@ -494,7 +524,10 @@ public class MainActivity extends Activity {
     // ================= 点子（Ideas） =================
     void showIdeas(){
         LinearLayout col=new LinearLayout(this);
-        col.addView(tv("💡 点子",26,TEXT,true));
+        LinearLayout ideasHead=new LinearLayout(this); ideasHead.setGravity(Gravity.CENTER_VERTICAL);
+        ideasHead.addView(makeMascot(56));
+        ideasHead.addView(tv("💡 点子",26,TEXT,true));
+        col.addView(ideasHead);
         col.addView(tv("伙伴结合你的目标和记忆想出的点子。点「运行」就变成一个协作项目，伙伴们组队去做。",14,SUB,false),lp(-1,-2,6));
         Button gen=btn("✨ 让伙伴想几个点子",PRIMARY,ON_PRIMARY);
         col.addView(gen,lp(-1,-2,14));
@@ -701,11 +734,11 @@ public class MainActivity extends Activity {
         setPage("goals",shell("目标",page(col)));
     }
 
-    // ================= 伙伴（用户自己创建的多个 Ning） =================
+    // ================= 伙伴（用户自己创建的多个小白） =================
     void showPartners(){
         LinearLayout col=new LinearLayout(this);
         col.addView(tv("👥 伙伴",26,TEXT,true));
-        col.addView(tv("伙伴由你自己创建：每一位都是一个 Ning，有自己的名字、性格和模型。他们可以互相沟通、协作办公。",14,SUB,false),lp(-1,-2,6));
+        col.addView(tv("伙伴由你自己创建：每一位都是一个小白，有自己的名字、性格和模型。他们可以互相沟通、协作办公。",14,SUB,false),lp(-1,-2,6));
         for(Providers.Partner p:partners){
             LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
             card.setBackground(round(CARD,18)); card.setPadding(dp(16),dp(14),dp(16),dp(14));
@@ -734,16 +767,16 @@ public class MainActivity extends Activity {
             card.addView(row,lp(-1,-2,12));
             col.addView(card,lp(-1,-2,14));
         }
-        Button add=btn("＋ 创建我的 Ning",PRIMARY,ON_PRIMARY);
+        Button add=btn("＋ 创建我的小白",PRIMARY,ON_PRIMARY);
         add.setOnClickListener(v->editPartner(null));
         col.addView(add,lp(-1,-2,18));
         setPage("partners",shell("伙伴",page(col)));
     }
     void editPartner(Providers.Partner existing){
         LinearLayout col=new LinearLayout(this);
-        col.addView(tv(existing==null?"＋ 创建我的 Ning":"✏️ 编辑伙伴",24,TEXT,true));
-        col.addView(tv("给它起名字、定性格、选模型——它就是你的另一个 Ning。",14,SUB,false),lp(-1,-2,6));
-        EditText name=input("名字，如：小宁",false);
+        col.addView(tv(existing==null?"＋ 创建我的小白":"✏️ 编辑伙伴",24,TEXT,true));
+        col.addView(tv("给它起名字、定性格、选模型——它就是你的另一个小白。",14,SUB,false),lp(-1,-2,6));
+        EditText name=input("名字，如：小白",false);
         EditText emoji=input("头像表情，如：🌟",false);
         EditText role=input("角色，如：文案写作",false);
         EditText personality=input("性格/系统提示，如：温暖聪明，先做事后汇报",true);
@@ -817,7 +850,10 @@ public class MainActivity extends Activity {
     }
     void showProjects(){
         LinearLayout col=new LinearLayout(this);
-        col.addView(tv("🤝 协作项目",26,TEXT,true));
+        LinearLayout projHead=new LinearLayout(this); projHead.setGravity(Gravity.CENTER_VERTICAL);
+        projHead.addView(makeMascot(56));
+        projHead.addView(tv("🤝 协作项目",26,TEXT,true));
+        col.addView(projHead);
         col.addView(tv("伙伴们组队干活的地方：流水线接力、圆桌讨论或群聊讨论，最后汇总交付。",14,SUB,false),lp(-1,-2,6));
         Button create=btn("＋ 新建协作项目",PRIMARY,ON_PRIMARY);
         create.setOnClickListener(v->showProjectCreate());
@@ -1251,6 +1287,17 @@ public class MainActivity extends Activity {
             applyTheme(); showSettings();
         });
         col.addView(darkBox,lp(-1,-2,8));
+        CheckBox animBox=new CheckBox(this);
+        animBox.setText("小白动画（呼吸/眨眼/互动，关掉更省电）");
+        animBox.setTextColor(TEXT); animBox.setTextSize(15);
+        animBox.setChecked(store.prefs.getBoolean("mascot_animate",true));
+        animBox.setOnCheckedChangeListener((v,checked)->
+            store.prefs.edit().putBoolean("mascot_animate",checked).apply());
+        col.addView(animBox,lp(-1,-2,6));
+        LinearLayout mascotRow=new LinearLayout(this); mascotRow.setGravity(Gravity.CENTER);
+        mascotRow.addView(makeMascot(120));
+        col.addView(mascotRow,lp(-1,-2,10));
+        col.addView(tv("这是小白：白色圆脸、胖乎乎的。点它、拖它、长按它试试。",13,SUB,false),lp(-1,-2,2));
         col.addView(tv("免费模型 Key",17,TEXT,true),lp(-1,-2,24));
         col.addView(tv("下面几家都有免费额度。点链接免费申请 Key，粘贴进来保存即可。Key 只存在你的手机本地，不会上传。",14,SUB,false),lp(-1,-2,6));
         Map<String,EditText> fields=new HashMap<>();
@@ -1318,8 +1365,8 @@ public class MainActivity extends Activity {
             ed.apply(); toast("API 配置已保存（仅存本地）");
         });
         col.addView(saveApi,lp(-1,-2,16));
-        col.addView(tv("关于：Ning 伙伴助手 v0.3.0。界面与 Muse 一致的左侧边栏（主聊天/动态/点子/目标/伙伴/协作项目/伙伴互联/连接器/设置），"
-            +"伙伴由你自己创建，等于多个不同模型的 Ning 集成在一起，互相沟通、协作办公。"
+        col.addView(tv("关于：小白 v0.3.0。界面与 Muse 一致的左侧边栏（主聊天/动态/点子/目标/伙伴/协作项目/伙伴互联/连接器/设置），"
+            +"伙伴由你自己创建，等于多个不同模型的小白 集成在一起，互相沟通、协作办公。"
             +"体验与架构为原创高仿实现，大脑是你自选的免费大模型。没填 Key 时把伙伴模型改成「演示模式」可先体验全部流程。",13,SUB,false),lp(-1,-2,16));
         setPage("settings",shell("设置",page(col)));
     }
