@@ -1,0 +1,60 @@
+"""免费大模型服务商配置（全部 OpenAI 兼容接口）。"""
+from __future__ import annotations
+import json, os, urllib.request, urllib.error
+from dataclasses import dataclass, field
+
+@dataclass
+class Provider:
+    id: str; name: str; base_url: str; models: list; env_key: str = ""
+    key_url: str = ""; free_note: str = ""; needs_key: bool = True
+
+PROVIDERS = {
+ "gemini": Provider("gemini","Google Gemini（免费额度）",
+   "https://generativelanguage.googleapis.com/v1beta/openai",
+   ["gemini-2.0-flash","gemini-2.0-flash-lite","gemini-2.5-flash"],
+   "GEMINI_API_KEY","https://aistudio.google.com/apikey","AI Studio 免费申请，有每日免费额度"),
+ "groq": Provider("groq","Groq（免费额度，速度快）",
+   "https://api.groq.com/openai/v1",
+   ["llama-3.3-70b-versatile","llama-3.1-8b-instant","qwen-qwq-32b"],
+   "GROQ_API_KEY","https://console.groq.com/keys","注册即有免费额度"),
+ "openrouter": Provider("openrouter","OpenRouter（免费模型）",
+   "https://openrouter.ai/api/v1",
+   ["meta-llama/llama-3.3-70b-instruct:free","deepseek/deepseek-r1:free","google/gemma-3-27b-it:free"],
+   "OPENROUTER_API_KEY","https://openrouter.ai/keys","带 :free 后缀的模型免费（有速率限制）"),
+ "siliconflow": Provider("siliconflow","硅基流动 SiliconFlow（免费模型）",
+   "https://api.siliconflow.cn/v1",
+   ["Qwen/Qwen2.5-7B-Instruct","THUDM/glm-4-9b-chat","deepseek-ai/DeepSeek-R1-Distill-Qwen-7B"],
+   "SILICONFLOW_API_KEY","https://cloud.siliconflow.cn/account/ak","小参数模型免费，国内直连"),
+ "ollama": Provider("ollama","Ollama 本地模型（完全免费）",
+   "http://localhost:11434/v1",
+   ["llama3.2","qwen2.5:7b","deepseek-r1:7b"],
+   "","","本机运行，无需 Key，先 ollama pull 模型", needs_key=False),
+ "mock": Provider("mock","演示模式（离线模拟）","",["demo"],
+   "","","不联网，验证流程用", needs_key=False),
+}
+
+class ChatClient:
+    """统一聊天客户端：给定服务商+模型+Key 即可对话。"""
+    def __init__(self, provider_id, model, api_key=None, base_url=None, timeout=120):
+        self.provider = PROVIDERS[provider_id]
+        self.model = model
+        self.api_key = api_key or os.environ.get(self.provider.env_key, "")
+        self.base_url = (base_url or self.provider.base_url).rstrip("/")
+        self.timeout = timeout
+
+    def chat(self, messages):
+        if self.provider.id == "mock":
+            last = messages[-1]["content"] if messages else ""
+            return f"（演示回复）已收到：{last[:80]}。配置真实免费 Key 后即可获得智能回答。"
+        if self.provider.needs_key and not self.api_key:
+            raise RuntimeError(f"缺少 {self.provider.name} 的 API Key，请到 {self.provider.key_url} 免费申请后填入设置。")
+        body = json.dumps({"model": self.model, "messages": messages}).encode()
+        req = urllib.request.Request(self.base_url + "/chat/completions", data=body,
+            headers={"Content-Type":"application/json",
+                     "Authorization": f"Bearer {self.api_key or 'ollama'}"})
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                data = json.loads(r.read().decode())
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f"{self.provider.name} 请求失败 HTTP {e.code}: {e.read().decode(errors='ignore')[:300]}")
+        return data["choices"][0]["message"]["content"]
