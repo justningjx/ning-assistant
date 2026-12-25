@@ -30,7 +30,16 @@ public class ChatClient {
             +"工具结果会以【工具结果】返回，然后你再继续回答。一次只调用一个工具。\n\n"
             +"【选项按钮】当你需要用户在几个选项里选时，在回答最后单独一行写：[[OPTIONS: 选项一 | 选项二]]，"
             +"界面会变成可点按钮。不要滥用，只在真的需要选择时用。"
+            + connectorBlock(store)
             + store.memoryBlock();
+    }
+
+    static String connectorBlock(Store store){
+        String connected = store.connectedConnectorsText();
+        if(connected.isEmpty()) return "";
+        return "\n\n【已连接的平台】"+connected+"。用户想在这些平台搜东西/看内容时，"
+            +"用 connector_search / connector_open 工具生成官方链接给用户点开；"
+            +"发布、下单、付款等动作必须由用户本人在平台页面确认，你不要代办。";
     }
 
     /** messages: [role, content] 列表；imageBase64 可为 null。流式回调 partial 全文。 */
