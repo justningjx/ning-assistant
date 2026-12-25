@@ -447,3 +447,61 @@ class TestToolCallParsing(unittest.TestCase):
                 'https%3A%2F%2Fexample.com">标题</a>'
                 '<a class="result__snippet">摘要</a>')
         self.assertIn("example.com", toolmod._parse_search_html(html))
+
+class TestNullSpam(unittest.TestCase):
+    """v0.4.9：硅基流动推理模型 SSE 的 content=null 曾被拼成 null 刷屏。"""
+    def test_siliconflow_sse_reasoning_null_content(self):
+        from ning.providers import parse_sse_stream
+        def chunk(delta, finish=None):
+            return "data: " + json.dumps(
+                {"id": "chatcmpl-x", "object": "chat.completion.chunk",
+                 "model": "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B",
+                 "choices": [{"index": 0, "delta": delta,
+                              "finish_reason": finish}]}, ensure_ascii=False)
+        lines = [": keepalive", ""]
+        # 硅基流动推理阶段：reasoning_content 有值、content 为 JSON null
+        for t in ["用户问能干什么", "，介绍能力", "，用大白话"]:
+            lines.append(chunk({"role": "assistant", "content": None,
+                                "reasoning_content": t}))
+        # 正文阶段：reasoning_content 变 null
+        for t in ["我是小白，", "能查天气、", "联网搜索、记事和设提醒。"]:
+            lines.append(chunk({"content": t, "reasoning_content": None}))
+        lines.append(chunk({}, finish="stop"))          # finish 块 delta 为空
+        lines.append(chunk({"content": None}, finish="stop"))
+        lines.append("data: [DONE]")
+        full, reasoning, name, args = parse_sse_stream(lines)
+        self.assertEqual(full, "我是小白，能查天气、联网搜索、记事和设提醒。")
+        self.assertNotIn("null", full)
+        self.assertEqual(reasoning, "用户问能干什么，介绍能力，用大白话")
+    def test_json_text_null_variants(self):
+        from ning.providers import json_text
+        self.assertEqual(json_text({"content": None}, "content"), "")
+        self.assertEqual(json_text({"content": "null"}, "content"), "")
+        self.assertEqual(json_text({}, "content"), "")
+        self.assertEqual(json_text(None, "content", "兜底"), "兜底")
+        self.assertEqual(json_text({"content": "你好"}, "content"), "你好")
+    def test_clean_null_spam_screenshot_scenario(self):
+        from ning.providers import clean_null_spam
+        polluted = "null" * 300 + "我是小白，能帮你查天气。\n你想让我帮你做什么呢？null"
+        self.assertEqual(clean_null_spam(polluted),
+                         "我是小白，能帮你查天气。\n你想让我帮你做什么呢？")
+        self.assertEqual(clean_null_spam("nullnullnull"), "")
+        self.assertEqual(clean_null_spam("null"), "")
+        # 正文单个合法英文词 null 保留
+        self.assertIn("null", clean_null_spam("编程里 null 表示空值。"))
+        # 旧会话历史经 strip_protocol 也干净
+        self.assertNotIn("null", strip_protocol("null" * 50 + "你好，我是小白。"))
+    def test_system_prompt_capability_plain_chinese(self):
+        sp = system_prompt(mock_assistant())
+        self.assertIn("介绍能力时", sp)
+        self.assertIn("不要展示任何工具语法", sp)
+    def test_plain_language_guard(self):
+        dirty = ('我能帮你：\n1. 告诉你现在几点（调用`time {}`）\n'
+                 '2. 查询天气（调用weather {"city":"城市名"}，比如weather {"city":"章丘"}）\n'
+                 '3. 快速计算 undefined undefined')
+        out = strip_protocol(dirty)
+        self.assertNotIn("weather", out)
+        self.assertNotIn("{", out)
+        self.assertNotIn("undefined", out)
+        self.assertIn("查询天气", out)
+        self.assertIn("说人话", system_prompt(mock_assistant()))

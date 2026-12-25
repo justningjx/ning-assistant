@@ -54,10 +54,11 @@ def parse_transcript(provider_id, payload):
     if provider_id == "gemini":
         try:
             parts = payload["candidates"][0]["content"]["parts"]
-            return "".join(p.get("text", "") for p in parts).strip()
+            return "".join((p.get("text") or "") if p.get("text") != "null" else "" for p in parts).strip()
         except (KeyError, IndexError, TypeError):
             return ""
-    return (payload.get("text") or "").strip()
+    t = payload.get("text") or ""
+    return "" if t == "null" else t.strip()
 
 def transcribe(current_id, keys, audio_bytes, chat_model="gemini-2.0-flash", timeout=120):
     pid = pick_provider(current_id, keys)

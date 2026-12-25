@@ -12,6 +12,7 @@ from __future__ import annotations
 import re, json
 from datetime import datetime
 from . import tools as toolmod
+from .providers import clean_null_spam
 from .memory import MAIN
 
 OPTIONS_RE = re.compile(r"\[\[OPTIONS:\s*(.+?)\s*\]\]", re.S)
@@ -268,7 +269,7 @@ def strip_protocol(text):
     """去掉一切工具/选项协议语法（含流式半截），用户永远看不到工具语法。"""
     if not text:
         return ""
-    s = OPTIONS_RE.sub("", str(text))
+    s = OPTIONS_RE.sub("", clean_null_spam(str(text)))
     s = re.sub(r"<\|[^|]*\|>", "", s)
     while True:
         i = s.find("[[TOOL:")
@@ -298,7 +299,13 @@ def strip_protocol(text):
             continue
         kept.append(line)
     s = "\n".join(kept)
-    return re.sub(r"\n{3,}", "\n\n", s).strip()
+    # 【说人话】最终守卫：显示/朗读前清掉残留协议与术语痕迹
+    s = re.sub(r"（调用[^）]*\{[^）]*）", "", s)
+    s = re.sub(r"\(调用[^)]*\{[^)]*\)", "", s)
+    s = re.sub(r"`[^`]*\{[^`]*`", "", s)
+    s = re.sub(r'(?im)^[ \t]*\{"[^\n]*\}[ \t]*$', "", s)
+    s = re.sub(r"(?i)\bundefined\b", "", s)
+    return re.sub(r"\n{3,}", "\n\n", clean_null_spam(s)).strip()
 
 
 def parse_options(text):
@@ -328,7 +335,13 @@ def system_prompt(assistant, memory=None, conversation_id=MAIN):
             "remember {\"text\":\"...\"}、recall {}、goal {\"title\":\"...\"}、"
             "connector_search {\"service\":\"淘宝\",\"query\":\"...\"}、"
             "connector_open {\"service\":\"微信\"}。\n"
-            "工具结果会以【工具结果】返回，然后你再用自然的中文继续回答，不要复述工具语法。\n\n"
+            "工具结果会以【工具结果】返回，然后你再用自然的中文继续回答，不要复述工具语法。\n"
+            "【介绍能力时】用户问「你能干什么/有什么功能」时，用大白话中文逐条介绍（如「我能查天气、联网搜索、记事、设提醒」），"
+            "绝对不要展示任何工具语法、函数名、参数 JSON 或反引号代码示例，用户看不懂也不需要看。\n\n"
+            "【说人话】所有回复都用自然、口语化的大白话中文，像朋友聊天一样。"
+            "绝对不要出现：工具语法、函数名、JSON、参数、代码示例、反引号、英文技术术语、"
+            "null/undefined 这类词、内部格式说明。报错也用大白话说清发生了什么、用户该怎么办，"
+            "不要甩错误码和英文原文。介绍能力、解释功能时只说能帮用户做什么，不说内部怎么实现。\n\n"
             "【选项按钮】需要用户选择时，回答最后单独一行写：[[OPTIONS: 选项一 | 选项二]]")
     if memory:
         conv = memory.conversation(conversation_id)

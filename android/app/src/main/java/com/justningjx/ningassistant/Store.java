@@ -98,7 +98,7 @@ public class Store {
         List<MemoryItem> out=new ArrayList<>();
         try{ JSONArray a=new JSONArray(prefs.getString("memories","[]"));
             for(int i=0;i<a.length();i++){ JSONObject o=a.getJSONObject(i);
-                out.add(new MemoryItem(o.optString("id"),o.optString("text"),o.optLong("ts"))); }
+                out.add(new MemoryItem(JsonText.str(o,"id"),JsonText.str(o,"text"),o.optLong("ts"))); }
         }catch(Exception ignored){}
         return out;
     }
@@ -137,7 +137,7 @@ public class Store {
         List<Goal> out=new ArrayList<>();
         try{ JSONArray a=new JSONArray(prefs.getString("goals","[]"));
             for(int i=0;i<a.length();i++){ JSONObject o=a.getJSONObject(i);
-                out.add(new Goal(o.optString("id"),o.optString("title"),o.optString("notes"),o.optBoolean("done"),o.optLong("ts"))); }
+                out.add(new Goal(JsonText.str(o,"id"),JsonText.str(o,"title"),JsonText.str(o,"notes"),o.optBoolean("done"),o.optLong("ts"))); }
         }catch(Exception ignored){}
         return out;
     }
@@ -158,7 +158,7 @@ public class Store {
     public List<String> notes(){
         List<String> out=new ArrayList<>();
         try{ JSONArray a=new JSONArray(prefs.getString("notes","[]"));
-            for(int i=0;i<a.length();i++) out.add(a.optString(i));
+            for(int i=0;i<a.length();i++) out.add(JsonText.str(a,i));
         }catch(Exception ignored){}
         return out;
     }
@@ -183,8 +183,8 @@ public class Store {
         List<Idea> out=new ArrayList<>();
         try{ JSONArray a=new JSONArray(prefs.getString("ideas","[]"));
             for(int i=0;i<a.length();i++){ JSONObject o=a.getJSONObject(i);
-                Idea it=new Idea(o.optString("title"),o.optString("desc"));
-                it.id=o.optString("id",it.id); it.status=o.optString("status","new"); it.ts=o.optLong("ts");
+                Idea it=new Idea(JsonText.str(o,"title"),JsonText.str(o,"desc"));
+                it.id=JsonText.str(o,"id",it.id); it.status=JsonText.str(o,"status","new"); it.ts=o.optLong("ts");
                 out.add(it); }
         }catch(Exception ignored){}
         return out;
@@ -210,8 +210,8 @@ public class Store {
         List<FeedItem> out=new ArrayList<>();
         try{ JSONArray a=new JSONArray(prefs.getString("feed","[]"));
             for(int i=0;i<a.length();i++){ JSONObject o=a.getJSONObject(i);
-                FeedItem f=new FeedItem(o.optString("icon",""),o.optString("title"),o.optString("body"));
-                f.id=o.optString("id",f.id); f.ts=o.optLong("ts"); out.add(f); }
+                FeedItem f=new FeedItem(JsonText.str(o,"icon",""),JsonText.str(o,"title"),JsonText.str(o,"body"));
+                f.id=JsonText.str(o,"id",f.id); f.ts=o.optLong("ts"); out.add(f); }
         }catch(Exception ignored){}
         if(out.isEmpty()){
             out.add(new FeedItem("","欢迎来到小白","这里是你的动态：晨间简报、小白的留言、点子进展都会出现在这里。点左上角打开侧边栏，或直接和小白聊天吧。"));
@@ -242,12 +242,12 @@ public class Store {
         List<Conversation> out=new ArrayList<>();
         try{ JSONArray a=new JSONArray(prefs.getString("conversations","[]"));
             for(int i=0;i<a.length();i++){ JSONObject o=a.getJSONObject(i);
-                Conversation c=new Conversation(o.optString("id"),o.optString("title","旁聊"));
+                Conversation c=new Conversation(JsonText.str(o,"id"),JsonText.str(o,"title","旁聊"));
                 c.ts=o.optLong("ts");
                 JSONArray ms=o.optJSONArray("messages");
                 if(ms!=null) for(int j=0;j<ms.length();j++){
                     JSONArray pair=ms.getJSONArray(j);
-                    c.messages.add(new String[]{pair.optString(0),pair.optString(1)});
+                    c.messages.add(new String[]{JsonText.str(pair,0),JsonText.str(pair,1)});
                 }
                 out.add(c); }
         }catch(Exception ignored){}
@@ -309,8 +309,8 @@ public class Store {
         List<Space> out=new ArrayList<>();
         try{ JSONArray a=new JSONArray(prefs.getString("spaces","[]"));
             for(int i=0;i<a.length();i++){ JSONObject o=a.getJSONObject(i);
-                Space s=new Space(o.optString("title"),o.optString("desc"),o.optString("file"));
-                s.id=o.optString("id",s.id); s.ts=o.optLong("ts"); out.add(s); }
+                Space s=new Space(JsonText.str(o,"title"),JsonText.str(o,"desc"),JsonText.str(o,"file"));
+                s.id=JsonText.str(o,"id",s.id); s.ts=o.optLong("ts"); out.add(s); }
         }catch(Exception ignored){}
         return out;
     }
@@ -342,8 +342,8 @@ public class Store {
         List<Resource> out=new ArrayList<>();
         try{ JSONArray a=new JSONArray(prefs.getString("resources","[]"));
             for(int i=0;i<a.length();i++){ JSONObject o=a.getJSONObject(i);
-                Resource r=new Resource(o.optString("type","note"),o.optString("title"),o.optString("body"));
-                r.id=o.optString("id",r.id); r.ts=o.optLong("ts"); out.add(r); }
+                Resource r=new Resource(JsonText.str(o,"type","note"),JsonText.str(o,"title"),JsonText.str(o,"body"));
+                r.id=JsonText.str(o,"id",r.id); r.ts=o.optLong("ts"); out.add(r); }
         }catch(Exception ignored){}
         return out;
     }

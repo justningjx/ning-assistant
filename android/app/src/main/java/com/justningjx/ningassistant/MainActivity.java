@@ -474,11 +474,11 @@ public class MainActivity extends Activity {
         }
     }
     String activityForTool(Tools.Call call){
-        String svc=call.args.optString("service");
+        String svc=JsonText.str(call.args,"service");
         switch(call.name){
             case "time": return "正在查时间";
             case "calc": return "正在计算";
-            case "weather": return "正在查"+call.args.optString("city","")+"天气";
+            case "weather": return "正在查"+JsonText.str(call.args,"city","")+"天气";
             case "search": return "正在联网搜索";
             case "recall": return "正在翻记忆";
             case "fetch": return "正在抓网页";

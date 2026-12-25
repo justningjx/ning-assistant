@@ -57,6 +57,80 @@ PROVIDERS = {
    "","","不联网，验证流程用", needs_key=False),
 }
 
+def json_text(obj, key, fallback=""):
+    """JSON 字符串提取唯一入口：缺失/None/字面 "null" 一律返回 fallback。
+
+    v0.4.9 根源：硅基流动推理模型流式 SSE 大量块 delta.content 为 JSON null
+    （reasoning_content 思考块 / finish_reason 块），安卓 optString 把它变成
+    字面 "null" 拼接刷屏。Python 镜像同规则，永不拼 "null"。
+    """
+    if not isinstance(obj, dict):
+        return fallback
+    v = obj.get(key)
+    if v is None or v == "null":
+        return fallback
+    return str(v)
+
+def clean_null_spam(text):
+    """清理已被 null 污染的文本：重复 null 串/独占行/首尾孤立 null 去掉，
+    正文单个合法英文词 null 保留（与安卓 JsonText.clean 一致）。"""
+    if not text:
+        return ""
+    s = str(text)
+    s = re.sub(r"(?i)(?:null[ \t\r\n]*){2,}", "", s)
+    s = re.sub(r"(?i)(?:undefined[ \t\r\n]*){2,}", "", s)
+    s = re.sub(r"(?im)^[ \t]*(?:null|undefined)[ \t]*$", "", s)
+    s = re.sub(r"(?im)^[ \t]*null[ \t]*$", "", s)
+    s = re.sub(r"(?i)^[ \t\r\n]*null(?=[\s，。！？、：；「『（\u4e00-\u9fff])", "", s)
+    s = re.sub(r"(?i)(?<=[\s，。！？、：；」』）\u4e00-\u9fff])null[ \t\r\n]*$", "", s)
+    if s.strip().lower() in ("null", "undefined"):
+        return ""
+    return re.sub(r"\n{3,}", "\n\n", s)
+
+def parse_sse_stream(lines):
+    """解析 OpenAI 兼容 SSE 流（硅基流动格式），返回 (正文, 思考, 工具名, 工具参数)。
+
+    硅基流动推理模型：先流 delta.reasoning_content 且 delta.content=null，
+    再流 delta.content，末块 delta 为空 + finish_reason="stop"，最后 [DONE]。
+    null content 必须跳过，绝不拼成字面 "null"。
+    """
+    full, reasoning, name, args = [], [], [], []
+    for line in lines:
+        line = str(line).strip()
+        if not line or line.startswith(":") or not line.startswith("data:"):
+            continue
+        data = line[5:].strip()
+        if data == "[DONE]" or not data:
+            if data == "[DONE]":
+                break
+            continue
+        try:
+            choices = json.loads(data).get("choices") or []
+        except Exception:
+            continue
+        if not choices:
+            continue
+        delta = choices[0].get("delta") or {}
+        for tc in delta.get("tool_calls") or []:
+            fn = (tc or {}).get("function") or {}
+            if not name:
+                name.append(json_text(fn, "name"))
+            args.append(json_text(fn, "arguments"))
+        fc = delta.get("function_call") or {}
+        if fc:
+            if not name:
+                name.append(json_text(fc, "name"))
+            args.append(json_text(fc, "arguments"))
+        think = json_text(delta, "reasoning_content")
+        if think:
+            reasoning.append(think)
+        piece = json_text(delta, "content")
+        if piece:
+            full.append(piece)
+    return (clean_null_spam("".join(full)), clean_null_spam("".join(reasoning)),
+            "".join(name), "".join(args))
+
+
 def clean_key(raw):
     """清洗粘贴的 Key：去空白/换行、误带的 Bearer 前缀与引号（与安卓端一致）。"""
     k = (raw or "").strip()
@@ -116,7 +190,7 @@ class ConfigStore:
         self.initializing = False
 
 def friendly_error(provider_name, code, detail=""):
-    detail = re.sub(r"\s+", " ", detail or "").strip()[:160]
+    detail = re.sub(r"\s+", " ", clean_null_spam(detail or "")).strip()[:160]
     if code in (401, 403):
         head = f"Key 无效或填错了（{provider_name} 不认这个 Key）。重新粘贴该服务商官网申请的 Key，再测试连接。"
     elif code == 404:
@@ -176,7 +250,10 @@ class ChatClient:
             try:
                 with urllib.request.urlopen(req, timeout=self.timeout) as r:
                     data = json.loads(r.read().decode())
-                content = (data["choices"][0]["message"].get("content") or "").strip()
+                msg = data["choices"][0].get("message") or {}
+                content = clean_null_spam(json_text(msg, "content")).strip()
+                if not content:
+                    content = clean_null_spam(json_text(msg, "reasoning_content")).strip()
                 if content:
                     return content
                 last = RuntimeError(f"模型没有返回内容（{self.provider.name} / {self.model}）。"

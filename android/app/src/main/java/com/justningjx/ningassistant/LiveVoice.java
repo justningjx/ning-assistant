@@ -208,7 +208,7 @@ public class LiveVoice {
                 }
                 if (o.has("error")) {
                     String msg = o.optJSONObject("error") == null ? "服务错误"
-                        : o.getJSONObject("error").optString("message", "服务错误");
+                        : JsonText.str(o.getJSONObject("error"),"message","服务错误");
                     if (!setupDone) { synchronized (lock) { fail[0] = msg; lock.notifyAll(); } }
                     else listener.onError("实时语音出错：" + msg);
                     return;
@@ -220,11 +220,11 @@ public class LiveVoice {
                     listener.onState("聆听中");
                 }
                 JSONObject inT = sc.optJSONObject("inputTranscription");
-                if (inT != null && !inT.optString("text", "").isEmpty())
-                    listener.onUserText(inT.optString("text"), false);
+                if (inT != null && !JsonText.str(inT,"text", "").isEmpty())
+                    listener.onUserText(JsonText.str(inT,"text"), false);
                 JSONObject outT = sc.optJSONObject("outputTranscription");
-                if (outT != null && !outT.optString("text", "").isEmpty()) {
-                    listener.onAssistantText(outT.optString("text"), false);
+                if (outT != null && !JsonText.str(outT,"text", "").isEmpty()) {
+                    listener.onAssistantText(JsonText.str(outT,"text"), false);
                     listener.onState("说话中");
                 }
                 JSONObject turn = sc.optJSONObject("modelTurn");
@@ -232,8 +232,8 @@ public class LiveVoice {
                     JSONArray parts = turn.optJSONArray("parts");
                     if (parts != null) for (int i = 0; i < parts.length(); i++) {
                         JSONObject inline = parts.getJSONObject(i).optJSONObject("inlineData");
-                        if (inline != null && !inline.optString("data", "").isEmpty()) {
-                            byte[] pcm = Base64.decode(inline.optString("data"), Base64.DEFAULT);
+                        if (inline != null && !JsonText.str(inline,"data", "").isEmpty()) {
+                            byte[] pcm = Base64.decode(JsonText.str(inline,"data"), Base64.DEFAULT);
                             playPcm24k(pcm);
                             listener.onState("说话中");
                         }

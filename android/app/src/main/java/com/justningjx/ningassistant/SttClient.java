@@ -105,7 +105,7 @@ public class SttClient {
             throw new Exception(ChatClient.friendlyError(prov,code,resp));
         }
         String resp = new String(ChatClient.readAll(c.getInputStream()), StandardCharsets.UTF_8);
-        return new JSONObject(resp).optString("text","");
+        return JsonText.str(new JSONObject(resp),"text");
     }
     static void writeField(OutputStream os,String boundary,String name,String value) throws Exception {
         String s = "--"+boundary+"\r\nContent-Disposition: form-data; name=\""+name+"\"\r\n\r\n"+value+"\r\n";
@@ -144,7 +144,7 @@ public class SttClient {
             : cands.getJSONObject(0).getJSONObject("content").optJSONArray("parts");
         if(parts==null) return "";
         StringBuilder sb = new StringBuilder();
-        for(int i=0;i<parts.length();i++) sb.append(parts.getJSONObject(i).optString("text",""));
+        for(int i=0;i<parts.length();i++) sb.append(JsonText.str(parts.getJSONObject(i),"text"));
         return sb.toString();
     }
 }

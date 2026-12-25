@@ -13,6 +13,7 @@ import android.text.style.URLSpan;
 /** 极简 Markdown 渲染：**粗体**、`代码`、```代码块```、[链接](url)、- 列表、# 标题。 */
 public class Markdown {
     public static CharSequence render(String md){
+        md = JsonText.clean(md==null?"":md);
         SpannableStringBuilder out = new SpannableStringBuilder();
         String[] lines = md.split("\n", -1);
         boolean inCode = false;
@@ -23,7 +24,8 @@ public class Markdown {
                 int start = out.length();
                 out.append(line);
                 out.setSpan(new TypefaceSpan("monospace"), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                out.setSpan(new BackgroundColorSpan(0xFF111827), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                out.setSpan(new BackgroundColorSpan(0xFFF1F1F3), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                out.setSpan(new ForegroundColorSpan(0xFF374151), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             } else if(line.startsWith("#")){
                 String t = line.replaceFirst("^#+\\s*","");
                 int start = out.length();
@@ -57,8 +59,8 @@ public class Markdown {
                     int start = out.length();
                     out.append(s.substring(i+1, end));
                     out.setSpan(new TypefaceSpan("monospace"), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    out.setSpan(new BackgroundColorSpan(0xFF111827), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    out.setSpan(new ForegroundColorSpan(0xFF2DD4BF), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    out.setSpan(new BackgroundColorSpan(0xFFF1F1F3), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    out.setSpan(new ForegroundColorSpan(0xFF374151), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     i = end+1; continue;
                 }
             }

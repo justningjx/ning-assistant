@@ -42,7 +42,10 @@ public class ChatClient {
             +"goal（新建目标 {\"title\":\"...\"}）、"
             +"connector_search（在平台搜索 {\"service\":\"淘宝\",\"query\":\"...\"}）、"
             +"connector_open（打开平台 {\"service\":\"微信\"}）。\n"
-            +"工具结果会以【工具结果】返回，然后你再用自然的中文继续回答，不要复述工具语法。\n\n"
+            +"工具结果会以【工具结果】返回，然后你再用自然的中文继续回答，不要复述工具语法。\n"
+            +"【介绍能力时】用户问「你能干什么/有什么功能」时，用大白话中文逐条介绍（如「我能查天气、联网搜索、记事、设提醒」），"
+            +"绝对不要展示任何工具语法、函数名、参数 JSON 或反引号代码示例，用户看不懂也不需要看。\n\n"
+            +"【说人话】所有回复都用自然、口语化的大白话中文，像朋友聊天一样。绝对不要出现：工具语法、函数名、JSON、参数、代码示例、反引号、英文技术术语、null/undefined 这类词、内部格式说明。报错也用大白话说清发生了什么、用户该怎么办，不要甩错误码和英文原文。介绍能力、解释功能时只说能帮用户做什么，不说内部怎么实现。\n\n"
             +"【选项按钮】当你需要用户在几个选项里选时，在回答最后单独一行写：[[OPTIONS: 选项一 | 选项二]]，"
             +"界面会变成可点按钮。不要滥用，只在真的需要选择时用。"
             + connectorBlock(store)
@@ -137,15 +140,16 @@ public class ChatClient {
                 JSONObject msg=new JSONObject(resp).getJSONArray("choices").getJSONObject(0)
                                 .optJSONObject("message");
                 if(msg!=null){
-                    out=msg.optString("content","");
+                    out=JsonText.str(msg,"content","");
                     String nativeCall=nativeToolCall(msg);
                     if(nativeCall!=null) out=nativeCall; // 原生 tool_calls 转统一协议执行
                     else if(out.trim().isEmpty())
-                        out=msg.optString("reasoning_content","");
+                        out=JsonText.str(msg,"reasoning_content","");
                 }
             }catch(Exception ignored){}
             if(out.trim().isEmpty())
                 throw new Fail("模型没有返回内容（"+prov.name+" / "+store.model()+"）。推理模型偶尔会这样，已自动重试；还不行就换 Qwen/Qwen2.5-7B-Instruct 这类响应快的模型。",true);
+            out=JsonText.clean(out);
             if(onToken!=null) onToken.token(out);
             return out;
         }
@@ -173,37 +177,38 @@ public class ChatClient {
                     if(tcs!=null) for(int ti=0;ti<tcs.length();ti++){
                         JSONObject fn=tcs.getJSONObject(ti).optJSONObject("function");
                         if(fn==null) continue;
-                        if(nativeName.length()==0) nativeName.append(fn.optString("name",""));
-                        nativeArgs.append(fn.optString("arguments",""));
+                        if(nativeName.length()==0) nativeName.append(JsonText.str(fn,"name",""));
+                        nativeArgs.append(JsonText.str(fn,"arguments",""));
                     }
                     JSONObject fc=delta.optJSONObject("function_call");
                     if(fc!=null){
-                        if(nativeName.length()==0) nativeName.append(fc.optString("name",""));
-                        nativeArgs.append(fc.optString("arguments",""));
+                        if(nativeName.length()==0) nativeName.append(JsonText.str(fc,"name",""));
+                        nativeArgs.append(JsonText.str(fc,"arguments",""));
                     }
-                    // DeepSeek-R1 等推理模型先流 reasoning_content，正文后到，不能当失败
-                    String think = delta.optString("reasoning_content","");
+                    // 硅基流动推理模型先流 reasoning_content、此时 content 为 JSON null，正文后到；
+                    // JsonText.str 把 JSON null 转成空串，绝不拼出字面 "null"（v0.4.9 null 刷屏根源）
+                    String think = JsonText.str(delta,"reasoning_content","");
                     if(!think.isEmpty()) reasoning.append(think);
-                    String piece = delta.optString("content","");
+                    String piece = JsonText.str(delta,"content","");
                     if(!piece.isEmpty()){
                         full.append(piece);
-                        if(onToken!=null) onToken.token(full.toString());
+                        if(onToken!=null) onToken.token(JsonText.clean(full.toString()));
                     }
                 }catch(Exception ignored){}
             }
         }catch(java.io.IOException e){
-            if(full.length()>0) return full.toString(); // 已收到正文，断流也交付
+            if(full.length()>0) return JsonText.clean(full.toString()); // 已收到正文，断流也交付
             throw new Fail(friendlyNetwork(prov,e),true);
         }
         if(nativeName.length()>0 && Tools.normalizeName(nativeName.toString())!=null)
             return canonicalCall(nativeName.toString(),nativeArgs.toString());
         if(full.toString().trim().isEmpty() && Tools.parseCall(reasoning.toString())!=null)
-            return reasoning.toString(); // 个别模型把工具调用写进 reasoning
+            return JsonText.clean(reasoning.toString()); // 个别模型把工具调用写进 reasoning
         if(full.toString().trim().isEmpty())
             throw new Fail(reasoning.length()>0
                 ? "模型只输出了思考过程、没给正文（"+store.model()+"）。已自动重试；还不行就换 Qwen/Qwen2.5-7B-Instruct 这类响应快的模型。"
                 : "模型没有返回内容（"+prov.name+" / "+store.model()+"）。已自动重试；还不行就换个模型试试。",true);
-        return full.toString();
+        return JsonText.clean(full.toString());
     }
 
 
@@ -214,24 +219,24 @@ public class ChatClient {
         JSONArray tcs=msg.optJSONArray("tool_calls");
         if(tcs!=null && tcs.length()>0){
             JSONObject fn=tcs.getJSONObject(0).optJSONObject("function");
-            if(fn!=null && Tools.normalizeName(fn.optString("name"))!=null)
-                return canonicalCall(fn.optString("name"),fn.optString("arguments",""));
+            if(fn!=null && Tools.normalizeName(JsonText.str(fn,"name"))!=null)
+                return canonicalCall(JsonText.str(fn,"name"),JsonText.str(fn,"arguments",""));
         }
         JSONObject fc=msg.optJSONObject("function_call");
-        if(fc!=null && Tools.normalizeName(fc.optString("name"))!=null)
-            return canonicalCall(fc.optString("name"),fc.optString("arguments",""));
+        if(fc!=null && Tools.normalizeName(JsonText.str(fc,"name"))!=null)
+            return canonicalCall(JsonText.str(fc,"name"),JsonText.str(fc,"arguments",""));
       }catch(Exception ignored){}
         return null;
     }
     static String canonicalCall(String name,String argsJson){
         String a=argsJson==null?"":argsJson.trim();
-        if(a.isEmpty()) a="{}";
+        if(a.isEmpty()||a.equals("null")) a="{}";
         if(!a.startsWith("{")) a="{\"value\":"+JSONObject.quote(a)+"}";
         return "[[TOOL: "+Tools.normalizeName(name)+" "+a+"]]";
     }
 
     public static String friendlyError(Providers.Provider prov,int code,String resp){
-        String detail=resp==null?"":resp.replaceAll("\\s+"," ").trim();
+        String detail=resp==null?"":JsonText.clean(resp).replaceAll("\\s+"," ").trim();
         if(detail.length()>160) detail=detail.substring(0,160)+"…";
         String head;
         if(code==401||code==403) head="Key 无效或填错了（"+prov.name+" 不认这个 Key）。请到设置里重新粘贴该服务商官网申请的 Key，再点「测试连接」。注意别把别的平台的 Key 填进来。";

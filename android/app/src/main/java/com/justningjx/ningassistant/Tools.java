@@ -123,7 +123,7 @@ public class Tools {
         if(o==null) return null;
         String rawName=null;
         for(String k : new String[]{"tool","name","function","tool_name","action"})
-            if(o.has(k) && o.opt(k) instanceof String){ rawName=o.optString(k); break; }
+            if(o.has(k) && o.opt(k) instanceof String){ rawName=JsonText.str(o,k); break; }
         if(rawName==null || normalizeName(rawName)==null) return null;
         JSONObject args=null;
         for(String k : new String[]{"args","arguments","parameters","params","input"}){
@@ -279,7 +279,7 @@ public class Tools {
     /** 去掉一切工具/选项协议语法，含流式输出的半截尾巴。用户永远看不到工具语法。 */
     public static String stripProtocol(String text){
         if(text==null) return "";
-        String s=OPTIONS_RE.matcher(text).replaceAll("");
+        String s=OPTIONS_RE.matcher(JsonText.clean(text)).replaceAll("");
         s=s.replaceAll("<\\|[^|]*\\|>",""); // 特殊 token
         // [[TOOL: ...]]（含未闭合的半截）
         while(true){
@@ -320,7 +320,13 @@ public class Tools {
             kept.add(line);
         }
         s=String.join("\n",kept);
-        return s.replaceAll("\\n{3,}","\n\n").trim();
+        // 【说人话】最终守卫：显示/朗读前清掉残留的协议与术语痕迹
+        s=s.replaceAll("（调用[^）]*\\{[^）]*）","");        // （调用weather {"city":...}）
+        s=s.replaceAll("\\(调用[^)]*\\{[^)]*\\)","");
+        s=s.replaceAll("`[^`]*\\{[^`]*`","");               // 反引号里的 JSON/工具示例
+        s=s.replaceAll("(?im)^[ \t]*\\{\"[^\n]*\\}[ \t]*$",""); // 独占一行的 JSON
+        s=s.replaceAll("(?i)\\bundefined\\b","");
+        return JsonText.clean(s).replaceAll("\\n{3,}","\n\n").trim();
     }
     /** 流式半截：[[TO / <tool_ / ```json { / weather {"ci / 整个文本只是工具名拼到一半 */
     static boolean isPartialToolTail(String t){
@@ -369,15 +375,15 @@ public class Tools {
                 case "time":
                     return new SimpleDateFormat("yyyy年M月d日 EEEE HH:mm:ss", Locale.CHINA).format(new Date());
                 case "calc": {
-                    String expr=call.args.optString("expr",call.args.optString("expression"));
+                    String expr=JsonText.str(call.args,"expr",JsonText.str(call.args,"expression"));
                     double v = new Calc(expr).eval();
                     return expr+" = "+(v==Math.rint(v)?String.valueOf((long)v):String.valueOf(v));
                 }
-                case "weather": return weather(call.args.optString("city","章丘"));
-                case "search": return search(call.args.optString("query",call.args.optString("q")));
-                case "fetch": return fetch(call.args.optString("url"));
+                case "weather": return weather(JsonText.str(call.args,"city","章丘"));
+                case "search": return search(JsonText.str(call.args,"query",JsonText.str(call.args,"q")));
+                case "fetch": return fetch(JsonText.str(call.args,"url"));
                 case "note": {
-                    String t = call.args.optString("text");
+                    String t = JsonText.str(call.args,"text");
                     store.addNote(t); return "已记下笔记："+t;
                 }
                 case "notes": {
@@ -389,36 +395,36 @@ public class Tools {
                 }
                 case "remind": {
                     int minutes = Math.max(1, call.args.optInt("minutes",10));
-                    String text = call.args.optString("text","提醒");
+                    String text = JsonText.str(call.args,"text","提醒");
                     scheduleReminder(ctx, minutes, text);
                     return "已设定 "+minutes+" 分钟后提醒："+text;
                 }
                 case "remember": {
-                    String t = call.args.optString("text");
+                    String t = JsonText.str(call.args,"text");
                     store.addMemory(t); return "已记住："+t;
                 }
                 case "recall": {
                     List<Store.MemoryItem> ms=store.memories();
                     if(ms.isEmpty()) return "还没有长期记忆。";
-                    String q=call.args.optString("query");
+                    String q=JsonText.str(call.args,"query");
                     StringBuilder sb=new StringBuilder();
                     for(Store.MemoryItem mi:ms)
                         if(q.isEmpty()||mi.text.contains(q)) sb.append("- ").append(mi.text).append("\n");
                     return sb.length()==0?"记忆里没有和「"+q+"」相关的内容。":sb.toString().trim();
                 }
                 case "goal": {
-                    String t = call.args.optString("title");
+                    String t = JsonText.str(call.args,"title");
                     store.addGoal(t); return "已创建目标："+t;
                 }
                 case "connector_search": {
-                    Connectors.Service svc=Connectors.byName(call.args.optString("service"));
+                    Connectors.Service svc=Connectors.byName(JsonText.str(call.args,"service"));
                     if(svc==null) return "没有这个连接器。可选：微信、淘宝、京东、美团、支付宝、小红书、抖音、快手、微博、汽水音乐。";
-                    String q=call.args.optString("query");
+                    String q=JsonText.str(call.args,"query");
                     return "已为你在"+svc.name+"搜索「"+q+"」，点链接打开（登录/下单/付款请在平台内确认）：\n"
                         +"[在"+svc.name+"打开搜索]("+svc.searchLink(q)+")";
                 }
                 case "connector_open": {
-                    Connectors.Service svc=Connectors.byName(call.args.optString("service"));
+                    Connectors.Service svc=Connectors.byName(JsonText.str(call.args,"service"));
                     if(svc==null) return "没有这个连接器。可选：微信、淘宝、京东、美团、支付宝、小红书、抖音、快手、微博、汽水音乐。";
                     return "点链接打开"+svc.name+"（也可以在侧边栏「连接器」里直连）：\n"
                         +"[打开"+svc.name+"]("+svc.homeUrl+")";
@@ -474,13 +480,13 @@ public class Tools {
         JSONObject cur = root.getJSONObject("current");
         JSONObject daily = root.getJSONObject("daily");
         StringBuilder sb=new StringBuilder();
-        sb.append(place.optString("name")).append("现在 ").append(cur.optDouble("temperature_2m")).append("°C，")
+        sb.append(JsonText.str(place,"name")).append("现在 ").append(cur.optDouble("temperature_2m")).append("°C，")
           .append(codeText(cur.optInt("weather_code"))).append("，湿度 ").append(cur.optInt("relative_humidity_2m"))
           .append("%，风速 ").append(cur.optDouble("wind_speed_10m")).append(" km/h。未来三天：");
         JSONArray dates=daily.getJSONArray("time"), max=daily.getJSONArray("temperature_2m_max"),
                   min=daily.getJSONArray("temperature_2m_min"), codes=daily.getJSONArray("weather_code");
         for(int i=0;i<dates.length();i++)
-            sb.append("\n").append(dates.optString(i)).append(" ").append(codeText(codes.optInt(i)))
+            sb.append("\n").append(JsonText.str(dates,i)).append(" ").append(codeText(codes.optInt(i)))
               .append(" ").append(min.optDouble(i)).append("~").append(max.optDouble(i)).append("°C");
         return sb.toString();
     }
@@ -490,16 +496,16 @@ public class Tools {
         JSONObject cur=root.getJSONArray("current_condition").getJSONObject(0);
         String desc="";
         JSONArray wd=cur.optJSONArray("weatherDesc");
-        if(wd!=null&&wd.length()>0) desc=wd.getJSONObject(0).optString("value");
+        if(wd!=null&&wd.length()>0) desc=JsonText.str(wd.getJSONObject(0),"value");
         StringBuilder sb=new StringBuilder();
-        sb.append(city).append("现在 ").append(cur.optString("temp_C")).append("°C，").append(desc)
-          .append("，体感 ").append(cur.optString("FeelsLikeC")).append("°C，湿度 ")
-          .append(cur.optString("humidity")).append("%。未来三天：");
+        sb.append(city).append("现在 ").append(JsonText.str(cur,"temp_C")).append("°C，").append(desc)
+          .append("，体感 ").append(JsonText.str(cur,"FeelsLikeC")).append("°C，湿度 ")
+          .append(JsonText.str(cur,"humidity")).append("%。未来三天：");
         JSONArray days=root.optJSONArray("weather");
         if(days!=null) for(int i=0;i<Math.min(3,days.length());i++){
             JSONObject d=days.getJSONObject(i);
-            sb.append("\n").append(d.optString("date")).append(" ")
-              .append(d.optString("mintempC")).append("~").append(d.optString("maxtempC")).append("°C");
+            sb.append("\n").append(JsonText.str(d,"date")).append(" ")
+              .append(JsonText.str(d,"mintempC")).append("~").append(JsonText.str(d,"maxtempC")).append("°C");
         }
         return sb.toString();
     }
