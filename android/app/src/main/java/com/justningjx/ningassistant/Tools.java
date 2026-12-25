@@ -54,6 +54,8 @@ public class Tools {
             case "remind": return "⏰ 设定提醒";
             case "remember": return "🧠 记住";
             case "goal": return "🎯 新建目标";
+            case "connector_search": return "🔗 平台搜索";
+            case "connector_open": return "🔗 打开平台";
             default: return "🔧 "+name;
         }
     }
@@ -93,6 +95,19 @@ public class Tools {
                 case "goal": {
                     String t = call.args.optString("title");
                     store.addGoal(t); return "已创建目标："+t;
+                }
+                case "connector_search": {
+                    Connectors.Service svc=Connectors.byName(call.args.optString("service"));
+                    if(svc==null) return "没有这个连接器。可选：微信、淘宝、京东、美团、支付宝、小红书、抖音、快手、微博、汽水音乐。";
+                    String q=call.args.optString("query");
+                    return "已为你在"+svc.name+"搜索「"+q+"」，点链接打开（登录/下单/付款请在平台内确认）：\n"
+                        +"[在"+svc.name+"打开搜索]("+svc.searchLink(q)+")";
+                }
+                case "connector_open": {
+                    Connectors.Service svc=Connectors.byName(call.args.optString("service"));
+                    if(svc==null) return "没有这个连接器。可选：微信、淘宝、京东、美团、支付宝、小红书、抖音、快手、微博、汽水音乐。";
+                    return "点链接打开"+svc.name+"（也可以在侧边栏「连接器」里直连）：\n"
+                        +"[打开"+svc.name+"]("+svc.homeUrl+")";
                 }
                 default: return "未知工具："+call.name;
             }
