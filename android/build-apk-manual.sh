@@ -9,7 +9,7 @@ $BT/aapt2 compile --dir $APP/src/main/res -o $OUT/res.zip
 sed 's#<manifest #<manifest package="com.justningjx.ningassistant" #' $APP/src/main/AndroidManifest.xml > $OUT/AndroidManifest.xml
 $BT/aapt2 link -o $OUT/unsigned.apk -I $SDK/platforms/android-34/android.jar \
   --manifest $OUT/AndroidManifest.xml --java $OUT/gen -A $APP/src/main/assets \
-  --min-sdk-version 26 --target-sdk-version 34 --version-code 26 --version-name 0.7.1 \
+  --min-sdk-version 26 --target-sdk-version 34 --version-code 27 --version-name 0.7.2 \
   $OUT/res.zip
 find $APP/src/main/java $OUT/gen -name "*.java" > $OUT/sources.txt
 javac -encoding UTF-8 -source 8 -target 8 -classpath $SDK/platforms/android-34/android.jar \
@@ -17,6 +17,11 @@ javac -encoding UTF-8 -source 8 -target 8 -classpath $SDK/platforms/android-34/a
 $BT/d8 --lib $SDK/platforms/android-34/android.jar --min-api 26 --output $OUT/dex \
   $(find $OUT/classes -name "*.class")
 cd $OUT/dex && zip -q $OUT/unsigned.apk classes.dex
+# v0.7.2 本地推理引擎 .so（llama.cpp arm64，模型文件自动下载不塞包）
+if [ -f $APP/src/main/jniLibs/arm64-v8a/libxiaobai_llama.so ]; then
+  mkdir -p $OUT/lib/arm64-v8a && cp $APP/src/main/jniLibs/arm64-v8a/libxiaobai_llama.so $OUT/lib/arm64-v8a/
+  cd $OUT && zip -q $OUT/unsigned.apk lib/arm64-v8a/libxiaobai_llama.so
+fi
 $BT/zipalign -f 4 $OUT/unsigned.apk $OUT/aligned.apk
 if [ ! -f $OUT/debug.keystore ]; then
   keytool -genkeypair -keystore $OUT/debug.keystore -storepass android -keypass android \

@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.18)
+project(xiaobai_llama)
+# llama.cpp 源码在构建机 ~/workspace/tools/llama.cpp（开源 MIT），静态链接进一个 .so
+set(LLAMA_DIR "$ENV{HOME}/workspace/tools/llama.cpp" CACHE PATH "")
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "")
+set(LLAMA_BUILD_TESTS OFF CACHE BOOL "")
+set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "")
+set(LLAMA_BUILD_TOOLS OFF CACHE BOOL "")
+set(LLAMA_BUILD_SERVER OFF CACHE BOOL "")
+set(GGML_OPENMP OFF CACHE BOOL "")
+add_subdirectory(${LLAMA_DIR} llama_build)
+add_library(xiaobai_llama SHARED xiaobai_llama.cpp)
+target_link_libraries(xiaobai_llama llama log)

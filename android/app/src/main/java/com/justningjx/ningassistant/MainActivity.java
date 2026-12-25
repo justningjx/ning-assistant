@@ -281,7 +281,8 @@ public class MainActivity extends Activity {
                 != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         ttsOn = store.prefs.getBoolean("tts_on",false);
-        Birthdays.check(this); Birthdays.scheduleDaily(this); ChatClient.warmUp(store); // 生日本机检查：当天问候/提前一天提醒
+        Birthdays.check(this); Birthdays.scheduleDaily(this); ChatClient.warmUp(store);
+        LocalModel.autoEnsure(this); // v0.7.2 本地小模型预配置：打开即自动后台下载启用，不用配置 // 生日本机检查：当天问候/提前一天提醒
         speaker = new VoiceSpeaker(this, store); // 云端 CosyVoice 优先，系统朗读兜底
         FrameLayout root=new FrameLayout(this); root.setBackgroundColor(BG);
         appRoot=root;
@@ -1050,6 +1051,20 @@ public class MainActivity extends Activity {
                     if(sink!=null) sink.accept(direct);
                     if(holder!=null) runOnUiThread(()->ensureReplyBubble(holder,direct));
                     return direct;
+                }
+                // v0.7.2 本地小模型：简单开放问题本地答（更快、没网也能聊，含通话）；
+                // 复杂/需联网/本地失败自动落到下面云端大模型，用户无感。
+                if(LocalModel.suitable(last[1]) && LocalModel.ready(this)){
+                    if(trackTask) runOnUiThread(()->updateTask(epoch,"小白","本地思考中"));
+                    String local=LocalModel.answer(this,c.messages,last[1],callActive);
+                    if(local!=null && !cancelled.getAsBoolean()){
+                        c.messages.add(new String[]{"assistant",local});
+                        store.upsertConversation(c);
+                        java.util.function.Consumer<String> sink2=earlySpeakSink;
+                        if(sink2!=null) sink2.accept(local);
+                        if(holder!=null) runOnUiThread(()->ensureReplyBubble(holder,local));
+                        return local;
+                    }
                 }
             }
         }
@@ -3061,8 +3076,18 @@ public class MainActivity extends Activity {
                     else requestPermissions(need.toArray(new String[0]),9);
                 });
                 col.addView(authB,lp(-1,-2,14));
-                card.addView(tv("可选端侧小模型（评估中）",16,TEXT,true),lp(-1,-2,14));
-                card.addView(tv("真·端侧模型如 Qwen2.5-0.5B 量化版约 350-500MB，塞进安装包太大了。方案是以后做成可选下载：愿意装的人点一下下载到手机本地离线用，不装的人安装包还是小小一个。现在先用本机小脑，速度最快。",14,SUB,false),lp(-1,-2,8));
+                card.addView(tv("本地小模型（已预配置，打开即用）",16,TEXT,true),lp(-1,-2,14));
+                TextView lmStatus=tv(LocalModel.status(this),14,SUB,false);
+                card.addView(lmStatus,lp(-1,-2,8));
+                card.addView(tv("不用你配置：首次打开小白已在后台自动下载 Qwen2.5-0.5B 本地模型（约491MB，WiFi时下载、断点续传，不花流量钱），下好自动启用。简单问题在手机本地答，更快、没网也能聊（通话也一样）；复杂或需要联网的，自动请云端大模型。下载期间聊天照常。",14,SUB,false),lp(-1,-2,8));
+                Button lmBig=btn("升级更聪明的1.5B（约1.12GB，可选）",BTN,TEXT);
+                lmBig.setOnClickListener(v->{ toast("开始下载1.5B，WiFi下更快，可断点续传");
+                    new Thread(()->{ boolean ok=LocalModel.download(this,true,(d,t,m)->runOnUiThread(()->lmStatus.setText(m+" "+(d/1048576)+"/"+(t/1048576)+"MB")));
+                        runOnUiThread(()->lmStatus.setText(ok?LocalModel.status(this):"下载未完成，下次可续传")); }).start(); });
+                col.addView(lmBig,lp(-1,-2,10));
+                Button lmDel=btn("删除本地模型（释放空间）",BTN,TEXT);
+                lmDel.setOnClickListener(v->{ LocalModel.deleteAll(this); lmStatus.setText(LocalModel.status(this)); toast("已删除，下次打开会重新自动下载"); });
+                col.addView(lmDel,lp(-1,-2,10));
                 break; }
             case "help": {
                 title="帮助与支持"; col=subCol("");

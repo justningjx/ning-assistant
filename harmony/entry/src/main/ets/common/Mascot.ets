@@ -1,4 +1,4 @@
-/** 吉祥物小白 v0.6.8：真实毛茸茸全身图样子不变，按状态像真人来回变。
+/** 吉祥物小白 v0.7.2：真实毛茸茸全身图样子不变，按状态像真人来回变。
  *  闲时全身无道具、工作(working)小圆圈戴耳机抱电脑打字；平滑交叉淡入。
  *  v0.6.7 真图切片分层：眼/嘴/胳膊裁自同一张真图灵活活动，绝不手绘，静止拼回原图。 */
 @Component
@@ -53,14 +53,14 @@ export struct Mascot {
   build() {
     const t = this.phase;
     const br = this.breath(t);
-    let rot = Math.sin(t * 0.83 + 1.3) * 1.6 + Math.sin(t * 0.47) * 1.1;
-    let tx = Math.sin(t * 0.83 + 0.55) * this.size * 0.014; // 重心滞后于倾斜
+    let rot = Math.sin(t * 0.83 + 1.3) * 1.1 + Math.sin(t * 0.47) * 0.7;
+    let tx = Math.sin(t * 0.83 + 0.55) * this.size * 0.009; // 重心滞后于倾斜
     let ty = -br * this.size * 0.004;
-    let sy = 1 + br * 0.014;
+    let sy = 1 + br * 0.009;
     if (this.working) { // 工作打字律动+歪头看屏幕
       const typeAmp = 0.6 + 0.4 * Math.sin(t * 2.3 + 1.0);
       ty += Math.abs(Math.sin(t * 10.5)) * this.size * 0.0045 * typeAmp;
-      rot += -2.6 + Math.sin(t * 5.25) * 0.55 * typeAmp;
+      rot += -1.8 + Math.sin(t * 5.25) * 0.55 * typeAmp;
     } else { // 伪随机小动作
       const cycle = Math.floor(t / 7.0);
       const local = t - cycle * 7.0;
@@ -71,17 +71,17 @@ export struct Mascot {
         const env = Math.sin(this.smoother(gp) * Math.PI);
         const dir = this.hash(cycle + 3) > 0.5 ? 1 : -1;
         const kind = Math.floor(this.hash(cycle + 5) * 5);
-        if (kind === 0) { rot += dir * 5.5 * env; tx += dir * this.size * 0.02 * env; }
-        else if (kind === 1) { ty -= this.size * 0.035 * env * env; sy += 0.02 * env; }
-        else if (kind === 2) { sy += 0.045 * env; ty -= this.size * 0.012 * env; }
+        if (kind === 0) { rot += dir * 3.2 * env; tx += dir * this.size * 0.012 * env; }
+        else if (kind === 1) { ty -= this.size * 0.022 * env * env; sy += 0.02 * env; }
+        else if (kind === 2) { sy += 0.025 * env; ty -= this.size * 0.008 * env; }
         else if (kind === 3) { ty += this.size * 0.016 * Math.sin(gp * Math.PI * 4) * env; }
-        else { rot += dir * (4 + Math.sin(t * 9) * 2.2) * env; ty -= this.size * 0.015 * env; }
+        else { rot += dir * (2.4 + Math.sin(t * 9) * 1.3) * env; ty -= this.size * 0.015 * env; }
       }
     }
     const blinkP = (t % 3.7) / 0.22;
     const blink = blinkP < 1 ? Math.sin(blinkP * Math.PI) : 0;
     const mouth = 0.08;
-    const armSwing = Math.sin(t * 1.55 + 0.9) * 4.0;
+    const armSwing = Math.sin(t * 1.9 + 0.9) * 2.2; // v0.7.2 小幅绕肩摆，不黏肚子
     Stack({ alignContent: Alignment.TopStart }) {
       if (!this.fullBody) {
         Circle().width(this.size).height(this.size)
@@ -107,8 +107,8 @@ export struct Mascot {
       // 眼睛切片眨眼 / 嘴巴切片张合 / 双臂切片摆动（裁自真图）
       this.patch(0.30, this.fullBody ? 0.17 : 0.28, 0.40, 0.11, 0, 1 - blink * 0.8, '50%', '50%')
       this.patch(0.42, this.fullBody ? 0.235 : 0.38, 0.16, 0.06, 0, 1 + mouth * 0.5, '50%', '30%')
-      this.patch(0.0, this.fullBody ? 0.44 : 0.58, 0.20, 0.36, armSwing, 1, '85%', '5%')
-      this.patch(0.80, this.fullBody ? 0.44 : 0.58, 0.20, 0.36, -armSwing, 1, '15%', '5%')
+      this.patch(0.0, this.fullBody ? 0.44 : 0.58, 0.17, 0.34, armSwing, 1, '85%', '5%')
+      this.patch(0.83, this.fullBody ? 0.44 : 0.58, 0.17, 0.34, -armSwing, 1, '15%', '5%')
     }
     .width(this.size).height(this.fullBody ? this.size * 1.22 : this.size)
     .clip(!this.fullBody)

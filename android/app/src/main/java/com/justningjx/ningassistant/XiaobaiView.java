@@ -14,7 +14,9 @@ import java.io.InputStream;
 import java.util.Random;
 
 /**
- * 小白动态形象 v0.6.8：真实毛茸茸全身图样子绝对不变，按状态像真人来回变。
+ * 小白动态形象 v0.7.2 全面排查：每处出现（顶栏/通话/空状态/设置/侧边栏/惊喜/互联）统一同一套动作。
+ * v0.7.2 修胳膊黏连：旧版胳膊整片平移且半程往肚子里挤、权重带到肚皮；现改胶囊权重只罩胳膊本身、
+ * 绕肩关节真旋转、常驻微外摆留间隙，肚子不跟动；整体幅度收小不拉变形，像真人。原 v0.6.8：真实毛茸茸全身图样子绝对不变，按状态像真人来回变。
  * 闲时全身无道具、聆听侧头、说话张嘴手势、思考歪头、工作(THINKING)小圆圈戴耳机抱电脑打字、开心蹦跳；状态平滑交叉淡入。
  * 缓动曲线+姿态平滑衔接（状态切换不跳变）、呼吸/重心/点头相位错开且周期互质、
  * 随机小动作（歪头看/小跳/伸懒腰/点头/挥手感）、说话律动跟语音节奏（onRangeStart 脉冲）。
@@ -114,7 +116,7 @@ public class XiaobaiView extends FrameLayout {
                     case MotionEvent.ACTION_DOWN:
                         downX = e.getRawX(); downY = e.getRawY();
                         viewX = getX(); viewY = getY(); downAt = System.currentTimeMillis();
-                        moved = false; pokeTarget = 0.88f;
+                        moved = false; pokeTarget = 0.93f;
                         if (homeX < 0) { homeX = getX(); homeY = getY(); }
                         return true;
                     case MotionEvent.ACTION_MOVE:
@@ -251,15 +253,15 @@ public class XiaobaiView extends FrameLayout {
 
         // 基础层（所有状态共享，衔接不断）：呼吸 + 重心，相位错开、周期互质
         double br = breath(t);
-        float rot = (float) (Math.sin(t * 0.83 + 1.3) * 1.6);            // 缓慢晃，周期~7.6s
-        float tx = (float) (Math.sin(t * 0.83 + 0.55) * W * 0.014);      // 重心滞后于倾斜，像真人
+        float rot = (float) (Math.sin(t * 0.83 + 1.3) * 1.1);            // 缓慢晃，周期~7.6s
+        float tx = (float) (Math.sin(t * 0.83 + 0.55) * W * 0.009);      // 重心滞后于倾斜，像真人
         float ty = (float) (-br * H * 0.004);
-        float sx = 1f - (float) br * 0.007f;
-        float sy = 1f + (float) br * 0.014f;
+        float sx = 1f - (float) br * 0.0045f;
+        float sy = 1f + (float) br * 0.009f;
 
         switch (state) {
             case IDLE: {
-                rot += (float) (Math.sin(t * 0.47) * 1.1);
+                rot += (float) (Math.sin(t * 0.47) * 0.7);
                 // 随机小动作：间隔随机、种类随机、方向随机，包络缓入缓出
                 if (gesture < 0 && t > nextGestureAt) {
                     gesture = rnd.nextInt(5);
@@ -274,24 +276,24 @@ public class XiaobaiView extends FrameLayout {
                         double env = Math.sin(smoother(gp) * Math.PI); // 0→1→0 全程柔和
                         gestureEnv = env; gestureKind = gesture;
                         switch (gesture) {
-                            case 0: rot += gestureDir * 5.5f * (float) env; tx += gestureDir * W * 0.02f * (float) env; break; // 歪头看一边
-                            case 1: ty -= H * 0.035f * (float) (env * env); sy += 0.02f * (float) env; break;                  // 小跳
-                            case 2: sy += 0.045f * (float) env; sx -= 0.02f * (float) env; ty -= H * 0.012f * (float) env; break; // 伸懒腰
+                            case 0: rot += gestureDir * 3.2f * (float) env; tx += gestureDir * W * 0.012f * (float) env; break; // 歪头看一边
+                            case 1: ty -= H * 0.022f * (float) (env * env); sy += 0.02f * (float) env; break;                  // 小跳
+                            case 2: sy += 0.025f * (float) env; sx -= 0.011f * (float) env; ty -= H * 0.008f * (float) env; break; // 伸懒腰
                             case 3: ty += H * 0.016f * (float) (Math.sin(gp * Math.PI * 4) * env); break;                       // 点两下头
-                            default: rot += gestureDir * (4f + (float) Math.sin(t * 9) * 2.2f) * (float) env; ty -= H * 0.015f * (float) env; break; // 挥手感
+                            default: rot += gestureDir * (2.4f + (float) Math.sin(t * 9) * 1.3f) * (float) env; ty -= H * 0.015f * (float) env; break; // 挥手感
                         }
                     }
                 }
                 break;
             }
             case LISTENING: {
-                rot += 3.6f + (float) (Math.sin(t * 0.9 + 0.8) * 1.2);       // 侧头倾听
+                rot += 2.4f + (float) (Math.sin(t * 0.9 + 0.8) * 0.8);       // 侧头倾听
                 double nod = Math.pow(Math.max(0, Math.sin(t * 1.9 + 0.4)), 2); // 点头有停顿感
                 ty += (float) (nod * H * 0.011);
                 break;
             }
             case THINKING: {
-                rot += -2.6f + (float) (Math.sin(t * 0.62 + 2.0) * 1.4);    // 歪头思考
+                rot += -1.8f + (float) (Math.sin(t * 0.62 + 2.0) * 0.9);    // 歪头思考
                 tx += (float) (Math.sin(t * 0.53) * W * 0.01);
                 ty += (float) (Math.sin(t * 1.15 + 1.0) * H * 0.005);
                 // 打字律动：双手交替敲键盘的细碎上下 + 头跟着轻点（不机械等幅）
@@ -304,8 +306,8 @@ public class XiaobaiView extends FrameLayout {
                 // 音节包络：互质频率叠加 + 外部语音脉冲，强弱随说话走，不机械等幅
                 double syl = 0.45 + 0.55 * Math.abs(Math.sin(t * 5.1) * 0.6 + Math.sin(t * 8.3 + 1.7) * 0.4);
                 double amp = Math.max(voiceLevel, syl * 0.55);
-                ty -= (float) (amp * H * 0.018);
-                rot += (float) (Math.sin(t * 1.63 + 0.7) * 2.4 + Math.sin(t * 3.9) * amp * 1.2);
+                ty -= (float) (amp * H * 0.011);
+                rot += (float) (Math.sin(t * 1.63 + 0.7) * 1.6 + Math.sin(t * 3.9) * amp * 0.8);
                 sy += (float) (Math.sin(t * 7.7) * 0.008 * (0.4 + amp));
                 sx -= (float) (Math.sin(t * 7.7) * 0.004 * (0.4 + amp));
                 break;
@@ -313,13 +315,13 @@ public class XiaobaiView extends FrameLayout {
             case HAPPY: {
                 double decay = Math.exp(-e * 1.6);                            // 蹦跳自然衰减
                 double hop = Math.pow(Math.abs(Math.sin(e * 5.2)), 1.4);     // 落地有压扁感
-                ty -= (float) (hop * H * 0.06 * decay);
-                rot += (float) (Math.sin(e * 5.2 + 0.6) * 4.5 * decay);
-                sy += (float) (Math.sin(e * 10.4) * 0.025 * decay);
+                ty -= (float) (hop * H * 0.04 * decay);
+                rot += (float) (Math.sin(e * 5.2 + 0.6) * 3.0 * decay);
+                sy += (float) (Math.sin(e * 10.4) * 0.016 * decay);
                 break;
             }
             case SLEEPY: {
-                rot += 3.4f + (float) (Math.sin(t * 0.71) * 2.0);            // 打盹点头
+                rot += 2.4f + (float) (Math.sin(t * 0.71) * 1.3);            // 打盹点头
                 ty += H * 0.008f + (float) (Math.pow(Math.max(0, Math.sin(t * 1.42)), 2) * H * 0.008);
                 break;
             }
@@ -333,16 +335,20 @@ public class XiaobaiView extends FrameLayout {
         img.mouth = state == State.TALKING ? (float) Math.max(voiceLevel, 0.35 + 0.4 * Math.abs(Math.sin(t * 6.1))) : (state == State.HAPPY ? 0.45f : 0.06f + (float) Math.max(0, Math.sin(t * 0.9)) * 0.05f);
         img.lookX = (float) (Math.sin(t * 0.37 + seed) * 0.5 + (gestureKind == 0 ? gestureDir * gestureEnv : 0));
         img.lookY = (float) (Math.sin(t * 0.53) * 0.3 + (state == State.THINKING ? -0.5 : 0));
-        float swing = (float) Math.sin(t * 1.55 + 0.9); // 手臂自然摆动，与重心错相
-        img.armL = swing * 0.5f; img.armR = -swing * 0.5f;
-        if (state == State.TALKING) { img.armL += (float) Math.sin(t * 3.4) * 0.7f; img.armR += (float) Math.sin(t * 3.4 + 2.4) * 0.7f; }
-        if (state == State.HAPPY) { img.armL = -1.4f; img.armR = 1.4f; } // 双手举高
-        img.wave = (gestureKind == 4) ? (float) gestureEnv : 0f;          // 挥手：右臂抬起摆动
-        img.waveSwing = (float) Math.sin(t * 9);
+        // 胳膊绕肩真旋转（弧度）：常驻微外摆与肚子留间隙，左右反相像真人走路/说话手势，绝不往肚子里挤
+        float swing = (float) Math.sin(t * 1.9 + 0.9);
+        float targetArmL = 0.065f + swing * 0.05f, targetArmR = -0.065f + swing * 0.05f;
+        if (state == State.TALKING) { targetArmL += (float) Math.sin(t * 3.4) * 0.055f; targetArmR += (float) Math.sin(t * 3.4 + 2.4) * 0.055f; }
+        if (state == State.LISTENING) { targetArmL += 0.02f; targetArmR -= 0.02f; }
+        if (gestureKind == 2) { targetArmL += (float) gestureEnv * 0.13f; targetArmR -= (float) gestureEnv * 0.13f; } // 伸懒腰
+        if (state == State.HAPPY) { targetArmL = 0.16f + (float) Math.sin(t * 10) * 0.03f; targetArmR = -0.16f - (float) Math.sin(t * 10) * 0.03f; }
+        if (gestureKind == 4) targetArmR = targetArmR * (1 - (float) gestureEnv) + (-0.32f + (float) Math.sin(t * 9) * 0.06f) * (float) gestureEnv; // 挥手
+        img.armL = approach(img.armL, targetArmL, dt, 6); // 平滑衔接不跳变
+        img.armR = approach(img.armR, targetArmR, dt, 6);
         double stepPh = state == State.HAPPY ? Math.sin(e * 5.2) : Math.sin(t * 0.83 + 0.55);
         img.legL = (float) Math.max(0, stepPh) * (state == State.HAPPY ? 1f : 0.35f);
         img.legR = (float) Math.max(0, -stepPh) * (state == State.HAPPY ? 1f : 0.35f);
-        img.headTilt = (float) (Math.sin(t * 0.83 + 1.3) * 0.4 + (state == State.LISTENING ? 0.7 : state == State.THINKING ? -0.8 : 0));
+        img.headTilt = (float) (Math.sin(t * 0.83 + 1.3) * 0.28 + (state == State.LISTENING ? 0.7 : state == State.THINKING ? -0.8 : 0));
         img.invalidate();
         // 工作圆圈平滑进出：THINKING 淡入戴耳机抱电脑，闲时淡出恢复全身无道具
         workMix = approach(workMix, state == State.THINKING && workBmp != null ? 1f : 0f, dt, 5.5);
@@ -391,7 +397,7 @@ public class XiaobaiView extends FrameLayout {
         float blink = 0, mouth = 0, lookX = 0, lookY = 0;
         float armL = 0, armR = 0, wave = 0, waveSwing = 0, legL = 0, legR = 0, headTilt = 0;
         boolean workingImg = false; float typing = 0; double typingPhase = 0;
-        private static final int COLS = 26, ROWS = 34;
+        private static final int COLS = 40, ROWS = 54; // 加密网格：胳膊/腿权重过渡细腻不拉扯
         private final float[] verts = new float[(COLS + 1) * (ROWS + 1) * 2];
         private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.FILTER_BITMAP_FLAG);
         MeshImageView(Context c) { super(c); }
@@ -400,6 +406,13 @@ public class XiaobaiView extends FrameLayout {
         private static double gauss(double x, double y, double cx, double cy, double rx, double ry) {
             double dx = (x - cx) / rx, dy = (y - cy) / ry;
             return Math.exp(-(dx * dx + dy * dy));
+        }
+        /** 胶囊权重：沿肩→手中心线，只罩胳膊本身，肚皮在权重外不跟动（修黏连）。 */
+        private static double segMask(double x, double y, double x0, double y0, double x1, double y1, double asp) {
+            double px = (x - x0) * asp, py = y - y0, vx = (x1 - x0) * asp, vy = y1 - y0;
+            double tt = Math.max(0, Math.min(1, (px * vx + py * vy) / (vx * vx + vy * vy)));
+            double dx = px - vx * tt, dy = py - vy * tt;
+            return 1 - smoothBand(Math.sqrt(dx * dx + dy * dy), 0.032, 0.072);
         }
         private static double smoothBand(double x, double a, double b) { // a→b 平滑 0→1
             double v = Math.max(0, Math.min(1, (x - a) / (b - a)));
@@ -449,37 +462,41 @@ public class XiaobaiView extends FrameLayout {
                     double dx = 0, dy = 0;
                     // 头部倾斜：越靠头顶位移越大，脖子处为0
                     double headW = smoothBand(0.44 - y, 0, 0.3) * (crop ? 0.7 : 1);
-                    dx += headTilt * headW * 0.012;
+                    dx += headTilt * headW * 0.008;
                     // 眼睛：眨眼纵向压扁 + 眼神跟随
                     for (int sIdx = 0; sIdx < 2; sIdx++) {
                         double ex = sIdx == 0 ? 0.372 : 0.628;
                         double g = gauss(x, y, ex, eyeY, 0.055, 0.045);
                         dy += (eyeY - y) * blink * 0.85 * g;
-                        dx += lookX * 0.008 * g; dy += lookY * 0.006 * g;
+                        dx += lookX * 0.006 * g; dy += lookY * 0.0045 * g;
                     }
                     // 嘴巴：说话张合（下唇下拉）/开心微笑上提两角
                     double gm = gauss(x, y, 0.5, mouthY, 0.07, 0.04);
-                    dy += mouth * 0.012 * gm * (y >= mouthY ? 1 : 0.25);
+                    dy += mouth * 0.009 * gm * (y >= mouthY ? 1 : 0.25);
                     dx += (x - 0.5) * mouth * 0.10 * gm;
-                    // 胳膊+手：肩部为轴摆动，越靠手摆幅越大；挥手时右臂整体抬起
-                    double armMaskL = smoothBand(0.20 - x, 0, 0.10) * smoothBand(y - shoulderY, -0.05, 0.12);
-                    double armMaskR = smoothBand(x - 0.80, 0, 0.10) * smoothBand(y - shoulderY, -0.05, 0.12);
-                    double lever = Math.max(0, y - shoulderY);
-                    dx += armL * lever * 0.10 * armMaskL;
-                    dy -= Math.abs(armL) * lever * 0.03 * armMaskL;
-                    dx += armR * lever * 0.10 * armMaskR;
-                    dy -= Math.abs(armR) * lever * 0.03 * armMaskR;
-                    if (wave > 0) { // 右手举起左右摆
-                        double lift = wave * armMaskR;
-                        dy -= lift * lever * 0.85;
-                        dx += lift * (0.06 + waveSwing * 0.035 * lever * 2.2);
+                    // 胳膊+手：胶囊权重只罩胳膊，绕肩关节真旋转；肚子不跟动，不黏连不拉变形
+                    double asp = dw / dh;
+                    double shLX = crop ? 0.17 : 0.205, shRX = crop ? 0.83 : 0.795, shY = crop ? 0.64 : 0.475;
+                    double hdLX = crop ? 0.07 : 0.105, hdRX = crop ? 0.93 : 0.895, hdY = crop ? 0.97 : 0.70;
+                    double mL = segMask(x, y, shLX, shY, hdLX, hdY, asp) * (1 - smoothBand(x, crop ? 0.10 : 0.115, crop ? 0.17 : 0.195));
+                    double mR = segMask(x, y, shRX, shY, hdRX, hdY, asp) * smoothBand(x, crop ? 0.83 : 0.805, crop ? 0.90 : 0.885);
+                    double ampScale = crop ? 0.55 : 1.0; // 通话半身胳膊只露一点，幅度减半更自然
+                    if (mL > 0) {
+                        double ang = armL * ampScale, px = (x - shLX) * asp, py = y - shY;
+                        dx += ((px * Math.cos(ang) - py * Math.sin(ang)) / asp + shLX - x) * mL - 0.006 * mL;
+                        dy += (px * Math.sin(ang) + py * Math.cos(ang) + shY - y) * mL;
+                    }
+                    if (mR > 0) {
+                        double ang = armR * ampScale, px = (x - shRX) * asp, py = y - shY;
+                        dx += ((px * Math.cos(ang) - py * Math.sin(ang)) / asp + shRX - x) * mR + 0.006 * mR;
+                        dy += (px * Math.sin(ang) + py * Math.cos(ang) + shY - y) * mR;
                     }
                     // 腿+脚：交替抬脚，重心转移时轻抬
                     if (!crop) {
-                        double legMaskL = gauss(x, y, 0.31, 0.93, 0.14, 0.09);
-                        double legMaskR = gauss(x, y, 0.69, 0.93, 0.14, 0.09);
-                        dy -= legL * 0.016 * legMaskL;
-                        dy -= legR * 0.016 * legMaskR;
+                        double legMaskL = gauss(x, y, 0.31, 0.93, 0.10, 0.08);
+                        double legMaskR = gauss(x, y, 0.69, 0.93, 0.10, 0.08);
+                        dy -= legL * 0.010 * legMaskL;
+                        dy -= legR * 0.010 * legMaskR;
                         dx += legL * 0.006 * legMaskL;
                         dx -= legR * 0.006 * legMaskR;
                     }
