@@ -224,7 +224,7 @@ function gauss(x,y,cx,cy,rx,ry){var dx=(x-cx)/rx,dy=(y-cy)/ry;return Math.exp(-(
 function band(x,a,b){var v=Math.max(0,Math.min(1,(x-a)/(b-a)));return v*v*(3-2*v);}
 function segMask(x,y,x0,y0,x1,y1){var ASP=.741,px=(x-x0)*ASP,py=y-y0,vx=(x1-x0)*ASP,vy=y1-y0;
   var tt=Math.max(0,Math.min(1,(px*vx+py*vy)/(vx*vx+vy*vy)));
-  var dx=px-vx*tt,dy=py-vy*tt;return 1-band(Math.sqrt(dx*dx+dy*dy),.055,.125);}
+  var dx=px-vx*tt,dy=py-vy*tt;return 1-band(Math.sqrt(dx*dx+dy*dy),.038,.085);}
 function smoother(x){x=Math.max(0,Math.min(1,x));return x*x*x*(x*(x*6-15)+10);}
 function easeIO(x){return .5-.5*Math.cos(Math.PI*Math.max(0,Math.min(1,x)));}
 function breath(t){var p=(t/3.9)%1;return p<.42?easeIO(p/.42)*2-1:1-easeIO((p-.42)/.58)*2;}
@@ -261,32 +261,32 @@ function makeLive(canvas,img,seed){
     var lookX=state.lookX+Math.sin(t*.37+seed)*.35+(gKind===0?state.gDir*gEnv*.8:0);
     var lookY=state.lookY+Math.sin(t*.53+seed)*.25;
     /* 身体：呼吸+重心摇摆+点头，相位错开 */
-    var bodyRot=Math.sin(t*.83+1.3+seed)*.028+Math.sin(t*.47+seed)*.012
-      +(gKind===0?state.gDir*gEnv*.09:0)+(wave?Math.sin(t*9)*.02*wave:0);
-    var bodyTx=Math.sin(t*.83+.55+seed)*.016+(gKind===0?state.gDir*gEnv*.03:0);
-    var hop=(gKind===1?gEnv*gEnv*.05:0)+happy*Math.pow(Math.abs(Math.sin(t*7)),1.4)*.045;
-    var stretch=(gKind===2?gEnv*.05:0);
-    var nod=(gKind===3?Math.sin(((t-state.gStart)/state.gDur)*Math.PI*4)*gEnv*.018:0);
-    var bodyTy=-br*.006-hop+nod;
-    var sx=1-br*.008-stretch*.4,sy=1+br*.016+stretch;
+    var bodyRot=Math.sin(t*.83+1.3+seed)*.011+Math.sin(t*.47+seed)*.005
+      +(gKind===0?state.gDir*gEnv*.028:0)+(wave?Math.sin(t*9)*.008*wave:0);
+    var bodyTx=Math.sin(t*.83+.55+seed)*.007+(gKind===0?state.gDir*gEnv*.012:0);
+    var hop=(gKind===1?gEnv*gEnv*.018:0)+happy*Math.pow(Math.abs(Math.sin(t*7)),1.4)*.018;
+    var stretch=(gKind===2?gEnv*.014:0);
+    var nod=(gKind===3?Math.sin(((t-state.gStart)/state.gDur)*Math.PI*4)*gEnv*.007:0);
+    var bodyTy=-br*.003-hop+nod;
+    var sx=1-br*.003-stretch*.3,sy=1+br*.006+stretch;
     /* 手臂：绕肩关节真旋转（不是整片平移）。角度为弧度，左臂外摆为正、右臂外摆为负（屏幕坐标 y 向下）；
        常驻一点外摆角，胳膊与身体之间留出间隙感，不再黏在一起。 */
     var swing=Math.sin(t*2.1+.9+seed);
-    var angL=.07+swing*.17,angR=-.07+swing*.17;
-    if(talking){angL+=Math.sin(t*3.4)*.16;angR+=Math.sin(t*3.4+2.4)*.16;}
-    if(happy){angL=angL*(1-happy)+( .42+Math.sin(t*10)*.12)*happy;
-              angR=angR*(1-happy)+(-.42-Math.sin(t*10)*.12)*happy;}
-    if(gKind===2){angL+=gEnv*.55;angR-=gEnv*.55;} /* 伸懒腰双手举高 */
-    if(wave>0)angR=angR*(1-wave)+(-.90+Math.sin(t*9)*.20)*wave; /* 挥手右臂举过头左右摆 */
+    var angL=.035+swing*.075,angR=-.035+swing*.075;
+    if(talking){angL+=Math.sin(t*3.4)*.07;angR+=Math.sin(t*3.4+2.4)*.07;}
+    if(happy){angL=angL*(1-happy)+( .15+Math.sin(t*10)*.04)*happy;
+              angR=angR*(1-happy)+(-.15-Math.sin(t*10)*.04)*happy;}
+    if(gKind===2){angL+=gEnv*.17;angR-=gEnv*.17;} /* 伸懒腰双手举高 */
+    if(wave>0)angR=angR*(1-wave)+(-.34+Math.sin(t*9)*.07)*wave; /* 挥手右臂举过头左右摆 */
     /* 腿脚：交替抬脚踏步，重心跟着转移 */
     var step=Math.sin(t*2.1+.55+seed);
-    var legL=Math.max(0,step)*(.8+happy*.6),legR=Math.max(0,-step)*(.8+happy*.6);
+    var legL=Math.max(0,step)*(.55+happy*.35),legR=Math.max(0,-step)*(.55+happy*.35);
     var headTilt=Math.sin(t*.83+1.3+seed)*.7+(gKind===0?state.gDir*gEnv*1.2:0);
     var eyeY=.226,mouthY=.267,idx=0,ASP=W/H;
     var cosL=Math.cos(angL),sinL=Math.sin(angL),cosR=Math.cos(angR),sinR=Math.sin(angR);
     for(var r=0;r<=ROWS;r++)for(var c=0;c<=COLS;c++){
       var x=c/COLS,y=r/ROWS,dx=0,dy=0;
-      dx+=headTilt*band(.44-y,0,.3)*.016;                       /* 头倾斜 */
+      dx+=headTilt*band(.44-y,0,.3)*.007;                       /* 头倾斜 */
       for(var e=0;e<2;e++){var ex=e?.628:.372;
         var g=gauss(x,y,ex,eyeY,.055,.045);                     /* 眼睛眨/跟随 */
         dy+=(eyeY-y)*blink*.85*g;dx+=lookX*.010*g;dy+=lookY*.007*g;}
@@ -295,20 +295,20 @@ function makeLive(canvas,img,seed){
       /* 胳膊权重：臂身交界（左 x≈.20 / 右 x≈.80 的褶皱处）以内快速衰减，
          整条胳膊满权重绕肩转，身体只被毛茸茸的过渡带轻带，不再整片黏连 */
       /* 权重沿手臂中心线（肩→手）呈胶囊形：只带胳膊本身，肚子侧面不跟着举成翅膀 */
-      var mL=segMask(x,y,.205,.475,.105,.70)*(1-band(x,.20,.305)),
-          mR=segMask(x,y,.795,.475,.895,.70)*band(x,.695,.80);
+      var mL=segMask(x,y,.205,.475,.105,.70)*(1-band(x,.115,.195)),
+          mR=segMask(x,y,.795,.475,.895,.70)*band(x,.805,.885);
       if(mL>0){var px=(x-.205)*ASP,py=y-.475;
-        dx+=((px*cosL-py*sinL)/ASP+.205-x)*mL-.006*mL;          /* 外移一点留间隙 */
+        dx+=((px*cosL-py*sinL)/ASP+.205-x)*mL-.003*mL;          /* 外移一点留间隙 */
         dy+=(px*sinL+py*cosL+.475-y)*mL;}
       if(mR>0){var qx=(x-.795)*ASP,qy=y-.475;
-        dx+=((qx*cosR-qy*sinR)/ASP+.795-x)*mR+.006*mR;
+        dx+=((qx*cosR-qy*sinR)/ASP+.795-x)*mR+.003*mR;
         dy+=(qx*sinR+qy*cosR+.475-y)*mR;}
       /* 腿脚权重：左右分开、中间留缝，上下左右都宽过渡，抬脚不拉网格 */
       var legY=band(y,.795,.885);
       var lL=band(x,.15,.27)*(1-band(x,.435,.50))*legY;
       var lR=band(x,.50,.565)*(1-band(x,.73,.85))*legY;
-      dy-=legL*.030*lL;dy-=legR*.030*lR;
-      dx-=legL*.008*lL;dx+=legR*.008*lR;
+      dy-=legL*.014*lL;dy-=legR*.014*lR;
+      dx-=legL*.004*lL;dx+=legR*.004*lR;
       /* 身体整体：绕脚底摇摆+呼吸缩放+重心平移 */
       var bx=(x+dx-.5)*sx,by=(y+dy-.94)*sy;
       var cos=Math.cos(bodyRot),sin=Math.sin(bodyRot);
