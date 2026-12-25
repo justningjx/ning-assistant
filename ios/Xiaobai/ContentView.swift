@@ -479,15 +479,30 @@ struct VoiceCardView: View {
 struct ConnectorsView: View {
     var body: some View {
         NavigationStack {
-            List(Connectors.all) { c in
-                Button {
-                    if let url = URL(string: c.url) { UIApplication.shared.open(url) }
-                } label: {
-                    HStack(spacing: 12) {
-                        connectorIcon(c)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(c.name).foregroundColor(.primary)
-                            Text(c.desc).font(.caption).foregroundColor(.secondary)
+            List {
+                ForEach(Connectors.categories, id: \.self) { cat in
+                    Section(cat) {
+                        ForEach(Connectors.inCategory(cat)) { c in
+                            Button {
+                                if c.id == "notifications" {
+                                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                                        UIApplication.shared.open(url)
+                                    }
+                                } else if let url = URL(string: c.url) {
+                                    UIApplication.shared.open(url)
+                                }
+                            } label: {
+                                HStack(spacing: 12) {
+                                    connectorIcon(c)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(c.name).foregroundColor(.primary)
+                                        Text(c.desc).font(.caption).foregroundColor(.secondary)
+                                    }
+                                    Spacer()
+                                    Text(c.category == "来自你的设备" ? "查看" : "连接")
+                                        .font(.caption).foregroundColor(.secondary)
+                                }
+                            }
                         }
                     }
                 }

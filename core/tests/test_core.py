@@ -188,11 +188,19 @@ class TestIdeasFeed(unittest.TestCase):
 
 
 class TestConnectors(unittest.TestCase):
-    def test_ten_services(self):
-        self.assertEqual(len(CONNECTORS), 10)
+    def test_categorized_services(self):
+        # v0.7.3 分类版：65 个国内常用（设备类 5 个只在手机端）
+        self.assertEqual(len(CONNECTORS), 65)
         for name in ("微信", "淘宝", "京东", "美团", "支付宝",
-                     "小红书", "抖音", "快手", "微博", "汽水音乐"):
+                     "小红书", "抖音", "快手", "微博", "汽水音乐",
+                     "高德地图", "百度地图", "铁路12306", "携程旅行", "滴滴出行",
+                     "拼多多", "哔哩哔哩", "知乎", "网易云音乐", "QQ音乐"):
             self.assertIsNotNone(by_name(name), name)
+        from ning.connectors import CATEGORIES, in_category
+        self.assertEqual(CATEGORIES[0], "来自你的设备")  # 设备置顶
+        self.assertTrue(in_category("精选"))
+        for cat in CATEGORIES[2:]:
+            self.assertTrue(in_category(cat), cat)
 
     def test_search_links_official(self):
         self.assertIn("s.taobao.com", connector_search("淘宝", "章丘铁锅"))

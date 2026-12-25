@@ -1,6 +1,6 @@
 import { common, Want } from '@kit.AbilityKit';
 import { PROVIDERS, Provider, providerById } from '../common/Providers';
-import { CONNECTORS, ConnectorService } from '../common/Connectors';
+import { CONNECTORS, CONNECTOR_CATEGORIES, connectorsInCategory, ConnectorService } from '../common/Connectors';
 import { store } from '../common/Store';
 import { chatClient, ChatMessage, ChatResult } from '../common/ChatClient';
 import { speaker, recognizeOnce } from '../common/Voice';
@@ -343,27 +343,33 @@ struct Index {
     Column() {
       Text('连接器').fontSize(22).fontWeight(FontWeight.Bold).fontColor('#111111')
         .width('100%').padding({ left: 18, top: 8, bottom: 4 })
-      Text('点开直达各平台，登录在平台自己的页面完成，会话只存本机；下单付款由你确认。')
+      Text('日历/联系人/消息/电话/通知在最前面；分类直连国内常用软件，登录在平台自己的页面完成，会话只存本机；下单付款由你确认。')
         .fontSize(13).fontColor('#777777').width('100%').padding({ left: 18, right: 18, bottom: 10 })
       List() {
-        ForEach(CONNECTORS, (svc: ConnectorService) => {
+        ForEach(CONNECTOR_CATEGORIES, (cat: string) => {
           ListItem() {
-            Row() {
-              // 品牌色块+首字（真实图标 PNG 二进制未入仓，真机可替换）
-              Text(svc.name.substring(0, 1)).fontSize(19).fontColor('#FFFFFF')
-                .fontWeight(FontWeight.Bold).textAlign(TextAlign.Center)
-                .width(46).height(46).backgroundColor(svc.color).borderRadius(13)
-              Column() {
-                Text(svc.name).fontSize(16).fontWeight(FontWeight.Medium).fontColor('#111111')
-                Text(svc.desc).fontSize(13).fontColor('#888888')
-              }.alignItems(HorizontalAlign.Start).margin({ left: 12 })
-              Blank()
-              Text('›').fontSize(20).fontColor('#BBBBBB')
-            }
-            .width('100%').padding({ left: 18, right: 18, top: 10, bottom: 10 })
-            .onClick(() => { this.openLink(svc.homeUrl, svc.bundleName); })
+            Text(cat).fontSize(16).fontWeight(FontWeight.Bold).fontColor('#111111')
+              .width('100%').padding({ left: 18, top: 14, bottom: 4 })
           }
-        }, (svc: ConnectorService) => svc.id)
+          ForEach(connectorsInCategory(cat), (svc: ConnectorService) => {
+            ListItem() {
+              Row() {
+                // 品牌色块+首字（真实图标 PNG 二进制未入仓，真机可替换）
+                Text(svc.name.substring(0, 1)).fontSize(19).fontColor('#FFFFFF')
+                  .fontWeight(FontWeight.Bold).textAlign(TextAlign.Center)
+                  .width(46).height(46).backgroundColor(svc.color).borderRadius(13)
+                Column() {
+                  Text(svc.name).fontSize(16).fontWeight(FontWeight.Medium).fontColor('#111111')
+                  Text(svc.desc).fontSize(13).fontColor('#888888')
+                }.alignItems(HorizontalAlign.Start).margin({ left: 12 })
+                Blank()
+                Text(svc.category === '来自你的设备' ? '查看' : '连接').fontSize(13).fontColor('#888888')
+              }
+              .width('100%').padding({ left: 18, right: 18, top: 10, bottom: 10 })
+              .onClick(() => { if (svc.homeUrl.length > 0) { this.openLink(svc.homeUrl, svc.bundleName); } })
+            }
+          }, (svc: ConnectorService) => cat + ':' + svc.id)
+        }, (cat: string) => cat)
       }.layoutWeight(1).width('100%')
     }.layoutWeight(1).width('100%')
   }

@@ -1920,7 +1920,7 @@ public class MainActivity extends Activity {
             ? "小白可以和你常用的平台互联：连接后，我能帮你在这些平台搜东西、打开页面。"
             : "已互联："+connected+"。聊天时让我帮你搜，我会生成官方链接给你点开。",14,SUB,false),lp(-1,-2,6));
         String[][] cards={
-            {"plug","连接器","微信 / 淘宝 / 京东 / 美团 / 支付宝 / 小红书 / 抖音 / 快手 / 微博 / 汽水音乐，直连管理","connectors"},
+            {"plug","连接器","日历/联系人置顶，微信/淘宝/京东/美团/支付宝/抖音/高德/12306 等分类直连","connectors"},
             {"phone","语音通话","和小白语音聊天，内容记在主聊天里","call"},
             {"gift","今日惊喜","小白为你准备的每日小点子","gift"},
             {"library","资源库","笔记、图片、文件和空间，都收在这里","library"},
@@ -1958,11 +1958,11 @@ public class MainActivity extends Activity {
         setPage("connect",shell("小白互联功能",page(col),"connect"));
     }
 
-    // ================= 连接器（直连 10 平台） =================
+    // ================= 连接器（v0.7.3 分类版，设备置顶） =================
 
     // 连接器真实 App 图标（assets/connectors/<id>.png，商标归各平台所有，仅作识别）
     final java.util.Map<String,Bitmap> connectorIconCache=new java.util.HashMap<>();
-    ImageView connectorIconView(Connectors.Service svc,int sizeDp){
+    View connectorIconView(Connectors.Service svc,int sizeDp){
         ImageView iv=new ImageView(this);
         iv.setScaleType(ImageView.ScaleType.FIT_XY);
         iv.setContentDescription(svc.name);
@@ -1984,36 +1984,104 @@ public class MainActivity extends Activity {
                 }
             }catch(Exception ignored){}
         }
-        if(bmp!=null) iv.setImageBitmap(bmp);
-        else iv.setBackground(circle(CARD2));
-        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp),dp(sizeDp)));
-        return iv;
+        if(bmp!=null){ iv.setImageBitmap(bmp);
+            iv.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp),dp(sizeDp)));
+            return iv; }
+        // 无真实图标的服务：品牌色圆角块 + 首字（商标归各平台，仅作识别）
+        TextView fb=tv(svc.name.substring(0,1),Math.max(13,sizeDp*2/5),0xFFFFFFFF,true);
+        fb.setGravity(Gravity.CENTER);
+        int col=CARD2; try{ col=android.graphics.Color.parseColor(svc.color); }catch(Exception ignored){}
+        fb.setBackground(round(col,Math.max(8,sizeDp/4)));
+        fb.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp),dp(sizeDp)));
+        return fb;
     }
+    String connectorQuery=""; boolean connectorOnlyConnected=false; String connectorExpanded=null;
     void showConnectors(){
         LinearLayout col=new LinearLayout(this);
         col.addView(tv("连接器",25,TEXT,true));
-        col.addView(tv("直连你常用的平台：点「连接」在官方页面自己登录（会话只存手机本地，我不收集密码）；"
-            +"连接后小白能帮你在这些平台搜东西、打开页面。发布/下单/付款永远由你在平台内确认。",14,SUB,false),lp(-1,-2,6));
-        for(Connectors.Service svc:Connectors.ALL){
-            boolean connected=store.connectorConnected(svc.id);
-            LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
-            card.setBackground(round(CARD,18)); card.setPadding(dp(16),dp(14),dp(16),dp(14));
-            LinearLayout head=new LinearLayout(this); head.setGravity(Gravity.CENTER_VERTICAL);
-            head.addView(connectorIconView(svc,44));
-            TextView svcName=tv(svc.name,18,TEXT,true);
-            LinearLayout.LayoutParams snp=new LinearLayout.LayoutParams(0,-2,1); snp.leftMargin=dp(12);
-            head.addView(svcName,snp);
-            head.addView(tv(connected?"● 已连接":"○ 未连接",13,connected?ACCENT:SUB,true));
-            card.addView(head);
-            card.addView(tv(svc.desc,14,SUB,false),lp(-1,-2,5));
-            LinearLayout row=new LinearLayout(this);
-            Button open=btn(connected?"打开":"连接",PRIMARY,ON_PRIMARY); open.setTextSize(13);
-            open.setOnClickListener(v->showConnectorWeb(svc, connected?svc.homeUrl:svc.loginUrl));
+        col.addView(tv("分类直连你常用的软件：日历/联系人/消息/电话/通知在最前面；"
+            +"点「连接」在官方页面自己登录（会话只存手机本地，我不收集密码）；"
+            +"发布/下单/付款/拨号/发送永远由你在平台或系统里确认。",14,SUB,false),lp(-1,-2,6));
+        // 搜索框（像截图顶部）
+        LinearLayout searchBar=new LinearLayout(this);
+        EditText search=input("搜索连接器…",false);
+        search.setText(connectorQuery); search.setSelection(connectorQuery.length());
+        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        search.setOnEditorActionListener((v,a,e)->{ connectorQuery=search.getText().toString(); showConnectors(); return true; });
+        Button searchGo=btn("搜索",CARD2,TEXT); searchGo.setTextSize(13);
+        searchGo.setOnClickListener(v->{ connectorQuery=search.getText().toString(); showConnectors(); });
+        searchBar.addView(search,new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout.LayoutParams sg=new LinearLayout.LayoutParams(-2,-2); sg.leftMargin=dp(8);
+        searchBar.addView(searchGo,sg);
+        col.addView(searchBar,lp(-1,-2,12));
+        // 可用 / 已连接 切换（像截图）
+        LinearLayout tabs=new LinearLayout(this);
+        Button tabAll=btn("可用",connectorOnlyConnected?CARD2:PRIMARY,connectorOnlyConnected?TEXT:ON_PRIMARY);
+        Button tabConn=btn("已连接",connectorOnlyConnected?PRIMARY:CARD2,connectorOnlyConnected?ON_PRIMARY:TEXT);
+        tabAll.setOnClickListener(v->{ connectorOnlyConnected=false; showConnectors(); });
+        tabConn.setOnClickListener(v->{ connectorOnlyConnected=true; showConnectors(); });
+        tabs.addView(tabAll,new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout.LayoutParams tc=new LinearLayout.LayoutParams(0,-2,1); tc.leftMargin=dp(8);
+        tabs.addView(tabConn,tc);
+        col.addView(tabs,lp(-1,-2,10));
+        String q=connectorQuery.trim();
+        int shown=0;
+        for(String cat:Connectors.CATEGORIES){
+            java.util.List<Connectors.Service> list=new java.util.ArrayList<>();
+            for(Connectors.Service svc:Connectors.inCategory(cat)){
+                if(!q.isEmpty() && !svc.name.contains(q) && !svc.id.contains(q.toLowerCase())) continue;
+                if(connectorOnlyConnected && !svc.isDevice() && !store.connectorConnected(svc.id)) continue;
+                list.add(svc);
+            }
+            if(list.isEmpty()) continue;
+            shown+=list.size();
+            LinearLayout headRow=new LinearLayout(this); headRow.setGravity(Gravity.CENTER_VERTICAL);
+            TextView catTv=tv(cat,17,TEXT,true);
+            headRow.addView(catTv,new LinearLayout.LayoutParams(0,-2,1));
+            headRow.addView(tv(list.size()+" 个",13,SUB,false));
+            col.addView(headRow,lp(-1,-2,20));
+            LinearLayout group=new LinearLayout(this); group.setOrientation(LinearLayout.VERTICAL);
+            group.setBackground(round(CARD,18)); group.setPadding(dp(14),dp(6),dp(14),dp(6));
+            boolean first=true;
+            for(Connectors.Service svc:list){
+                if(!first){ View div=new View(this); div.setBackgroundColor(LINE);
+                    group.addView(div,new LinearLayout.LayoutParams(-1,Math.max(1,dp(1)/2))); }
+                first=false;
+                group.addView(connectorRow(svc,cat));
+            }
+            col.addView(group,lp(-1,-2,8));
+        }
+        if(shown==0) col.addView(tv(connectorOnlyConnected?"还没有已连接的连接器，点「可用」去连接吧。":"没找到这个连接器，换个关键词试试。",14,SUB,false),lp(-1,-2,16));
+        col.addView(tv("说明：这些平台的个人账号大多没有开放 API，直连方式是官方网页登录（你自己登录）+ App 跳转 + 官方搜索链接。"
+            +"「来自你的设备」只在本机打开/读取，权限按需申请。我不会收集密码、不会绕过验证码，也不会替你下单/付款/发布/拨号/发短信——那些动作都由你确认。",13,SUB,false),lp(-1,-2,16));
+        setPage("connectors",shell("连接器",page(col),"connect"));
+    }
+    View connectorRow(Connectors.Service svc,String cat){
+        boolean connected=svc.isDevice()?deviceGranted(svc):store.connectorConnected(svc.id);
+        LinearLayout wrap=new LinearLayout(this); wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(0,dp(8),0,dp(8));
+        LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(connectorIconView(svc,42));
+        LinearLayout mid=new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL);
+        mid.addView(tv(svc.name,16,TEXT,true));
+        mid.addView(tv(svc.desc,13,SUB,false));
+        LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(0,-2,1); mp.leftMargin=dp(12);
+        row.addView(mid,mp);
+        String action=svc.isDevice()?(connected?"查看":"授权"):(connected?"查看":"连接");
+        Button act=btn(action,connected?CARD2:PRIMARY,connected?TEXT:ON_PRIMARY); act.setTextSize(13);
+        act.setOnClickListener(v->{
+            if(svc.isDevice()) openDeviceConnector(svc);
+            else showConnectorWeb(svc, connected?svc.homeUrl:svc.loginUrl);
+        });
+        row.addView(act);
+        String key=cat+":"+svc.id;
+        row.setOnClickListener(v->{ connectorExpanded=key.equals(connectorExpanded)?null:key; showConnectors(); });
+        wrap.addView(row);
+        if(key.equals(connectorExpanded) && !svc.isDevice()){
+            LinearLayout row2=new LinearLayout(this);
             Button app=btn("打开 App",CARD2,TEXT); app.setTextSize(13);
             app.setOnClickListener(v->openNativeApp(svc));
-            row.addView(open,new LinearLayout.LayoutParams(0,-2,1));
-            LinearLayout.LayoutParams a2=new LinearLayout.LayoutParams(0,-2,1); a2.leftMargin=dp(8);
-            row.addView(app,a2);
+            row2.addView(app,new LinearLayout.LayoutParams(0,-2,1));
             if(connected){
                 Button disc=btn("断开",CARD2,SUB); disc.setTextSize(13);
                 disc.setOnClickListener(v->new AlertDialog.Builder(this)
@@ -2022,27 +2090,55 @@ public class MainActivity extends Activity {
                     .setPositiveButton("断开",(d,w)->{ store.setConnectorConnected(svc.id,false); showConnectors(); })
                     .setNegativeButton("取消",null).show());
                 LinearLayout.LayoutParams d2=new LinearLayout.LayoutParams(0,-2,1); d2.leftMargin=dp(8);
-                row.addView(disc,d2);
+                row2.addView(disc,d2);
             }
-            card.addView(row,lp(-1,-2,12));
+            wrap.addView(row2,lp(-1,-2,10));
             LinearLayout searchRow=new LinearLayout(this);
-            EditText q=input("在"+svc.name+"搜索…",false);
+            EditText qq=input("在"+svc.name+"搜索…",false);
             Button go=btn("搜索",CARD2,TEXT); go.setTextSize(13);
             go.setOnClickListener(v->{
-                String text=q.getText().toString().trim();
+                String text=qq.getText().toString().trim();
                 if(text.isEmpty()){ toast("先输入要搜的内容"); return; }
                 showConnectorWeb(svc, svc.searchLink(text));
             });
-            searchRow.addView(q,new LinearLayout.LayoutParams(0,-2,1));
+            searchRow.addView(qq,new LinearLayout.LayoutParams(0,-2,1));
             LinearLayout.LayoutParams g2=new LinearLayout.LayoutParams(-2,-2); g2.leftMargin=dp(8);
             searchRow.addView(go,g2);
-            card.addView(searchRow,lp(-1,-2,10));
-            col.addView(card,lp(-1,-2,14));
+            wrap.addView(searchRow,lp(-1,-2,8));
         }
-        col.addView(tv("说明：这些平台的个人账号大多没有开放 API，直连方式是官方网页登录（你自己登录）+ App 跳转 + 官方搜索链接。"
-            +"我不会收集密码、不会绕过验证码，也不会替你下单/付款/发布——那些动作都在平台自己的页面由你确认。"
-            +"微博/淘宝/京东/支付宝的官方 API Key 可在「设置」里选填。",13,SUB,false),lp(-1,-2,16));
-        setPage("connectors",shell("连接器",page(col),"connect"));
+        return wrap;
+    }
+    boolean deviceGranted(Connectors.Service svc){
+        if(svc.id.equals("calendar"))
+            return checkSelfPermission(Manifest.permission.READ_CALENDAR)==PackageManager.PERMISSION_GRANTED;
+        if(svc.id.equals("contacts"))
+            return checkSelfPermission(Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED;
+        return true; // 消息/电话/通知打开系统页面不需要额外权限
+    }
+    void openDeviceConnector(Connectors.Service svc){
+        try{
+            if(svc.id.equals("calendar")){
+                if(!deviceGranted(svc)){ requestPermissions(new String[]{Manifest.permission.READ_CALENDAR},21); return; }
+                Intent i=new Intent(Intent.ACTION_VIEW,Uri.parse("content://com.android.calendar/time"));
+                startActivity(i); return;
+            }
+            if(svc.id.equals("contacts")){
+                if(!deviceGranted(svc)){ requestPermissions(new String[]{Manifest.permission.READ_CONTACTS},22); return; }
+                startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("content://contacts/people/"))); return;
+            }
+            if(svc.id.equals("messages")){
+                Intent i=new Intent(Intent.ACTION_MAIN); i.addCategory(Intent.CATEGORY_APP_MESSAGING);
+                startActivity(i); return;
+            }
+            if(svc.id.equals("phone")){
+                startActivity(new Intent(Intent.ACTION_DIAL)); return; // 只打开拨号盘，不自动拨出
+            }
+            if(svc.id.equals("notifications")){
+                Intent i=new Intent("android.settings.APP_NOTIFICATION_SETTINGS");
+                i.putExtra("android.provider.extra.APP_PACKAGE",getPackageName());
+                startActivity(i); return;
+            }
+        }catch(Exception e){ toast("没能打开"+svc.name+"，请从系统桌面打开"); }
     }
     void openNativeApp(Connectors.Service svc){
         Intent launch=getPackageManager().getLaunchIntentForPackage(svc.pkg);
@@ -2059,7 +2155,7 @@ public class MainActivity extends Activity {
         back.setOnClickListener(v->showConnectors());
         bar.addView(back);
         LinearLayout.LayoutParams cip=new LinearLayout.LayoutParams(dp(28),dp(28)); cip.leftMargin=dp(10);
-        ImageView cicon=connectorIconView(svc,28); cicon.setLayoutParams(cip); bar.addView(cicon);
+        View cicon=connectorIconView(svc,28); cicon.setLayoutParams(cip); bar.addView(cicon);
         TextView title=tv(svc.name,16,TEXT,true);
         LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(0,-2,1); tp.leftMargin=dp(8);
         bar.addView(title,tp);
@@ -2451,7 +2547,7 @@ public class MainActivity extends Activity {
             {"star","本机小脑","localbrain","简单问题本机秒答，不走云端；可选端侧小模型说明"},
         });
         settingsGroup(col,new String[][]{
-            {"plug","连接器","connectors","微信、淘宝、京东、美团、支付宝等 10 个平台"},
+            {"plug","连接器","connectors","日历/联系人置顶，国内常用软件分类直连"},
             {"wallet","钱包","wallet","小白不代付款，付款都在平台内由你确认"},
             {"lock","安全凭证存储库","vault","已保存的 API Key（脱敏显示，可删除）"},
             {"shield","权限","permissions","麦克风、通知等权限状态"},
@@ -3318,6 +3414,7 @@ public class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int code,String[] perms,int[] results){
         super.onRequestPermissionsResult(code,perms,results);
+        if(code==21||code==22){ showConnectors(); return; }
         if(code==2 && pendingVoiceForCall!=null){
             boolean forCall=pendingVoiceForCall; pendingVoiceForCall=null;
             if(results.length>0 && results[0]==PackageManager.PERMISSION_GRANTED){
