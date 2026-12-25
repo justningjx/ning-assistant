@@ -1,0 +1,47 @@
+# 小白 iOS 版
+
+原生 SwiftUI 应用，iOS 16+，Bundle ID `com.justningjx.ningassistant`。
+功能与安卓版对齐核心部分：流式聊天、免费模型配置（智谱/硅基流动/魔搭/阿里百炼/火山方舟/百度千帆/腾讯混元/Gemini/Groq/OpenRouter/Ollama/演示模式）、
+Key 存系统钥匙串、选择即保存、工具（时间/天气/计算/记忆）、说人话输出守卫、连接器列表、中文朗读与语音听写。
+
+## 安装包在哪
+
+GitHub Actions 在 macOS 上自动打包 **未签名 IPA**（`Xiaobai-unsigned.ipa`）：
+
+- 打 `v*` 标签时，IPA 会自动挂到对应 Release，和安卓 APK 放一起；
+- 也可以在仓库 Actions 页手动运行 **Build iOS IPA (unsigned)**，在运行结果里下载 artifact。
+
+## 怎么装到 iPhone 上（免费自签）
+
+未签名 IPA 不能直接装，需要用你自己的 Apple ID 重新签名，全程免费：
+
+1. 电脑装 [AltStore](https://altstore.io/) 或 [Sideloadly](https://sideloadly.io/)（Windows/Mac 都行）；
+2. iPhone 用数据线连电脑，打开 AltStore/Sideloadly，选 `Xiaobai-unsigned.ipa`，登录你自己的 Apple ID 签名安装；
+3. iPhone 上到「设置 → 通用 → VPN与设备管理」里信任你的开发者证书；
+4. 免费 Apple ID 签的 App **7 天过期**，到期用 AltStore 连同一 Wi-Fi 自动续签，或重新装一次。
+
+## 为什么没有 App Store / TestFlight 版
+
+上架 App Store 或发 TestFlight 需要 Apple 开发者账号（99 美元/年）。
+本项目坚持永久开源免费、零花费，所以不买开发者账号，只提供源码 + 未签名 IPA 自签安装。
+谁有开发者账号，都可以 fork 后自己签名上架（请保留开源许可）。
+
+## 自己编译
+
+需要 Mac + Xcode 15+：
+
+```bash
+brew install xcodegen
+cd ios
+xcodegen generate
+open Xiaobai.xcodeproj
+```
+
+在 Xcode 里选你的 Apple ID 作为签名团队，选真机直接运行即可。
+
+## 关于图片资源
+
+小白形象图和连接器真实图标是二进制文件，放在 `ios/Xiaobai/Resources/`（`mascot.png`、`mascot_working.png`、`connector_*.png`）。
+如果仓库里缺这些图（例如连接器推送限制），App 会自动用 SwiftUI 画的白色圆脸小白 + 品牌色块图标兜底，不影响使用；
+本地编译前把安卓版 `android/app/src/main/assets/` 里的同名图片拷过来即可显示真图。
+图标为各平台商标，归其权利方所有，仅作平台识别用途。

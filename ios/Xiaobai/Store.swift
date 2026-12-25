@@ -1,0 +1,101 @@
+import Foundation
+import Security
+
+struct Message: Identifiable, Codable {
+    var id = UUID()
+    var role: String          // user / assistant
+    var text: String
+}
+
+/// 全局状态：配置单一数据源，改了立刻落盘（选择即保存，与安卓版一致）。
+/// API Key 存 Keychain，不进 UserDefaults 明文。
+final class Store: ObservableObject {
+    @Published var providerId: String { didSet { defaults.set(providerId, forKey: "providerId") } }
+    @Published var model: String { didSet { defaults.set(model, forKey: "model") } }
+    @Published var customBase: String { didSet { defaults.set(customBase, forKey: "customBase") } }
+    @Published var messages: [Message] = []
+    @Published var memories: [String] { didSet { defaults.set(memories, forKey: "memories") } }
+    @Published var lastTest: String { didSet { defaults.set(lastTest, forKey: "lastTest") } }
+
+    private let defaults = UserDefaults.standard
+
+    init() {
+        providerId = defaults.string(forKey: "providerId") ?? "zhipu"
+        model = defaults.string(forKey: "model") ?? "glm-4.7-flash"
+        customBase = defaults.string(forKey: "customBase") ?? ""
+        memories = defaults.stringArray(forKey: "memories") ?? []
+        lastTest = defaults.string(forKey: "lastTest") ?? "还没测过"
+        if let data = defaults.data(forKey: "messages"),
+           let decoded = try? JSONDecoder().decode([Message].self, from: data) {
+            messages = decoded.map { Message(id: $0.id, role: $0.role, text: TextGuard.clean($0.text)) }
+        }
+    }
+
+    var provider: Provider { Providers.byId(providerId) }
+    var baseURL: String { customBase.isEmpty ? provider.base : customBase }
+
+    func saveMessages() {
+        if let data = try? JSONEncoder().encode(Array(messages.suffix(200))) {
+            defaults.set(data, forKey: "messages")
+        }
+    }
+
+    // MARK: - Keychain（每个服务商一把 Key）
+    func apiKey(for providerId: String) -> String {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccount as String: "key-\(providerId)",
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data else { return "" }
+        return String(data: data, encoding: .utf8) ?? ""
+    }
+
+    func setApiKey(_ key: String, for providerId: String) {
+        let clean = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccount as String: "key-\(providerId)",
+        ]
+        SecItemDelete(query as CFDictionary)
+        guard !clean.isEmpty else { return }
+        var add = query
+        add[kSecValueData as String] = Data(clean.utf8)
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        SecItemAdd(add as CFDictionary, nil)
+    }
+
+    var currentKey: String { apiKey(for: providerId) }
+    var keyTail: String {
+        let k = currentKey
+        return k.isEmpty ? "未填写" : "••••\(k.suffix(4))"
+    }
+}
+
+/// 输出守卫：说人话。清掉 null 刷屏、工具语法、JSON 示例等内部痕迹。
+enum TextGuard {
+    static func clean(_ raw: String) -> String {
+        var s = raw
+        // 连续 null / undefined 刷屏
+        s = s.replacingOccurrences(of: "(null){2,}", with: "", options: .regularExpression)
+        s = s.replacingOccurrences(of: "(undefined){2,}", with: "", options: .regularExpression)
+        // 首尾孤立 null
+        s = s.replacingOccurrences(of: "^(\\s*null\\s*)+", with: "", options: .regularExpression)
+        s = s.replacingOccurrences(of: "(\\s*null\\s*)+$", with: "", options: .regularExpression)
+        // 工具协议残留 [[TOOL: ...]]
+        s = s.replacingOccurrences(of: "\\[\\[TOOL:[^\\]]*\\]\\]", with: "", options: .regularExpression)
+        // （调用 xxx {...}）类说明
+        s = s.replacingOccurrences(of: "[（(]调用[^）)]*[）)]", with: "", options: .regularExpression)
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// JSON 值取字符串：null / 缺失 / 字面 "null" 一律空串，永不拼出 "null"。
+    static func jsonText(_ value: Any?) -> String {
+        guard let value, !(value is NSNull) else { return "" }
+        if let s = value as? String { return s == "null" ? "" : s }
+        return ""
+    }
+}
