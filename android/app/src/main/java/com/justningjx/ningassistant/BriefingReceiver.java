@@ -21,11 +21,11 @@ public class BriefingReceiver extends BroadcastReceiver {
                 Store store = new Store(ctx);
                 store.prefs.edit().putString("last_briefing", text)
                     .putLong("last_briefing_ts", System.currentTimeMillis()).apply();
-                store.addFeed("🌅", "晨间简报", text);
+                store.addFeed("", "晨间简报", text);
                 String snippet = text.length()>120 ? text.substring(0,120)+"…" : text;
-                ReminderReceiver.notify(ctx, "🌅 晨间简报", snippet);
+                ReminderReceiver.notify(ctx, "晨间简报", snippet);
             }catch(Exception e){
-                ReminderReceiver.notify(ctx, "🌅 晨间简报", "生成失败："+e.getMessage()+"。打开 App 可手动生成。");
+                ReminderReceiver.notify(ctx, "晨间简报", "生成失败："+e.getMessage()+"。打开 App 可手动生成。");
             }finally{ pending.finish(); }
         }}).start();
     }
@@ -39,8 +39,8 @@ public class BriefingReceiver extends BroadcastReceiver {
         history.add(new String[]{"user",
             "请生成今天的晨间简报，中文，简洁分条。关注领域："+topics+"。"
             +(weather.isEmpty()?"":"本地天气（"+city+"）："+weather+"。")
-            +"结构：🌤 天气一句话；📰 你关注的领域各一条要点（没有实时新闻源时，基于常识给出今日值得关注的方向，并注明是建议关注而非实时新闻）；"
-            +"🎯 结合我的目标给一句今日建议。不要编造具体新闻事件和数据。"});
+            +"结构：天气一句话；你关注的领域各一条要点（没有实时新闻源时，基于常识给出今日值得关注的方向，并注明是建议关注而非实时新闻）；"
+            +"结合我的目标给一句今日建议。不要编造具体新闻事件和数据。"});
         String out = ChatClient.chat(store, history, null, null);
         return Tools.stripProtocol(out);
     }

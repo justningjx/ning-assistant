@@ -1,0 +1,252 @@
+package com.justningjx.ningassistant;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.view.View;
+
+/**
+ * 统一的极简线条图标（Canvas 绘制，零依赖）。
+ * 风格与 Muse 一致：圆角线条，未选中灰色描边，选中黑色填充/加粗。
+ * 坐标系 24x24，绘制时按 View 尺寸缩放。
+ */
+public class Icons extends View {
+    private String name;
+    private int color;
+    private boolean filled;
+    private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    public Icons(Context c, String name, int color, boolean filled) {
+        super(c);
+        this.name = name; this.color = color; this.filled = filled;
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeCap(Paint.Cap.ROUND);
+        stroke.setStrokeJoin(Paint.Join.ROUND);
+        fill.setStyle(Paint.Style.FILL);
+    }
+    public void setIcon(String name, int color, boolean filled) {
+        this.name = name; this.color = color; this.filled = filled; invalidate();
+    }
+
+    private float s; // scale: px per unit
+    private float u(float v) { return v * s; }
+    private void line(Canvas c, float x1, float y1, float x2, float y2) {
+        c.drawLine(u(x1), u(y1), u(x2), u(y2), stroke);
+    }
+    private void circle(Canvas c, float cx, float cy, float r, boolean f) {
+        c.drawCircle(u(cx), u(cy), u(r), f ? fill : stroke);
+    }
+    private void rrect(Canvas c, float l, float t, float r, float b, float rad, boolean f) {
+        c.drawRoundRect(new RectF(u(l), u(t), u(r), u(b)), u(rad), u(rad), f ? fill : stroke);
+    }
+    private void path(Canvas c, Path p, boolean f) { c.drawPath(p, f ? fill : stroke); }
+    private Path poly(float... pts) {
+        Path p = new Path();
+        p.moveTo(u(pts[0]), u(pts[1]));
+        for (int i = 2; i < pts.length; i += 2) p.lineTo(u(pts[i]), u(pts[i + 1]));
+        return p;
+    }
+
+    @Override protected void onDraw(Canvas c) {
+        super.onDraw(c);
+        float size = Math.min(getWidth(), getHeight());
+        s = size / 24f;
+        c.translate((getWidth() - size) / 2f, (getHeight() - size) / 2f);
+        stroke.setColor(color);
+        stroke.setStrokeWidth(Math.max(1.6f, u(filled ? 2.1f : 1.8f)));
+        fill.setColor(color);
+        switch (name) {
+            case "chat": { // 对话气泡
+                Path p = new Path();
+                p.moveTo(u(4), u(5));
+                p.lineTo(u(20), u(5)); p.quadTo(u(21.5f), u(5), u(21.5f), u(7));
+                p.lineTo(u(21.5f), u(15)); p.quadTo(u(21.5f), u(17), u(19.5f), u(17));
+                p.lineTo(u(10), u(17)); p.lineTo(u(5), u(20.5f)); p.lineTo(u(5), u(17));
+                p.lineTo(u(4.5f), u(17)); p.quadTo(u(2.5f), u(17), u(2.5f), u(15));
+                p.lineTo(u(2.5f), u(7)); p.quadTo(u(2.5f), u(5), u(4), u(5));
+                p.close();
+                if (filled) {
+                    path(c, p, true);
+                    fill.setColor(0xFFFFFFFF);
+                    circle(c, 8, 11, 1.15f, true); circle(c, 12, 11, 1.15f, true); circle(c, 16, 11, 1.15f, true);
+                    fill.setColor(color);
+                } else {
+                    path(c, p, false);
+                    circle(c, 8, 11, 1.05f, true); circle(c, 12, 11, 1.05f, true); circle(c, 16, 11, 1.05f, true);
+                }
+                break;
+            }
+            case "feed": // 报纸/动态
+                rrect(c, 3.5f, 5, 17.5f, 19, 2, filled);
+                path(c, poly(17.5f, 8, 20.5f, 8, 20.5f, 17.5f, 19, 19), false);
+                if (!filled) {
+                    line(c, 6.5f, 9, 14.5f, 9); line(c, 6.5f, 12.5f, 14.5f, 12.5f); line(c, 6.5f, 16, 11.5f, 16);
+                } else {
+                    int old = stroke.getColor(); stroke.setColor(0xFFFFFFFF);
+                    line(c, 6.5f, 9, 14.5f, 9); line(c, 6.5f, 12.5f, 14.5f, 12.5f); line(c, 6.5f, 16, 11.5f, 16);
+                    stroke.setColor(old);
+                }
+                break;
+            case "bulb": // 灯泡/点子
+                circle(c, 12, 9.5f, 5.5f, filled);
+                line(c, 9.5f, 16.5f, 14.5f, 16.5f);
+                line(c, 10.2f, 19.5f, 13.8f, 19.5f);
+                if (!filled) { /* 灯丝 */ path(c, poly(10, 12, 12, 8.5f, 14, 12), false); }
+                break;
+            case "goal": // 方框对勾/目标
+                rrect(c, 4, 4, 20, 20, 5, filled);
+                if (filled) { int old = stroke.getColor(); stroke.setColor(0xFFFFFFFF);
+                    path(c, poly(8, 12.5f, 11, 15.5f, 16.5f, 9), false); stroke.setColor(old); }
+                else path(c, poly(8, 12.5f, 11, 15.5f, 16.5f, 9), false);
+                break;
+            case "connect": // 互联：两个相扣的圆
+                circle(c, 9, 12, 5.2f, false);
+                circle(c, 15, 12, 5.2f, false);
+                if (filled) { circle(c, 9, 12, 1.6f, true); circle(c, 15, 12, 1.6f, true); }
+                break;
+            case "library": // 资源库：叠层
+                path(c, poly(12, 4, 20.5f, 8.5f, 12, 13, 3.5f, 8.5f, 12, 4), filled);
+                path(c, poly(4, 12.5f, 12, 16.8f, 20, 12.5f), false);
+                path(c, poly(4, 16.5f, 12, 20.8f, 20, 16.5f), false);
+                break;
+            case "plug": // 连接器：插头
+                line(c, 9, 3.5f, 9, 8); line(c, 15, 3.5f, 15, 8);
+                path(c, poly(6, 8, 18, 8, 18, 12, 15, 15.5f, 9, 15.5f, 6, 12, 6, 8), filled);
+                line(c, 12, 15.5f, 12, 20.5f);
+                break;
+            case "space": // 创建空间：方框加号
+                rrect(c, 4, 4, 20, 20, 5, filled);
+                if (filled) { int old = stroke.getColor(); stroke.setColor(0xFFFFFFFF);
+                    line(c, 12, 8.5f, 12, 15.5f); line(c, 8.5f, 12, 15.5f, 12); stroke.setColor(old); }
+                else { line(c, 12, 8.5f, 12, 15.5f); line(c, 8.5f, 12, 15.5f, 12); }
+                break;
+            case "sidechat": // 旁聊：小气泡
+                circle(c, 12, 11, 6.5f, false);
+                path(c, poly(8, 16, 6.5f, 20, 11, 17.2f), false);
+                circle(c, 9.5f, 11, 0.95f, true); circle(c, 14.5f, 11, 0.95f, true);
+                break;
+            case "menu":
+                line(c, 4.5f, 7.5f, 19.5f, 7.5f); line(c, 4.5f, 16.5f, 19.5f, 16.5f);
+                break;
+            case "phone": {
+                Path p = new Path();
+                p.moveTo(u(6.5f), u(4)); p.lineTo(u(9.5f), u(4));
+                p.lineTo(u(11), u(9)); p.lineTo(u(8.8f), u(11));
+                p.quadTo(u(10.5f), u(14.5f), u(13.5f), u(15.8f));
+                p.lineTo(u(15.5f), u(13.8f)); p.lineTo(u(20), u(15.2f));
+                p.lineTo(u(20), u(18.2f)); p.quadTo(u(20), u(20), u(18.2f), u(20));
+                p.quadTo(u(8), u(19.5f), u(4.2f), u(6.2f));
+                p.quadTo(u(4), u(4.2f), u(6.5f), u(4)); p.close();
+                path(c, p, filled);
+                break;
+            }
+            case "gift":
+                rrect(c, 4.5f, 10, 19.5f, 20, 1.5f, false);
+                line(c, 3.5f, 7, 20.5f, 7); line(c, 3.5f, 10, 20.5f, 10);
+                line(c, 12, 7, 12, 20);
+                circle(c, 9, 4.8f, 2.1f, false); circle(c, 15, 4.8f, 2.1f, false);
+                break;
+            case "plus":
+                line(c, 12, 5.5f, 12, 18.5f); line(c, 5.5f, 12, 18.5f, 12);
+                break;
+            case "mic":
+                rrect(c, 9.2f, 3.5f, 14.8f, 14.5f, 2.8f, filled);
+                Path arc = new Path();
+                arc.addArc(new RectF(u(6), u(9), u(18), u(19)), 0, 180);
+                path(c, arc, false);
+                line(c, 12, 19, 12, 21.5f);
+                break;
+            case "send":
+                circle(c, 12, 12, 9, true);
+                int old = stroke.getColor(); stroke.setColor(0xFFFFFFFF);
+                path(c, poly(12, 16.5f, 12, 8), false);
+                path(c, poly(8, 11.5f, 12, 7.5f, 16, 11.5f), false);
+                stroke.setColor(old);
+                break;
+            case "gear":
+                circle(c, 12, 12, 3.2f, false);
+                for (int i = 0; i < 8; i++) {
+                    double a = i * Math.PI / 4;
+                    line(c, 12 + (float) Math.cos(a) * 5.6f, 12 + (float) Math.sin(a) * 5.6f,
+                            12 + (float) Math.cos(a) * 8.2f, 12 + (float) Math.sin(a) * 8.2f);
+                }
+                break;
+            case "search":
+                circle(c, 10.5f, 10.5f, 6, false);
+                line(c, 15.2f, 15.2f, 20.5f, 20.5f);
+                break;
+            case "compose":
+                path(c, poly(15.5f, 4.5f, 19.5f, 8.5f, 9, 19, 4.5f, 20, 5.5f, 15.5f, 15.5f, 4.5f), false);
+                line(c, 13.5f, 6.5f, 17.5f, 10.5f);
+                break;
+            case "image":
+                rrect(c, 3.5f, 5, 20.5f, 19, 2.5f, false);
+                circle(c, 9, 10, 1.8f, false);
+                path(c, poly(4.5f, 17.5f, 10, 12.5f, 13.5f, 15.5f, 16, 13.5f, 19.5f, 17.5f), false);
+                break;
+            case "file":
+                path(c, poly(7, 3.5f, 14, 3.5f, 18, 7.5f, 18, 20.5f, 7, 20.5f, 7, 3.5f), false);
+                path(c, poly(14, 3.5f, 14, 8, 18, 8), false);
+                line(c, 10, 13, 15.5f, 13); line(c, 10, 16.5f, 15.5f, 16.5f);
+                break;
+            case "speaker":
+                path(c, poly(4.5f, 10, 8.5f, 10, 14, 5.5f, 14, 18.5f, 8.5f, 14, 4.5f, 14, 4.5f, 10), filled);
+                Path a1 = new Path(); a1.addArc(new RectF(u(13), u(8), u(20), u(16)), -55, 110); path(c, a1, false);
+                Path a2 = new Path(); a2.addArc(new RectF(u(11.5f), u(5.5f), u(22), u(18.5f)), -55, 110); path(c, a2, false);
+                break;
+            case "speakerOff":
+                path(c, poly(4.5f, 10, 8.5f, 10, 14, 5.5f, 14, 18.5f, 8.5f, 14, 4.5f, 14, 4.5f, 10), filled);
+                line(c, 16.5f, 9.5f, 21, 14.5f); line(c, 21, 9.5f, 16.5f, 14.5f);
+                break;
+            case "star": {
+                Path p = new Path();
+                for (int i = 0; i < 10; i++) {
+                    double a = -Math.PI / 2 + i * Math.PI / 5;
+                    float r = (i % 2 == 0) ? 8.5f : 3.6f;
+                    float x = 12 + (float) Math.cos(a) * r, y = 12.5f + (float) Math.sin(a) * r;
+                    if (i == 0) p.moveTo(u(x), u(y)); else p.lineTo(u(x), u(y));
+                }
+                p.close(); path(c, p, filled);
+                break;
+            }
+            case "sun":
+                circle(c, 12, 12, 4, filled);
+                for (int i = 0; i < 8; i++) {
+                    double a = i * Math.PI / 4;
+                    line(c, 12 + (float) Math.cos(a) * 6.2f, 12 + (float) Math.sin(a) * 6.2f,
+                            12 + (float) Math.cos(a) * 8.6f, 12 + (float) Math.sin(a) * 8.6f);
+                }
+                break;
+            case "note":
+                path(c, poly(6, 4, 18, 4, 18, 20, 6, 20, 6, 4), false);
+                line(c, 9, 9, 15, 9); line(c, 9, 13, 15, 13); line(c, 9, 17, 12.5f, 17);
+                break;
+            case "share":
+                path(c, poly(12, 15, 12, 4), false);
+                path(c, poly(8, 7.5f, 12, 3.5f, 16, 7.5f), false);
+                path(c, poly(6, 12, 6, 20, 18, 20, 18, 12), false);
+                break;
+            case "back":
+                path(c, poly(15, 5, 8, 12, 15, 19), false);
+                break;
+            case "check":
+                path(c, poly(5, 13, 10, 18, 19, 6.5f), false);
+                break;
+            case "heart": {
+                Path p = new Path();
+                p.moveTo(u(12), u(20));
+                p.cubicTo(u(4), u(14.5f), u(3.5f), u(9), u(6.8f), u(6.2f));
+                p.cubicTo(u(9.2f), u(4.2f), u(12), u(6.5f), u(12), u(8.5f));
+                p.cubicTo(u(12), u(6.5f), u(14.8f), u(4.2f), u(17.2f), u(6.2f));
+                p.cubicTo(u(20.5f), u(9), u(20), u(14.5f), u(12), u(20));
+                p.close(); path(c, p, filled);
+                break;
+            }
+            default:
+                circle(c, 12, 12, 7, false);
+        }
+    }
+}

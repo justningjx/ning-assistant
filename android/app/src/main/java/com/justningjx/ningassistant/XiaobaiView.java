@@ -57,7 +57,7 @@ public class XiaobaiView extends FrameLayout {
     private float pokeScale=1f, homeX=-1, homeY=-1;
     private final Random rnd=new Random();
     private static final String[] PHRASES={
-        "嘿嘿，我在呢 🤍","戳我干嘛呀","今天也要加油哦","有什么事交给我？",
+        "嘿嘿，我在呢","戳我干嘛呀","今天也要加油哦","有什么事交给我？",
         "我胖乎乎的，很可靠","想我了吗？","陪你聊天最开心了","点子、目标、简报，都交给我"};
     private final Runnable tick=new Runnable(){
         public void run(){
@@ -73,18 +73,22 @@ public class XiaobaiView extends FrameLayout {
         img.setScaleType(ImageView.ScaleType.FIT_CENTER);
         addView(img,new LayoutParams(-1,-1));
         bubble=new TextView(c);
-        bubble.setTextSize(13); bubble.setTextColor(0xFF111111);
-        bubble.setBackgroundColor(0xE6F5F5F7);
-        bubble.setPadding(dp(12),dp(7),dp(12),dp(7));
+        bubble.setTextSize(12); bubble.setTextColor(0xFF111111);
+        android.graphics.drawable.GradientDrawable bb=new android.graphics.drawable.GradientDrawable();
+        bb.setColor(0xF2F5F5F7); bb.setCornerRadius(dp(14));
+        bb.setStroke(Math.max(1,dp(1)),0xFFE8E8EA);
+        bubble.setBackground(bb);
+        bubble.setMaxWidth(dp(150));
+        bubble.setPadding(dp(11),dp(6),dp(11),dp(6));
         bubble.setVisibility(GONE);
         LayoutParams bp=new LayoutParams(-2,-2);
         bp.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
         addView(bubble,bp);
         badge=new TextView(c);
-        badge.setTextSize(17); badge.setTextColor(0xFF8A8A8E);
+        badge.setTextSize(14); badge.setTextColor(0xFF8A8A8E);
         badge.setVisibility(GONE);
         LayoutParams dp2=new LayoutParams(-2,-2);
-        dp2.gravity=Gravity.TOP|Gravity.END; dp2.rightMargin=dp(2);
+        dp2.gravity=Gravity.TOP|Gravity.END; dp2.rightMargin=dp(6); dp2.topMargin=dp(2);
         addView(badge,dp2);
         setOnTouchListener(new OnTouchListener(){
             float downX,downY,viewX,viewY; long downAt; boolean moved;
@@ -99,8 +103,14 @@ public class XiaobaiView extends FrameLayout {
                     case MotionEvent.ACTION_MOVE:
                         if(draggable && Math.hypot(e.getRawX()-downX,e.getRawY()-downY)>dp(10)){
                             moved=true;
-                            setX(viewX+e.getRawX()-downX);
-                            setY(viewY+e.getRawY()-downY);
+                            float nx=viewX+e.getRawX()-downX;
+                            float ny=viewY+e.getRawY()-downY;
+                            if(getParent() instanceof View){
+                                View par=(View)getParent();
+                                nx=Math.max(dp(4),Math.min(nx,par.getWidth()-getWidth()-dp(4)));
+                                ny=Math.max(dp(4),Math.min(ny,par.getHeight()-getHeight()-dp(4)));
+                            }
+                            setX(nx); setY(ny);
                         }
                         return true;
                     case MotionEvent.ACTION_UP:
@@ -136,8 +146,8 @@ public class XiaobaiView extends FrameLayout {
     private void updateBadge(){
         switch(state){
             case THINKING: badge.setText("···"); badge.setVisibility(VISIBLE); break;
-            case SLEEPY: badge.setText("Z z"); badge.setVisibility(VISIBLE); break;
-            case HAPPY: badge.setText("🤍"); badge.setVisibility(VISIBLE); break;
+            case SLEEPY: badge.setTextSize(12); badge.setTextColor(0xFFB0B0B6); badge.setText("z z"); badge.setVisibility(VISIBLE); break;
+            case HAPPY: badge.setTextSize(15); badge.setTextColor(0xFFF28BA8); badge.setText("♥"); badge.setVisibility(VISIBLE); break;
             default: badge.setVisibility(GONE);
         }
     }
@@ -145,7 +155,7 @@ public class XiaobaiView extends FrameLayout {
         lastInteract=System.currentTimeMillis();
         String phrase=PHRASES[rnd.nextInt(PHRASES.length)];
         bubble.setText(phrase); bubble.setVisibility(VISIBLE);
-        badge.setText(rnd.nextBoolean()?"🤍":"✨"); badge.setVisibility(VISIBLE);
+        badge.setTextSize(15); badge.setTextColor(0xFFF28BA8); badge.setText(rnd.nextBoolean()?"♥":"✦"); badge.setVisibility(VISIBLE);
         state=State.HAPPY; stateSince=System.currentTimeMillis();
         handler.postDelayed(new Runnable(){ public void run(){
             bubble.setVisibility(GONE);

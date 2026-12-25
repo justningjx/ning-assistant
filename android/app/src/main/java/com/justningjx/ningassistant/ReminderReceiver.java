@@ -12,7 +12,7 @@ public class ReminderReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context ctx, Intent intent){
         String title = intent.getStringExtra("title");
         String text = intent.getStringExtra("text");
-        notify(ctx, title==null?"⏰ 小白提醒":title, text==null?"":text);
+        notify(ctx, title==null?"小白提醒":title, text==null?"":text);
     }
     public static void notify(Context ctx, String title, String text){
         NotificationManager nm = (NotificationManager)ctx.getSystemService(Context.NOTIFICATION_SERVICE);

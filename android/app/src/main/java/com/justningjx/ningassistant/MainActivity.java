@@ -3,6 +3,9 @@ package com.justningjx.ningassistant;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
+import android.view.Window;
+import android.view.WindowManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
@@ -45,7 +48,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * 小白 v0.4.0 —— 单个助手，界面与 Muse App 一致：
+ * 小白 v0.4.1 —— 单个助手，界面与 Muse App 一致：
  * 主聊天 / 动态 / 点子 / 目标 / 小白互联功能，更多：资源库 / 连接器 / 创建空间，旁聊。
  * 连接器直连微信/淘宝/京东/美团/支付宝/小红书/抖音/快手/微博/汽水音乐。
  * 体验与架构为原创高仿实现，大脑是用户自选的免费大模型。
@@ -56,6 +59,7 @@ public class MainActivity extends Activity {
     Store store;
     FrameLayout content, drawerLayer;
     String pageId = "chat";
+    String chatDraft = "";
     boolean reorderMode = false;
     final ExecutorService io = Executors.newCachedThreadPool();
     TextToSpeech tts; boolean ttsOn = false;
@@ -69,23 +73,23 @@ public class MainActivity extends Activity {
     TextView callStatus; XiaobaiView callMascot;
 
     static final String[][] MENU = {
-        {"chat","💬","主聊天"},
-        {"feed","📰","动态"},
-        {"ideas","💡","点子"},
-        {"goals","☑️","目标"},
-        {"connect","🔗","小白互联功能"},
+        {"chat","chat","主聊天"},
+        {"feed","feed","动态"},
+        {"ideas","bulb","点子"},
+        {"goals","goal","目标"},
+        {"connect","connect","小白互联功能"},
     };
     static final String[][] MORE = {
-        {"library","🗂️","资源库"},
-        {"connectors","🧩","连接器"},
-        {"spaces","➕","创建空间"},
+        {"library","library","资源库"},
+        {"connectors","plug","连接器"},
+        {"spaces","space","创建空间"},
     };
     static final String[][] TABS = {
-        {"chat","💬","主聊天"},
-        {"feed","📰","动态"},
-        {"ideas","💡","点子"},
-        {"goals","☑️","目标"},
-        {"connect","🔗","互联"},
+        {"chat","chat","主聊天"},
+        {"feed","feed","动态"},
+        {"ideas","bulb","点子"},
+        {"goals","goal","目标"},
+        {"connect","connect","互联"},
     };
 
     void applyTheme(){
@@ -122,6 +126,23 @@ public class MainActivity extends Activity {
         b.setLayoutParams(new LinearLayout.LayoutParams(dp(46),dp(46)));
         return b;
     }
+    Icons icon(String name,int sizeDp,int color,boolean filled){
+        Icons i=new Icons(this,name,color,filled);
+        i.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp),dp(sizeDp)));
+        return i;
+    }
+    /** 圆形线条图标按钮（汉堡/设置/新建等）。 */
+    FrameLayout circleIconBtn(String name,int bg,int btnDp,int iconDp){
+        FrameLayout f=new FrameLayout(this);
+        f.setBackground(circle(bg));
+        f.setLayoutParams(new LinearLayout.LayoutParams(dp(btnDp),dp(btnDp)));
+        Icons i=icon(name,iconDp,TEXT,false);
+        FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(dp(iconDp),dp(iconDp));
+        ip.gravity=Gravity.CENTER;
+        f.addView(i,ip);
+        f.setClickable(true); f.setFocusable(true);
+        return f;
+    }
     EditText input(String hint,boolean multi){
         EditText e=new EditText(this); e.setHint(hint); e.setHintTextColor(SUB); e.setTextColor(TEXT);
         e.setBackground(round(CARD,14)); e.setPadding(dp(14),dp(12),dp(14),dp(12)); e.setTextSize(15);
@@ -146,27 +167,31 @@ public class MainActivity extends Activity {
         m.setDraggable(draggable);
         m.setListener(new XiaobaiView.Listener(){
             public void onPoke(String phrase){}
-            public void onLongPress(){ toast("我是小白 🤍 去设置里可以换我的模型"); }
+            public void onLongPress(){ toast("我是小白，去设置里可以换我的模型"); }
         });
         m.setLayoutParams(new LinearLayout.LayoutParams(dp(wDp),dp(hDp)));
         return m;
     }
     /** 底部五页签（与截图一致）：主聊天 / 动态 / 点子 / 目标 / 互联。 */
     View bottomTabs(String active){
+        LinearLayout wrap=new LinearLayout(this); wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setBackgroundColor(BG);
+        View hair=new View(this); hair.setBackgroundColor(LINE);
+        wrap.addView(hair,new LinearLayout.LayoutParams(-1,Math.max(1,dp(1))));
         LinearLayout bar=new LinearLayout(this);
-        bar.setBackgroundColor(BG); bar.setPadding(dp(8),dp(6),dp(8),dp(10));
+        bar.setPadding(dp(18),dp(9),dp(18),dp(12));
         for(String[] t:TABS){
             LinearLayout item=new LinearLayout(this); item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
             boolean sel=t[0].equals(active);
-            TextView icon=tv(t[1],22,sel?TEXT:SUB,false); icon.setGravity(Gravity.CENTER);
-            TextView label=tv(t[2],11,sel?TEXT:SUB,sel); label.setGravity(Gravity.CENTER);
-            item.addView(icon); item.addView(label);
+            item.addView(icon(t[1],30,sel?TEXT:SUB,sel));
+            item.setContentDescription(t[2]);
             final String id=t[0];
             item.setOnClickListener(v->navigate(id));
             bar.addView(item,new LinearLayout.LayoutParams(0,-2,1));
         }
-        return bar;
+        wrap.addView(bar);
+        return wrap;
     }
     /** 普通页面外壳：汉堡 + 标题 + 内容 + 底部页签。 */
     View shell(String title, View body, String tabId){
@@ -174,10 +199,10 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(BG);
         LinearLayout bar=new LinearLayout(this); bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(14),dp(12),dp(16),dp(4));
-        Button burger=iconBtn("☰",18);
+        FrameLayout burger=circleIconBtn("menu",CARD,44,22);
         burger.setOnClickListener(v->openDrawer());
         bar.addView(burger);
-        TextView t=tv(title,20,TEXT,true);
+        TextView t=tv(title,19,TEXT,true);
         LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(0,-2,1); tp.leftMargin=dp(12);
         bar.addView(t,tp);
         root.addView(bar);
@@ -229,6 +254,24 @@ public class MainActivity extends Activity {
         if(tts!=null){ tts.stop(); tts.shutdown(); }
         super.onDestroy();
     }
+    private float swipeStartX=-1, swipeStartY=-1;
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent e){
+        switch(e.getActionMasked()){
+            case android.view.MotionEvent.ACTION_DOWN:
+                swipeStartX=e.getX(); swipeStartY=e.getY(); break;
+            case android.view.MotionEvent.ACTION_UP:
+                if(swipeStartX>=0){
+                    float dx=e.getX()-swipeStartX, dy=Math.abs(e.getY()-swipeStartY);
+                    if(dy<dp(60)){
+                        if(drawerLayer.getVisibility()!=View.VISIBLE
+                                && swipeStartX<dp(28) && dx>dp(70)) openDrawer();
+                        else if(drawerLayer.getVisibility()==View.VISIBLE && dx<-dp(70)) closeDrawer();
+                    }
+                }
+                swipeStartX=-1; break;
+        }
+        return super.dispatchTouchEvent(e);
+    }
     @Override public void onBackPressed(){
         if(drawerLayer.getVisibility()==View.VISIBLE){ closeDrawer(); return; }
         if(!pageId.equals("chat")){ navigate("chat"); return; }
@@ -246,10 +289,11 @@ public class MainActivity extends Activity {
     LinearLayout drawerRow(String icon,String label,boolean sel){
         LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
         if(sel) row.setBackground(round(PILL,16));
-        row.setPadding(dp(14),dp(13),dp(10),dp(13));
-        row.addView(tv(icon,21,TEXT,false));
-        TextView lab=tv(label,21,TEXT,false);
-        LinearLayout.LayoutParams labLp=new LinearLayout.LayoutParams(0,-2,1); labLp.leftMargin=dp(16);
+        row.setPadding(dp(14),dp(12),dp(10),dp(12));
+        row.addView(icon(icon,25,TEXT,sel));
+        TextView lab=tv(label,20,TEXT,false);
+        lab.setSingleLine(true); lab.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams labLp=new LinearLayout.LayoutParams(0,-2,1); labLp.leftMargin=dp(15);
         row.addView(lab,labLp);
         return row;
     }
@@ -269,8 +313,8 @@ public class MainActivity extends Activity {
         LinearLayout panel=new LinearLayout(this); panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(22),dp(40),dp(14),dp(16));
         LinearLayout header=new LinearLayout(this); header.setGravity(Gravity.CENTER_VERTICAL);
-        header.addView(XiaobaiView.avatarView(this,64));
-        TextView titleView=tv("小白",34,TEXT,true);
+        header.addView(XiaobaiView.avatarView(this,56));
+        TextView titleView=tv("小白",32,TEXT,true);
         LinearLayout.LayoutParams tvLp=new LinearLayout.LayoutParams(0,-2,1); tvLp.leftMargin=dp(10);
         header.addView(titleView,tvLp);
         panel.addView(header);
@@ -309,7 +353,7 @@ public class MainActivity extends Activity {
             panel.addView(tv("你发起的旁聊会显示在这里。",16,SUB,false),lp(-1,-2,10));
         } else {
             for(Store.Conversation c:sides){
-                LinearLayout row=drawerRow("💭",c.title,
+                LinearLayout row=drawerRow("sidechat",c.title,
                     conv!=null && conv.id.equals(c.id) && pageId.equals("chat"));
                 row.setOnClickListener(v->{ conv=store.conversation(c.id); showChat(); });
                 row.setOnLongClickListener(v->{
@@ -328,18 +372,21 @@ public class MainActivity extends Activity {
         // 底部：设置 / 搜索 / 新旁聊
         LinearLayout bottom=new LinearLayout(this); bottom.setGravity(Gravity.CENTER_VERTICAL);
         bottom.setPadding(dp(18),dp(8),dp(14),dp(18));
-        Button gear=iconBtn("⚙️",19);
+        FrameLayout gear=circleIconBtn("gear",CARD,46,23);
         gear.setOnClickListener(v->navigate("settings"));
         bottom.addView(gear);
         LinearLayout searchPill=new LinearLayout(this); searchPill.setGravity(Gravity.CENTER_VERTICAL);
         searchPill.setBackground(round(CARD,26)); searchPill.setPadding(dp(18),dp(12),dp(18),dp(12));
-        searchPill.addView(tv("🔍  搜索",16,SUB,false));
+        searchPill.addView(icon("search",19,SUB,false));
+        TextView searchLab=tv("搜索",16,SUB,false);
+        LinearLayout.LayoutParams sll=new LinearLayout.LayoutParams(-2,-2); sll.leftMargin=dp(8);
+        searchPill.addView(searchLab,sll);
         searchPill.setOnClickListener(v->navigate("search"));
         LinearLayout.LayoutParams spp=new LinearLayout.LayoutParams(0,-2,1);
         spp.leftMargin=dp(10); spp.rightMargin=dp(10);
         bottom.addView(searchPill,spp);
-        Button compose=iconBtn("✏️",18);
-        compose.setOnClickListener(v->{ conv=store.newSideChat(); showChat(); toast("新旁聊开始了 💭"); });
+        FrameLayout compose=circleIconBtn("compose",CARD,46,22);
+        compose.setOnClickListener(v->{ conv=store.newSideChat(); showChat(); toast("新旁聊开始了"); });
         bottom.addView(compose);
         panelRoot.addView(bottom);
         FrameLayout.LayoutParams pp=new FrameLayout.LayoutParams(
@@ -365,42 +412,54 @@ public class MainActivity extends Activity {
         boolean isMain=conv.id.equals("main");
         LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
-        // 顶栏：左汉堡圆钮 / 中头像+名字胶囊 / 右电话+礼物胶囊
-        FrameLayout header=new FrameLayout(this);
+        // 顶栏：左汉堡圆钮 / 中头像+名字胶囊 / 右电话+礼物胶囊（线性布局预留空间，绝不重叠）
+        LinearLayout header=new LinearLayout(this); header.setGravity(Gravity.TOP);
         header.setPadding(dp(14),dp(10),dp(14),dp(2));
-        Button burger=iconBtn("☰",18);
+        FrameLayout burger=circleIconBtn("menu",CARD,44,22);
         burger.setOnClickListener(v->openDrawer());
-        FrameLayout.LayoutParams blp=new FrameLayout.LayoutParams(dp(46),dp(46));
-        blp.gravity=Gravity.TOP|Gravity.START;
-        header.addView(burger,blp);
+        header.addView(burger);
         LinearLayout center=new LinearLayout(this); center.setOrientation(LinearLayout.VERTICAL);
         center.setGravity(Gravity.CENTER_HORIZONTAL);
-        headerMascot=makeMascot(64,78,false);
-        center.addView(headerMascot);
-        TextView namePill=tv(isMain?"小白":"💭 "+conv.title,15,TEXT,true);
-        namePill.setBackground(round(BG,18));
-        namePill.setPadding(dp(16),dp(4),dp(16),dp(4));
+        headerMascot=makeMascot(54,66,false);
+        LinearLayout.LayoutParams hmp=new LinearLayout.LayoutParams(dp(54),dp(66));
+        hmp.gravity=Gravity.CENTER_HORIZONTAL;
+        center.addView(headerMascot,hmp);
+        TextView namePill=tv(isMain?"小白":conv.title,14,TEXT,true);
+        namePill.setSingleLine(true);
+        namePill.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        namePill.setMaxWidth(dp(120));
+        namePill.setGravity(Gravity.CENTER);
+        GradientDrawable pillBg=round(BG,16);
+        pillBg.setStroke(Math.max(1,dp(1)),LINE);
+        namePill.setBackground(pillBg);
+        namePill.setPadding(dp(14),dp(3),dp(14),dp(3));
         namePill.setElevation(dp(2));
         LinearLayout.LayoutParams nlp=new LinearLayout.LayoutParams(-2,-2);
-        nlp.topMargin=-dp(10);
+        nlp.gravity=Gravity.CENTER_HORIZONTAL; nlp.topMargin=-dp(9);
         center.addView(namePill,nlp);
-        FrameLayout.LayoutParams clp=new FrameLayout.LayoutParams(-2,-2);
-        clp.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
-        header.addView(center,clp);
+        header.addView(center,new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout rightPill=new LinearLayout(this); rightPill.setGravity(Gravity.CENTER_VERTICAL);
-        rightPill.setBackground(round(BG,26)); rightPill.setElevation(dp(2));
-        rightPill.setPadding(dp(6),dp(4),dp(6),dp(4));
-        Button phone=btn("📞",BG,TEXT); phone.setTextSize(19); phone.setPadding(dp(10),dp(2),dp(10),dp(2));
+        GradientDrawable rpBg=round(BG,24);
+        rpBg.setStroke(Math.max(1,dp(1)),LINE);
+        rightPill.setBackground(rpBg); rightPill.setElevation(dp(2));
+        rightPill.setPadding(dp(4),dp(2),dp(4),dp(2));
+        FrameLayout phone=new FrameLayout(this);
+        phone.setLayoutParams(new LinearLayout.LayoutParams(dp(40),dp(40)));
+        Icons phoneIcon=icon("phone",21,TEXT,false);
+        FrameLayout.LayoutParams pip=new FrameLayout.LayoutParams(dp(21),dp(21));
+        pip.gravity=Gravity.CENTER; phone.addView(phoneIcon,pip);
+        phone.setClickable(true);
         phone.setOnClickListener(v->showVoiceCall());
-        Button gift=btn("🎁",BG,TEXT); gift.setTextSize(19); gift.setPadding(dp(10),dp(2),dp(10),dp(2));
+        FrameLayout gift=new FrameLayout(this);
+        gift.setLayoutParams(new LinearLayout.LayoutParams(dp(40),dp(40)));
+        Icons giftIcon=icon("gift",21,TEXT,false);
+        FrameLayout.LayoutParams gip=new FrameLayout.LayoutParams(dp(21),dp(21));
+        gip.gravity=Gravity.CENTER; gift.addView(giftIcon,gip);
+        gift.setClickable(true);
         gift.setOnClickListener(v->navigate("gift"));
         rightPill.addView(phone); rightPill.addView(gift);
-        FrameLayout.LayoutParams rlp=new FrameLayout.LayoutParams(-2,-2);
-        rlp.gravity=Gravity.TOP|Gravity.END;
-        header.addView(rightPill,rlp);
+        header.addView(rightPill);
         root.addView(header);
-        root.addView(tv(Providers.byId(store.providerId()).name+" · "+store.model()
-            +(isMain?"":" · 旁聊"),11,SUB,false),lp(-1,-2,2));
         // 消息区
         chatScroll=new ScrollView(this);
         chatMsgs=new LinearLayout(this); chatMsgs.setOrientation(LinearLayout.VERTICAL);
@@ -408,18 +467,36 @@ public class MainActivity extends Activity {
         chatScroll.addView(chatMsgs);
         FrameLayout chatFrame=new FrameLayout(this);
         chatFrame.addView(chatScroll,new FrameLayout.LayoutParams(-1,-1));
-        chatMascot=makeMascot(62,76,true);
-        FrameLayout.LayoutParams mlp=new FrameLayout.LayoutParams(dp(62),dp(76));
-        mlp.gravity=Gravity.BOTTOM|Gravity.END; mlp.rightMargin=dp(8); mlp.bottomMargin=dp(6);
+        chatMascot=makeMascot(48,59,true);
+        FrameLayout.LayoutParams mlp=new FrameLayout.LayoutParams(dp(48),dp(59));
+        mlp.gravity=Gravity.BOTTOM|Gravity.END; mlp.rightMargin=dp(14); mlp.bottomMargin=dp(14);
         chatFrame.addView(chatMascot,mlp);
         root.addView(chatFrame,new LinearLayout.LayoutParams(-1,0,1));
         if(conv.messages.isEmpty()){
-            LinearLayout hero=new LinearLayout(this); hero.setGravity(Gravity.CENTER);
-            hero.addView(makeMascot(170,208,true));
-            chatMsgs.addView(hero,lp(-1,-2,4));
-            addBubble("小白", isMain
-                ? "你好，我是小白 🤍 有什么事交给我？\n试试说「记住我喜欢…」「章丘天气怎么样」，或点左上角 ☰ 打开侧边栏：动态、点子、目标、资源库、连接器、空间都在那里。"
-                : "这是旁聊，聊点别的也不会打扰主聊天。想聊什么？",false);
+            LinearLayout hero=new LinearLayout(this); hero.setOrientation(LinearLayout.VERTICAL);
+            hero.setGravity(Gravity.CENTER_HORIZONTAL);
+            hero.setPadding(dp(10),dp(18),dp(10),dp(4));
+            XiaobaiView heroMascot=makeMascot(118,144,true);
+            LinearLayout.LayoutParams heroLp=new LinearLayout.LayoutParams(dp(118),dp(144));
+            heroLp.gravity=Gravity.CENTER_HORIZONTAL;
+            hero.addView(heroMascot,heroLp);
+            TextView greet=tv(isMain?"你好，我是小白":"旁聊",22,TEXT,true);
+            greet.setGravity(Gravity.CENTER);
+            hero.addView(greet,lp(-1,-2,14));
+            TextView sub=tv(isMain
+                ? "有什么事交给我？试试说「记住我喜欢…」，或点左上角打开侧边栏：动态、点子、目标、资源库、连接器、空间都在那里。"
+                : "这是旁聊，聊点别的也不会打扰主聊天。想聊什么？",14,SUB,false);
+            sub.setGravity(Gravity.CENTER);
+            sub.setLineSpacing(dp(3),1f);
+            hero.addView(sub,lp(-1,-2,8));
+            if(isMain){
+                TextView modelLab=tv(Providers.byId(store.providerId()).name+" · "+store.model(),11,SUB,false);
+                modelLab.setGravity(Gravity.CENTER);
+                modelLab.setSingleLine(true);
+                modelLab.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                hero.addView(modelLab,lp(-1,-2,10));
+            }
+            chatMsgs.addView(hero,lp(-1,-2,2));
             if(isMain) addOptions(new String[]{"现在几点","章丘天气怎么样","帮我列个今日计划"});
         } else {
             for(String[] m:conv.messages){
@@ -430,22 +507,33 @@ public class MainActivity extends Activity {
         }
         // 输入栏：圆角胶囊 + / 消息 / 麦克风（打字后变发送）
         LinearLayout inputBar=new LinearLayout(this); inputBar.setGravity(Gravity.CENTER_VERTICAL);
-        inputBar.setBackground(round(CARD,28));
-        inputBar.setPadding(dp(8),dp(4),dp(8),dp(4));
+        inputBar.setBackground(round(CARD,32));
+        inputBar.setPadding(dp(10),dp(7),dp(10),dp(7));
         LinearLayout.LayoutParams ibLp=new LinearLayout.LayoutParams(-1,-2);
         ibLp.leftMargin=dp(14); ibLp.rightMargin=dp(14); ibLp.topMargin=dp(4); ibLp.bottomMargin=dp(6);
-        Button plus=btn("＋",CARD,TEXT); plus.setTextSize(22); plus.setPadding(dp(10),0,dp(10),0);
+        FrameLayout plus=new FrameLayout(this);
+        plus.setLayoutParams(new LinearLayout.LayoutParams(dp(40),dp(40)));
+        Icons plusIcon=icon("plus",23,TEXT,false);
+        FrameLayout.LayoutParams plp=new FrameLayout.LayoutParams(dp(23),dp(23));
+        plp.gravity=Gravity.CENTER; plus.addView(plusIcon,plp);
+        plus.setClickable(true);
         plus.setOnClickListener(v->showPlusMenu());
         inputBar.addView(plus);
         chatInput=new EditText(this);
         chatInput.setHint("消息"); chatInput.setHintTextColor(SUB);
         chatInput.setTextColor(TEXT); chatInput.setTextSize(16);
         chatInput.setBackgroundColor(0x00000000);
-        chatInput.setPadding(dp(6),dp(10),dp(6),dp(10));
+        chatInput.setPadding(dp(6),dp(12),dp(6),dp(12));
         chatInput.setMaxLines(4);
+        if(!chatDraft.isEmpty()){ chatInput.setText(chatDraft); chatInput.setSelection(chatDraft.length()); }
         inputBar.addView(chatInput,new LinearLayout.LayoutParams(0,-2,1));
-        Button micOrSend=btn("🎤",CARD,TEXT); micOrSend.setTextSize(19);
-        micOrSend.setPadding(dp(10),dp(4),dp(10),dp(4));
+        FrameLayout micOrSend=new FrameLayout(this);
+        micOrSend.setLayoutParams(new LinearLayout.LayoutParams(dp(40),dp(40)));
+        final Icons micIcon=icon("mic",22,TEXT,false);
+        FrameLayout.LayoutParams mip=new FrameLayout.LayoutParams(dp(24),dp(24));
+        mip.gravity=Gravity.CENTER; micOrSend.addView(micIcon,mip);
+        micOrSend.setClickable(true);
+        if(!chatDraft.trim().isEmpty()) micIcon.setIcon("send",TEXT,true);
         micOrSend.setOnClickListener(v->{
             String text=chatInput.getText().toString().trim();
             if(text.isEmpty() && pendingImageBase64==null){ startVoice(false); return; }
@@ -455,8 +543,9 @@ public class MainActivity extends Activity {
         chatInput.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int a,int b,int c){}
             public void onTextChanged(CharSequence s,int a,int b,int c){
+                chatDraft=s.toString();
                 boolean has=s.toString().trim().length()>0 || pendingImageBase64!=null;
-                micOrSend.setText(has?"⬆️":"🎤");
+                micIcon.setIcon(has?"send":"mic",TEXT,has);
             }
             public void afterTextChanged(Editable s){}
         });
@@ -466,16 +555,71 @@ public class MainActivity extends Activity {
         setPage("chat",root);
     }
     void showPlusMenu(){
-        String[] items={"🖼️ 发图片（小白可以看图）","📄 发文件（存入资源库）",
-            ttsOn?"🔇 关闭朗读回复":"🔊 开启朗读回复","📞 语音通话","🎁 今日惊喜"};
-        new AlertDialog.Builder(this).setTitle("＋").setItems(items,(d,w)->{
-            if(w==0) pickImage();
-            else if(w==1) pickFile();
-            else if(w==2){ ttsOn=!ttsOn; if(!ttsOn && tts!=null) tts.stop();
-                toast(ttsOn?"🔊 朗读已开启":"🔇 朗读已关闭"); }
-            else if(w==3) showVoiceCall();
-            else navigate("gift");
-        }).show();
+        final Dialog dialog=new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout sheet=new LinearLayout(this); sheet.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg=new GradientDrawable(); bg.setColor(BG);
+        bg.setCornerRadii(new float[]{dp(26),dp(26),dp(26),dp(26),0,0,0,0});
+        sheet.setBackground(bg);
+        sheet.setPadding(dp(22),dp(12),dp(22),dp(26));
+        View handle=new View(this); handle.setBackground(round(CARD2,3));
+        LinearLayout.LayoutParams hlp=new LinearLayout.LayoutParams(dp(42),dp(5));
+        hlp.gravity=Gravity.CENTER_HORIZONTAL;
+        sheet.addView(handle,hlp);
+        sheet.addView(tv("添加",19,TEXT,true),lp(-1,-2,16));
+        String[][] rows={
+            {"image","发图片","小白可以看图"},
+            {"file","发文件","存入资源库"},
+            {ttsOn?"speakerOff":"speaker",ttsOn?"关闭朗读回复":"开启朗读回复","小白读出回答"},
+            {"phone","语音通话","和小白语音聊天"},
+            {"gift","今日惊喜","小白的每日小点子"},
+        };
+        for(int i=0;i<rows.length;i++){
+            final int idx=i;
+            if(i>0){
+                View div=new View(this); div.setBackgroundColor(LINE);
+                LinearLayout.LayoutParams dlp=new LinearLayout.LayoutParams(-1,Math.max(1,dp(1)));
+                dlp.leftMargin=dp(52);
+                sheet.addView(div,dlp);
+            }
+            LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(2),dp(14),dp(2),dp(14));
+            FrameLayout iconBox=new FrameLayout(this);
+            iconBox.setBackground(circle(CARD));
+            iconBox.setLayoutParams(new LinearLayout.LayoutParams(dp(42),dp(42)));
+            Icons ic=icon(rows[i][0],21,TEXT,false);
+            FrameLayout.LayoutParams icp=new FrameLayout.LayoutParams(dp(21),dp(21));
+            icp.gravity=Gravity.CENTER; iconBox.addView(ic,icp);
+            row.addView(iconBox);
+            LinearLayout texts=new LinearLayout(this); texts.setOrientation(LinearLayout.VERTICAL);
+            texts.addView(tv(rows[i][1],16,TEXT,false));
+            texts.addView(tv(rows[i][2],12,SUB,false),lp(-1,-2,2));
+            LinearLayout.LayoutParams tlp=new LinearLayout.LayoutParams(0,-2,1);
+            tlp.leftMargin=dp(14);
+            row.addView(texts,tlp);
+            row.setClickable(true);
+            row.setOnClickListener(v->{
+                dialog.dismiss();
+                if(idx==0) pickImage();
+                else if(idx==1) pickFile();
+                else if(idx==2){ ttsOn=!ttsOn; if(!ttsOn && tts!=null) tts.stop();
+                    toast(ttsOn?"朗读已开启":"朗读已关闭"); }
+                else if(idx==3) showVoiceCall();
+                else navigate("gift");
+            });
+            sheet.addView(row);
+        }
+        dialog.setContentView(sheet);
+        Window w=dialog.getWindow();
+        if(w!=null){
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
+            w.setGravity(Gravity.BOTTOM);
+            WindowManager.LayoutParams wp=w.getAttributes();
+            wp.width=WindowManager.LayoutParams.MATCH_PARENT;
+            wp.height=WindowManager.LayoutParams.WRAP_CONTENT;
+            w.setAttributes(wp);
+        }
+        dialog.show();
     }
     void scrollChat(){ if(chatScroll!=null) chatScroll.post(()->chatScroll.fullScroll(View.FOCUS_DOWN)); }
     TextView bubbleInto(LinearLayout container,String who,String text,boolean mine){
@@ -496,6 +640,24 @@ public class MainActivity extends Activity {
         bubble.setBackground(round(mine?MINE:CARD,18));
         bubble.setPadding(dp(15),dp(11),dp(15),dp(11));
         bubble.setTextIsSelectable(true);
+        bubble.setOnLongClickListener(v->{
+            String[] actions={"复制","朗读","收藏到资源库"};
+            new AlertDialog.Builder(this).setItems(actions,(d,w)->{
+                String plain=bubble.getText().toString();
+                if(w==0){
+                    android.content.ClipboardManager cm=(android.content.ClipboardManager)
+                        getSystemService(CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("小白",plain));
+                    toast("已复制");
+                } else if(w==1){
+                    if(tts!=null) tts.speak(plain,TextToSpeech.QUEUE_FLUSH,null,"xiaobai-read");
+                } else {
+                    store.addNote(plain);
+                    toast("已收藏到资源库");
+                }
+            }).show();
+            return true;
+        });
         LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-2,-2);
         bp.gravity=mine?Gravity.END:Gravity.START; bp.topMargin=dp(3);
         bp.leftMargin=mine?dp(52):dp(32); bp.rightMargin=mine?0:dp(40);
@@ -515,7 +677,9 @@ public class MainActivity extends Activity {
         LinearLayout row=new LinearLayout(this); row.setOrientation(LinearLayout.VERTICAL);
         for(String opt:options){
             if(opt.isEmpty()) continue;
-            Button b=btn(opt,CARD,ACCENT); b.setTextSize(14);
+            Button b=btn(opt,CARD,TEXT); b.setTextSize(14);
+            b.setBackground(round(CARD,22)); b.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
+            b.setPadding(dp(16),dp(11),dp(16),dp(11));
             b.setOnClickListener(v->{ chatMsgs.removeView(row); sendMessage(opt); });
             row.addView(b,lp(-1,-2,6));
         }
@@ -545,7 +709,7 @@ public class MainActivity extends Activity {
             if(!fact.isEmpty()){
                 store.addMemory(fact);
                 c.messages.add(new String[]{"user",text});
-                String reply="记住了 🧠："+fact+"\n以后聊天我会自然地用上。在「目标」页下方可以查看/删除记忆。";
+                String reply="记住了："+fact+"\n以后聊天我会自然地用上。在「目标」页下方可以查看/删除记忆。";
                 c.messages.add(new String[]{"assistant",reply});
                 store.upsertConversation(c);
                 addBubble("小白",reply,false);
@@ -556,7 +720,7 @@ public class MainActivity extends Activity {
         c.messages.add(new String[]{"user",text});
         store.upsertConversation(c);
         setMascotState(XiaobaiView.State.THINKING);
-        final TextView thinking=addBubble("小白","思考中…",false);
+        final TextView thinking=addBubble("小白","···",false);
         io.execute(()->{
             try{
                 String finalOut=agentLoop(c,image,thinking);
@@ -570,7 +734,7 @@ public class MainActivity extends Activity {
                     scrollChat();
                 });
             }catch(Exception e){
-                runOnUiThread(()->{ thinking.setText("⚠️ "+e.getMessage());
+                runOnUiThread(()->{ thinking.setText("出错了："+e.getMessage());
                     setMascotState(XiaobaiView.State.IDLE); });
             }
         });
@@ -583,7 +747,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(()->{
                     String d=Tools.stripProtocol(partial);
                     if(!d.isEmpty()) setMascotState(XiaobaiView.State.TALKING);
-                    if(thinking!=null) thinking.setText(d.isEmpty()?"思考中…":d);
+                    if(thinking!=null) thinking.setText(d.isEmpty()?"···":d);
                     scrollChat();
                 }));
             Tools.Call call=Tools.parseCall(out);
@@ -613,15 +777,15 @@ public class MainActivity extends Activity {
         root.addView(tv("小白",26,TEXT,true));
         callStatus=tv("点下面的麦克风，和小白说话吧",15,SUB,false);
         root.addView(callStatus,lp(-1,-2,8));
-        callMascot=makeMascot(230,282,false);
-        LinearLayout.LayoutParams cmp=new LinearLayout.LayoutParams(dp(230),dp(282));
+        callMascot=makeMascot(190,232,false);
+        LinearLayout.LayoutParams cmp=new LinearLayout.LayoutParams(dp(190),dp(232));
         cmp.topMargin=dp(26);
         root.addView(callMascot,cmp);
         LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.CENTER);
-        Button mic=btn("🎤 说话",PRIMARY,ON_PRIMARY); mic.setTextSize(17);
+        Button mic=btn("说话",PRIMARY,ON_PRIMARY); mic.setTextSize(17);
         mic.setPadding(dp(26),dp(14),dp(26),dp(14));
         mic.setOnClickListener(v->startVoice(true));
-        Button end=btn("📵 挂断",0xFFDC2626,0xFFFFFFFF); end.setTextSize(17);
+        Button end=btn("挂断",0xFFDC2626,0xFFFFFFFF); end.setTextSize(17);
         end.setPadding(dp(26),dp(14),dp(26),dp(14));
         end.setOnClickListener(v->{
             callActive=false;
@@ -652,7 +816,7 @@ public class MainActivity extends Activity {
                     if(tts!=null) tts.speak(display,TextToSpeech.QUEUE_FLUSH,null,"xiaobai-call");
                 });
             }catch(Exception e){
-                runOnUiThread(()->{ if(callStatus!=null) callStatus.setText("⚠️ "+e.getMessage()); });
+                runOnUiThread(()->{ if(callStatus!=null) callStatus.setText("出错了："+e.getMessage()); });
             }
         });
     }
@@ -661,9 +825,9 @@ public class MainActivity extends Activity {
     void showGift(){
         LinearLayout col=new LinearLayout(this);
         LinearLayout head=new LinearLayout(this); head.setGravity(Gravity.CENTER);
-        head.addView(makeMascot(120,147,false));
+        head.addView(makeMascot(104,127,false));
         col.addView(head);
-        col.addView(tv("🎁 今日惊喜",26,TEXT,true),lp(-1,-2,10));
+        col.addView(tv("今日惊喜",25,TEXT,true),lp(-1,-2,10));
         col.addView(tv("小白每天为你准备一个小点子。",14,SUB,false),lp(-1,-2,6));
         LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(round(CARD,20)); card.setPadding(dp(18),dp(16),dp(18),dp(16));
@@ -671,9 +835,9 @@ public class MainActivity extends Activity {
         body.setTextIsSelectable(true);
         card.addView(body);
         col.addView(card,lp(-1,-2,18));
-        Button open=btn("🎁 拆开惊喜",PRIMARY,ON_PRIMARY);
+        Button open=btn("拆开惊喜",PRIMARY,ON_PRIMARY);
         col.addView(open,lp(-1,-2,16));
-        Button ideas=btn("💡 去点子页看看更多",CARD,TEXT);
+        Button ideas=btn("去点子页看看更多",CARD,TEXT);
         ideas.setOnClickListener(v->navigate("ideas"));
         col.addView(ideas,lp(-1,-2,10));
         open.setOnClickListener(v->{
@@ -685,13 +849,13 @@ public class MainActivity extends Activity {
                         "你是小白，温暖聪明的个人助手。给用户一个今日小惊喜：一个具体、温暖、能立刻做的小点子或小挑战，100字内，结合你记住的用户信息和目标。不要编造新闻。"+store.memoryBlock(),
                         Collections.singletonList(new String[]{"user","给我今天的惊喜。"}),null,null);
                     String text=Tools.stripProtocol(out);
-                    store.addFeed("🎁","今日惊喜",text);
+                    store.addFeed("","今日惊喜",text);
                     runOnUiThread(()->{ body.setText(Markdown.render(text));
-                        open.setEnabled(true); open.setText("🎁 再拆一个");
+                        open.setEnabled(true); open.setText("再拆一个");
                         setMascotState(XiaobaiView.State.HAPPY); });
                 }catch(Exception e){
-                    runOnUiThread(()->{ body.setText("⚠️ "+e.getMessage());
-                        open.setEnabled(true); open.setText("🎁 拆开惊喜"); });
+                    runOnUiThread(()->{ body.setText("出错了："+e.getMessage());
+                        open.setEnabled(true); open.setText("拆开惊喜"); });
                 }
             });
         });
@@ -701,11 +865,11 @@ public class MainActivity extends Activity {
     // ================= 动态（Feed） =================
     void showFeed(){
         LinearLayout col=new LinearLayout(this);
-        col.addView(tv("📰 动态",26,TEXT,true));
+        col.addView(tv("动态",25,TEXT,true));
         col.addView(tv("晨间简报、小白的留言、点子进展，都汇集在这里。",14,SUB,false),lp(-1,-2,6));
         LinearLayout row=new LinearLayout(this);
-        Button gen=btn("🌅 生成晨间简报",PRIMARY,ON_PRIMARY); gen.setTextSize(14);
-        Button note=btn("✍️ 让小白写条动态",CARD,TEXT); note.setTextSize(14);
+        Button gen=btn("生成晨间简报",PRIMARY,ON_PRIMARY); gen.setTextSize(14);
+        Button note=btn("让小白写条动态",CARD,TEXT); note.setTextSize(14);
         row.addView(gen,new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(0,-2,1); np.leftMargin=dp(8);
         row.addView(note,np);
@@ -717,11 +881,11 @@ public class MainActivity extends Activity {
                     String text=BriefingReceiver.generate(this);
                     store.prefs.edit().putString("last_briefing",text)
                         .putLong("last_briefing_ts",System.currentTimeMillis()).apply();
-                    store.addFeed("🌅","晨间简报",text);
+                    store.addFeed("","晨间简报",text);
                     runOnUiThread(()->{ toast("简报已生成"); showFeed(); });
                 }catch(Exception e){
-                    runOnUiThread(()->{ toast("⚠️ "+e.getMessage());
-                        gen.setEnabled(true); gen.setText("🌅 生成晨间简报"); });
+                    runOnUiThread(()->{ toast("出错了："+e.getMessage());
+                        gen.setEnabled(true); gen.setText("生成晨间简报"); });
                 }
             });
         });
@@ -732,18 +896,18 @@ public class MainActivity extends Activity {
                     String out=ChatClient.chatCustom(store,
                         "你是小白，温暖聪明的个人助手。给用户写一条简短温暖的动态（100字内），结合你记住的用户信息和目标，给一点鼓励或小建议。不要编造新闻。"+store.memoryBlock(),
                         Collections.singletonList(new String[]{"user","写一条今天的动态。"}),null,null);
-                    store.addFeed("🤍","小白的动态",Tools.stripProtocol(out));
+                    store.addFeed("","小白的动态",Tools.stripProtocol(out));
                     runOnUiThread(()->showFeed());
                 }catch(Exception e){
-                    runOnUiThread(()->{ toast("⚠️ "+e.getMessage());
-                        note.setEnabled(true); note.setText("✍️ 让小白写条动态"); });
+                    runOnUiThread(()->{ toast("出错了："+e.getMessage());
+                        note.setEnabled(true); note.setText("让小白写条动态"); });
                 }
             });
         });
         for(Store.FeedItem f:store.feed()){
             LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
             card.setBackground(round(CARD,18)); card.setPadding(dp(16),dp(14),dp(16),dp(14));
-            card.addView(tv(f.icon+"  "+f.title,17,TEXT,true));
+            card.addView(tv(f.title,17,TEXT,true));
             card.addView(tv(fmtTime(f.ts),12,SUB,false),lp(-1,-2,3));
             TextView body=tv("",15,TEXT,false);
             body.setText(Markdown.render(f.body)); body.setTextIsSelectable(true);
@@ -758,12 +922,12 @@ public class MainActivity extends Activity {
         LinearLayout col=new LinearLayout(this);
         LinearLayout head=new LinearLayout(this); head.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(makeMascot(52,64,false));
-        TextView ht=tv("💡 点子",26,TEXT,true);
+        TextView ht=tv("点子",25,TEXT,true);
         LinearLayout.LayoutParams htp=new LinearLayout.LayoutParams(-2,-2); htp.leftMargin=dp(8);
         head.addView(ht,htp);
         col.addView(head);
         col.addView(tv("小白结合你的目标和记忆想出的点子。点「运行」，小白就在主聊天里动手做。",14,SUB,false),lp(-1,-2,6));
-        Button gen=btn("✨ 让小白想几个点子",PRIMARY,ON_PRIMARY);
+        Button gen=btn("让小白想几个点子",PRIMARY,ON_PRIMARY);
         col.addView(gen,lp(-1,-2,14));
         gen.setOnClickListener(v->{
             gen.setEnabled(false); gen.setText("小白思考中…");
@@ -789,10 +953,10 @@ public class MainActivity extends Activity {
                         }
                     }
                     if(added==0) throw new Exception("点子格式没解析出来，再试一次");
-                    runOnUiThread(()->{ toast("新点子来了 💡"); showIdeas(); });
+                    runOnUiThread(()->{ toast("新点子来了"); showIdeas(); });
                 }catch(Exception e){
-                    runOnUiThread(()->{ toast("⚠️ "+e.getMessage());
-                        gen.setEnabled(true); gen.setText("✨ 让小白想几个点子"); });
+                    runOnUiThread(()->{ toast("出错了："+e.getMessage());
+                        gen.setEnabled(true); gen.setText("让小白想几个点子"); });
                 }
             });
         });
@@ -803,17 +967,17 @@ public class MainActivity extends Activity {
             any=true;
             LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
             card.setBackground(round(CARD,18)); card.setPadding(dp(16),dp(14),dp(16),dp(14));
-            card.addView(tv((idea.status.equals("fav")?"⭐ ":"💡 ")+idea.title,17,TEXT,true));
+            card.addView(tv((idea.status.equals("fav")?"已收藏 · ":"")+idea.title,17,TEXT,true));
             card.addView(tv(idea.desc,14,SUB,false),lp(-1,-2,5));
             LinearLayout row=new LinearLayout(this);
-            Button run=btn("🚀 运行",PRIMARY,ON_PRIMARY); run.setTextSize(13);
+            Button run=btn("运行",PRIMARY,ON_PRIMARY); run.setTextSize(13);
             run.setOnClickListener(v->{
-                store.addFeed("💡","点子运行中："+idea.title,idea.desc);
+                store.addFeed("","点子运行中："+idea.title,idea.desc);
                 conv=store.conversation("main"); showChat();
                 sendMessage("帮我把这个点子做出来：「"+idea.title+"」"+idea.desc
                     +"。请直接动手，给出可直接使用的成果，必要时用工具查证。");
             });
-            Button fav=btn(idea.status.equals("fav")?"取消收藏":"⭐ 收藏",CARD2,TEXT); fav.setTextSize(13);
+            Button fav=btn(idea.status.equals("fav")?"取消收藏":"收藏",CARD2,TEXT); fav.setTextSize(13);
             fav.setOnClickListener(v->{
                 List<Store.Idea> all=store.ideas();
                 for(Store.Idea x:all) if(x.id.equals(idea.id))
@@ -841,18 +1005,18 @@ public class MainActivity extends Activity {
     // ================= 目标（含记忆与简报设置） =================
     void showGoals(){
         LinearLayout col=new LinearLayout(this);
-        col.addView(tv("☑️ 目标",26,TEXT,true));
+        col.addView(tv("目标",25,TEXT,true));
         col.addView(tv("你定下的目标，小白会陪你推进。",14,SUB,false),lp(-1,-2,6));
         List<Store.Goal> goals=store.goals();
         if(goals.isEmpty()) col.addView(tv("还没有目标。定一个吧，小白会记住并帮你推进。",14,SUB,false),lp(-1,-2,16));
         for(Store.Goal g:goals){
             LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
             card.setBackground(round(CARD,18)); card.setPadding(dp(16),dp(14),dp(16),dp(14));
-            card.addView(tv((g.done?"✅ ":"🎯 ")+g.title,17,g.done?SUB:TEXT,true));
+            card.addView(tv((g.done?"已完成 · ":"")+g.title,17,g.done?SUB:TEXT,true));
             if(g.notes!=null && !g.notes.isEmpty())
                 card.addView(tv(g.notes,14,SUB,false),lp(-1,-2,5));
             LinearLayout row=new LinearLayout(this);
-            Button noteB=btn("📈 记进展",CARD2,TEXT); noteB.setTextSize(13);
+            Button noteB=btn("记进展",CARD2,TEXT); noteB.setTextSize(13);
             noteB.setOnClickListener(v->{
                 EditText e=input("今天的进展…",true);
                 new AlertDialog.Builder(this).setTitle("记录进展").setView(e)
@@ -866,7 +1030,7 @@ public class MainActivity extends Activity {
                         }
                     }).setNegativeButton("取消",null).show();
             });
-            Button doneB=btn(g.done?"↩️ 恢复":"✔️ 完成",CARD2,ACCENT); doneB.setTextSize(13);
+            Button doneB=btn(g.done?"恢复":"完成",CARD2,ACCENT); doneB.setTextSize(13);
             doneB.setOnClickListener(v->{
                 List<Store.Goal> all=store.goals();
                 for(Store.Goal x:all) if(x.id.equals(g.id)) x.done=!x.done;
@@ -888,7 +1052,7 @@ public class MainActivity extends Activity {
         }
         LinearLayout goalRow=new LinearLayout(this);
         EditText goalInput=input("新目标，如：用手机拍好风景和城市",false);
-        Button goalAdd=btn("＋ 目标",PRIMARY,ON_PRIMARY);
+        Button goalAdd=btn("添加目标",PRIMARY,ON_PRIMARY);
         goalAdd.setOnClickListener(v->{
             String t=goalInput.getText().toString().trim();
             if(!t.isEmpty()){ store.addGoal(t); showGoals(); }
@@ -898,7 +1062,7 @@ public class MainActivity extends Activity {
         goalRow.addView(goalAdd,gp);
         col.addView(goalRow,lp(-1,-2,14));
 
-        col.addView(tv("🧠 长期记忆",22,TEXT,true),lp(-1,-2,30));
+        col.addView(tv("长期记忆",21,TEXT,true),lp(-1,-2,30));
         col.addView(tv("小白记住的关于你的事，聊天时自然用上。说「记住…」也能添加。",14,SUB,false),lp(-1,-2,6));
         List<Store.MemoryItem> mems=store.memories();
         if(mems.isEmpty()) col.addView(tv("（还没有记忆）",14,SUB,false),lp(-1,-2,10));
@@ -923,7 +1087,7 @@ public class MainActivity extends Activity {
         addRow.addView(memAdd,ap);
         col.addView(addRow,lp(-1,-2,12));
 
-        col.addView(tv("🌅 晨间简报",22,TEXT,true),lp(-1,-2,30));
+        col.addView(tv("晨间简报",21,TEXT,true),lp(-1,-2,30));
         col.addView(tv("每天定时由小白生成简报，推送到「动态」并通知你。",14,SUB,false),lp(-1,-2,6));
         CheckBox enable=new CheckBox(this);
         enable.setText("开启每日晨间简报"); enable.setTextColor(TEXT); enable.setTextSize(15);
@@ -966,25 +1130,31 @@ public class MainActivity extends Activity {
     void showConnect(){
         LinearLayout col=new LinearLayout(this);
         LinearLayout head=new LinearLayout(this); head.setGravity(Gravity.CENTER);
-        head.addView(makeMascot(110,135,false));
+        head.addView(makeMascot(96,117,false));
         col.addView(head);
-        col.addView(tv("🔗 小白互联功能",26,TEXT,true),lp(-1,-2,8));
+        col.addView(tv("小白互联功能",25,TEXT,true),lp(-1,-2,8));
         String connected=store.connectedConnectorsText();
         col.addView(tv(connected.isEmpty()
             ? "小白可以和你常用的平台互联：连接后，我能帮你在这些平台搜东西、打开页面。"
             : "已互联："+connected+"。聊天时让我帮你搜，我会生成官方链接给你点开。",14,SUB,false),lp(-1,-2,6));
         String[][] cards={
-            {"🧩","连接器","微信 / 淘宝 / 京东 / 美团 / 支付宝 / 小红书 / 抖音 / 快手 / 微博 / 汽水音乐，直连管理","connectors"},
-            {"📞","语音通话","和小白语音聊天，内容记在主聊天里","call"},
-            {"🎁","今日惊喜","小白为你准备的每日小点子","gift"},
-            {"🗂️","资源库","笔记、图片、文件和空间，都收在这里","library"},
-            {"➕","创建空间","描述一下，小白帮你生成一个小页面","spaces"},
-            {"↗️","分享小白","把小白介绍给朋友","share"},
+            {"plug","连接器","微信 / 淘宝 / 京东 / 美团 / 支付宝 / 小红书 / 抖音 / 快手 / 微博 / 汽水音乐，直连管理","connectors"},
+            {"phone","语音通话","和小白语音聊天，内容记在主聊天里","call"},
+            {"gift","今日惊喜","小白为你准备的每日小点子","gift"},
+            {"library","资源库","笔记、图片、文件和空间，都收在这里","library"},
+            {"space","创建空间","描述一下，小白帮你生成一个小页面","spaces"},
+            {"share","分享小白","把小白介绍给朋友","share"},
         };
         for(String[] c:cards){
             LinearLayout card=new LinearLayout(this); card.setGravity(Gravity.CENTER_VERTICAL);
             card.setBackground(round(CARD,18)); card.setPadding(dp(16),dp(14),dp(16),dp(14));
-            card.addView(tv(c[0],24,TEXT,false));
+            FrameLayout iconBox=new FrameLayout(this);
+            iconBox.setBackground(circle(CARD2));
+            iconBox.setLayoutParams(new LinearLayout.LayoutParams(dp(44),dp(44)));
+            Icons cic=icon(c[0],22,TEXT,false);
+            FrameLayout.LayoutParams cicp=new FrameLayout.LayoutParams(dp(22),dp(22));
+            cicp.gravity=Gravity.CENTER; iconBox.addView(cic,cicp);
+            card.addView(iconBox);
             LinearLayout texts=new LinearLayout(this); texts.setOrientation(LinearLayout.VERTICAL);
             texts.addView(tv(c[1],17,TEXT,true));
             texts.addView(tv(c[2],13,SUB,false),lp(-1,-2,3));
@@ -997,7 +1167,7 @@ public class MainActivity extends Activity {
                 else if(id.equals("share")){
                     Intent i=new Intent(Intent.ACTION_SEND);
                     i.setType("text/plain");
-                    i.putExtra(Intent.EXTRA_TEXT,"我在用小白 🤍 一个白色圆脸的个人 AI 助手，能聊天、记目标、发简报，还能直连微信/淘宝/小红书等平台。源码：https://github.com/justningjx/ning-assistant");
+                    i.putExtra(Intent.EXTRA_TEXT,"我在用小白，一个白色圆脸的个人 AI 助手，能聊天、记目标、发简报，还能直连微信/淘宝/小红书等平台。源码：https://github.com/justningjx/ning-assistant");
                     startActivity(Intent.createChooser(i,"分享小白"));
                 } else navigate(id);
             });
@@ -1009,7 +1179,7 @@ public class MainActivity extends Activity {
     // ================= 连接器（直连 10 平台） =================
     void showConnectors(){
         LinearLayout col=new LinearLayout(this);
-        col.addView(tv("🧩 连接器",26,TEXT,true));
+        col.addView(tv("连接器",25,TEXT,true));
         col.addView(tv("直连你常用的平台：点「连接」在官方页面自己登录（会话只存手机本地，我不收集密码）；"
             +"连接后小白能帮你在这些平台搜东西、打开页面。发布/下单/付款永远由你在平台内确认。",14,SUB,false),lp(-1,-2,6));
         for(Connectors.Service svc:Connectors.ALL){
@@ -1017,7 +1187,13 @@ public class MainActivity extends Activity {
             LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
             card.setBackground(round(CARD,18)); card.setPadding(dp(16),dp(14),dp(16),dp(14));
             LinearLayout head=new LinearLayout(this); head.setGravity(Gravity.CENTER_VERTICAL);
-            head.addView(tv(svc.icon+"  "+svc.name,18,TEXT,true),new LinearLayout.LayoutParams(0,-2,1));
+            TextView initial=tv(svc.name.substring(0,1),16,TEXT,true);
+            initial.setGravity(Gravity.CENTER);
+            initial.setBackground(circle(CARD2));
+            head.addView(initial,new LinearLayout.LayoutParams(dp(40),dp(40)));
+            TextView svcName=tv(svc.name,18,TEXT,true);
+            LinearLayout.LayoutParams snp=new LinearLayout.LayoutParams(0,-2,1); snp.leftMargin=dp(12);
+            head.addView(svcName,snp);
             head.addView(tv(connected?"● 已连接":"○ 未连接",13,connected?ACCENT:SUB,true));
             card.addView(head);
             card.addView(tv(svc.desc,14,SUB,false),lp(-1,-2,5));
@@ -1073,7 +1249,7 @@ public class MainActivity extends Activity {
         Button back=btn("← 连接器",CARD,TEXT); back.setTextSize(13);
         back.setOnClickListener(v->showConnectors());
         bar.addView(back);
-        TextView title=tv(svc.icon+" "+svc.name,16,TEXT,true);
+        TextView title=tv(svc.name,16,TEXT,true);
         LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(0,-2,1); tp.leftMargin=dp(10);
         bar.addView(title,tp);
         Button app=btn("打开 App",CARD,TEXT); app.setTextSize(13);
@@ -1091,12 +1267,12 @@ public class MainActivity extends Activity {
         web.setWebChromeClient(new WebChromeClient());
         root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout bottom=new LinearLayout(this); bottom.setPadding(dp(12),dp(8),dp(12),dp(10));
-        Button confirm=btn(store.connectorConnected(svc.id)?"✓ 已连接（点此刷新状态）":"我已登录，完成连接",PRIMARY,ON_PRIMARY);
+        Button confirm=btn(store.connectorConnected(svc.id)?"已连接（点此刷新状态）":"我已登录，完成连接",PRIMARY,ON_PRIMARY);
         confirm.setOnClickListener(v->{
             CookieManager.getInstance().flush();
             store.setConnectorConnected(svc.id,true);
-            store.addFeed("🧩","已连接"+svc.name,"小白现在可以帮你在"+svc.name+"搜索和打开页面了。");
-            toast("✅ "+svc.name+" 已连接");
+            store.addFeed("","已连接"+svc.name,"小白现在可以帮你在"+svc.name+"搜索和打开页面了。");
+            toast(svc.name+" 已连接");
             showConnectors();
         });
         bottom.addView(confirm,new LinearLayout.LayoutParams(-1,-2));
@@ -1107,17 +1283,17 @@ public class MainActivity extends Activity {
 
     // ================= 资源库 =================
     String resourceIcon(String type){
-        if(type.equals("image")) return "🖼️";
-        if(type.equals("file")) return "📄";
-        if(type.equals("space")) return "➕";
-        return "📝";
+        if(type.equals("image")) return "image";
+        if(type.equals("file")) return "file";
+        if(type.equals("space")) return "space";
+        return "note";
     }
     void showLibrary(){
         LinearLayout col=new LinearLayout(this);
-        col.addView(tv("🗂️ 资源库",26,TEXT,true));
+        col.addView(tv("资源库",25,TEXT,true));
         col.addView(tv("小白帮你存下的笔记、图片、文件和空间，都在这里。",14,SUB,false),lp(-1,-2,6));
         LinearLayout row=new LinearLayout(this);
-        Button addNote=btn("📝 新笔记",PRIMARY,ON_PRIMARY); addNote.setTextSize(14);
+        Button addNote=btn("新笔记",PRIMARY,ON_PRIMARY); addNote.setTextSize(14);
         addNote.setOnClickListener(v->{
             EditText e=input("写点什么…",true);
             new AlertDialog.Builder(this).setTitle("新笔记").setView(e)
@@ -1126,7 +1302,7 @@ public class MainActivity extends Activity {
                     if(!t.isEmpty()){ store.addNote(t); showLibrary(); }
                 }).setNegativeButton("取消",null).show();
         });
-        Button addFile=btn("📄 添加文件",CARD,TEXT); addFile.setTextSize(14);
+        Button addFile=btn("添加文件",CARD,TEXT); addFile.setTextSize(14);
         addFile.setOnClickListener(v->pickFile());
         row.addView(addNote,new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout.LayoutParams af=new LinearLayout.LayoutParams(0,-2,1); af.leftMargin=dp(8);
@@ -1139,7 +1315,7 @@ public class MainActivity extends Activity {
         for(Store.Space s:spaces){
             LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
             card.setBackground(round(CARD,18)); card.setPadding(dp(16),dp(14),dp(16),dp(14));
-            card.addView(tv("➕  "+s.title+"（空间）",17,TEXT,true));
+            card.addView(tv(s.title+"（空间）",17,TEXT,true));
             card.addView(tv(s.desc+" · "+fmtTime(s.ts),13,SUB,false),lp(-1,-2,4));
             card.setOnClickListener(v->openSpace(s));
             col.addView(card,lp(-1,-2,12));
@@ -1147,7 +1323,7 @@ public class MainActivity extends Activity {
         for(Store.Resource r:resources){
             LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
             card.setBackground(round(CARD,18)); card.setPadding(dp(16),dp(14),dp(16),dp(14));
-            card.addView(tv(resourceIcon(r.type)+"  "+r.title,17,TEXT,true));
+            card.addView(tv(r.title,17,TEXT,true));
             card.addView(tv(fmtTime(r.ts),12,SUB,false),lp(-1,-2,3));
             if(r.type.equals("image")){
                 Bitmap bmp=BitmapFactory.decodeFile(r.body);
@@ -1163,7 +1339,7 @@ public class MainActivity extends Activity {
                 card.addView(body,lp(-1,-2,8));
             }
             LinearLayout btnRow=new LinearLayout(this);
-            Button ask=btn("💬 问小白",CARD2,ACCENT); ask.setTextSize(13);
+            Button ask=btn("问小白",CARD2,ACCENT); ask.setTextSize(13);
             ask.setOnClickListener(v->{
                 conv=store.conversation("main"); showChat();
                 sendMessage("看看资源库里的「"+r.title+"」，帮我总结一下要点。");
@@ -1186,14 +1362,14 @@ public class MainActivity extends Activity {
         LinearLayout col=new LinearLayout(this);
         LinearLayout head=new LinearLayout(this); head.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(makeMascot(52,64,false));
-        TextView ht=tv("➕ 创建空间",26,TEXT,true);
+        TextView ht=tv("创建空间",25,TEXT,true);
         LinearLayout.LayoutParams htp=new LinearLayout.LayoutParams(-2,-2); htp.leftMargin=dp(8);
         head.addView(ht,htp);
         col.addView(head);
         col.addView(tv("描述你想要的小页面（记账本、倒计时、清单、纪念日…），小白帮你生成，保存在手机里随时打开。",14,SUB,false),lp(-1,-2,6));
         EditText desc=input("如：一个喝水打卡页面，每天点一下记录杯数",true);
         col.addView(desc,lp(-1,-2,14));
-        Button create=btn("✨ 让小白创建空间",PRIMARY,ON_PRIMARY);
+        Button create=btn("让小白创建空间",PRIMARY,ON_PRIMARY);
         col.addView(create,lp(-1,-2,12));
         create.setOnClickListener(v->{
             String text=desc.getText().toString().trim();
@@ -1207,11 +1383,11 @@ public class MainActivity extends Activity {
                     FileOutputStream fos=new FileOutputStream(f);
                     fos.write(html.getBytes("UTF-8")); fos.close();
                     Store.Space s=store.addSpace(title,text,f.getAbsolutePath());
-                    store.addFeed("➕","新空间："+title,text);
-                    runOnUiThread(()->{ toast("空间创建好了 ✨"); openSpace(s); });
+                    store.addFeed("","新空间："+title,text);
+                    runOnUiThread(()->{ toast("空间创建好了"); openSpace(s); });
                 }catch(Exception e){
-                    runOnUiThread(()->{ toast("⚠️ "+e.getMessage());
-                        create.setEnabled(true); create.setText("✨ 让小白创建空间"); });
+                    runOnUiThread(()->{ toast("出错了："+e.getMessage());
+                        create.setEnabled(true); create.setText("让小白创建空间"); });
                 }
             });
         });
@@ -1222,7 +1398,7 @@ public class MainActivity extends Activity {
         for(Store.Space s:spaces){
             LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
             card.setBackground(round(CARD,18)); card.setPadding(dp(16),dp(14),dp(16),dp(14));
-            card.addView(tv("➕  "+s.title,17,TEXT,true));
+            card.addView(tv(s.title,17,TEXT,true));
             card.addView(tv(s.desc+" · "+fmtTime(s.ts),13,SUB,false),lp(-1,-2,4));
             LinearLayout row=new LinearLayout(this);
             Button open=btn("打开",PRIMARY,ON_PRIMARY); open.setTextSize(13);
@@ -1262,7 +1438,7 @@ public class MainActivity extends Activity {
             +"h1{font-size:26px}.card{background:#f5f5f7;border-radius:18px;padding:18px;margin:14px 0}"
             +"button{background:#111;color:#fff;border:0;border-radius:14px;padding:12px 20px;font-size:16px}"
             +"input{width:100%;box-sizing:border-box;padding:12px;border:1px solid #e8e8ea;border-radius:12px;font-size:16px}"
-            +"</style></head><body><h1>🤍 "+safe+"</h1>"
+            +"</style></head><body><h1>"+safe+"</h1>"
             +"<div class=\"card\"><p id=\"count\">已打卡 0 次</p>"
             +"<button onclick=\"hit()\">打卡一次</button></div>"
             +"<div class=\"card\"><input id=\"note\" placeholder=\"写点什么，自动保存…\">"
@@ -1299,7 +1475,7 @@ public class MainActivity extends Activity {
     // ================= 搜索 =================
     void showSearch(){
         LinearLayout col=new LinearLayout(this);
-        col.addView(tv("🔍 搜索",26,TEXT,true));
+        col.addView(tv("搜索",25,TEXT,true));
         col.addView(tv("搜聊天记录、旁聊、记忆、笔记、资源库和空间。",14,SUB,false),lp(-1,-2,6));
         LinearLayout row=new LinearLayout(this);
         EditText q=input("输入关键词…",false);
@@ -1321,7 +1497,7 @@ public class MainActivity extends Activity {
                         found++;
                         LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
                         card.setBackground(round(CARD,16)); card.setPadding(dp(14),dp(12),dp(14),dp(12));
-                        card.addView(tv((c.id.equals("main")?"💬 主聊天":"💭 "+c.title)
+                        card.addView(tv((c.id.equals("main")?"主聊天":c.title)
                             +" · "+(m[0].equals("user")?"我":"小白"),13,ACCENT,true));
                         String text=m[1].length()>160?m[1].substring(0,160)+"…":m[1];
                         card.addView(tv(text,15,TEXT,false),lp(-1,-2,4));
@@ -1334,13 +1510,13 @@ public class MainActivity extends Activity {
             for(Store.MemoryItem m:store.memories()){
                 if(m.text.contains(kw)){
                     found++;
-                    results.addView(searchCard("🧠 记忆",m.text,()->navigate("goals")),lp(-1,-2,10));
+                    results.addView(searchCard("记忆",m.text,()->navigate("goals")),lp(-1,-2,10));
                 }
             }
             for(Store.Resource r:store.resources()){
                 if(r.title.contains(kw) || r.body.contains(kw)){
                     found++;
-                    results.addView(searchCard(resourceIcon(r.type)+" 资源库 · "+r.title,
+                    results.addView(searchCard("资源库 · "+r.title,
                         r.body.length()>160?r.body.substring(0,160)+"…":r.body,
                         ()->navigate("library")),lp(-1,-2,10));
                 }
@@ -1348,13 +1524,13 @@ public class MainActivity extends Activity {
             for(Store.Space s:store.spaces()){
                 if(s.title.contains(kw) || s.desc.contains(kw)){
                     found++;
-                    results.addView(searchCard("➕ 空间 · "+s.title,s.desc,()->openSpace(s)),lp(-1,-2,10));
+                    results.addView(searchCard("空间 · "+s.title,s.desc,()->openSpace(s)),lp(-1,-2,10));
                 }
             }
             for(Store.Goal g:store.goals()){
                 if(g.title.contains(kw) || (g.notes!=null && g.notes.contains(kw))){
                     found++;
-                    results.addView(searchCard("☑️ 目标",g.title,()->navigate("goals")),lp(-1,-2,10));
+                    results.addView(searchCard("目标",g.title,()->navigate("goals")),lp(-1,-2,10));
                 }
             }
             if(found==0)
@@ -1376,9 +1552,9 @@ public class MainActivity extends Activity {
     // ================= 设置 =================
     void showSettings(){
         LinearLayout col=new LinearLayout(this);
-        col.addView(tv("⚙️ 设置",26,TEXT,true));
+        col.addView(tv("设置",25,TEXT,true));
         LinearLayout mascotRow=new LinearLayout(this); mascotRow.setGravity(Gravity.CENTER);
-        mascotRow.addView(makeMascot(130,160,false));
+        mascotRow.addView(makeMascot(112,137,false));
         col.addView(mascotRow,lp(-1,-2,12));
         col.addView(tv("这是小白：白色圆脸、胖乎乎的。点它、拖它试试。",13,SUB,false),lp(-1,-2,2));
         // 模型选择
@@ -1423,7 +1599,7 @@ public class MainActivity extends Activity {
             card.addView(tv(pr.name,16,TEXT,true));
             card.addView(tv(pr.note,13,SUB,false),lp(-1,-2,4));
             if(!pr.keyUrl.isEmpty()){
-                TextView link=tv("👉 免费申请："+pr.keyUrl,13,ACCENT,false);
+                TextView link=tv("免费申请："+pr.keyUrl,13,ACCENT,false);
                 link.setOnClickListener(v->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(pr.keyUrl))));
                 card.addView(link,lp(-1,-2,6));
             }
@@ -1489,7 +1665,7 @@ public class MainActivity extends Activity {
             LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
             card.setBackground(round(CARD,18)); card.setPadding(dp(16),dp(14),dp(16),dp(14));
             card.addView(tv(slot[1],16,TEXT,true));
-            TextView link=tv("👉 申请："+slot[2],13,ACCENT,false);
+            TextView link=tv("申请："+slot[2],13,ACCENT,false);
             final String url=slot[2];
             link.setOnClickListener(v->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url))));
             card.addView(link,lp(-1,-2,6));
@@ -1507,7 +1683,7 @@ public class MainActivity extends Activity {
             ed.apply(); toast("API 配置已保存（仅存本地）");
         });
         col.addView(saveApi,lp(-1,-2,16));
-        col.addView(tv("关于：小白 v0.4.0。单个助手，界面与 Muse 一致（主聊天/动态/点子/目标/小白互联功能，更多：资源库/连接器/创建空间，旁聊），"
+        col.addView(tv("关于：小白 v0.4.1。单个助手，界面与 Muse 一致（主聊天/动态/点子/目标/小白互联功能，更多：资源库/连接器/创建空间，旁聊），"
             +"连接器直连微信/淘宝/京东/美团/支付宝/小红书/抖音/快手/微博/汽水音乐。"
             +"体验与架构为原创高仿实现，大脑是你自选的免费大模型。没填 Key 时把模型改成「演示模式」可先体验全部流程。",13,SUB,false),lp(-1,-2,16));
         setPage("settings",shell("设置",page(col),"chat"));
@@ -1518,7 +1694,7 @@ public class MainActivity extends Activity {
         if(Build.VERSION.SDK_INT>=23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED){
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},2);
-            toast("请先允许录音权限，再点 🎤");
+            toast("请先允许录音权限，再点麦克风");
             return;
         }
         if(!SpeechRecognizer.isRecognitionAvailable(this)){
@@ -1527,13 +1703,13 @@ public class MainActivity extends Activity {
                 callStatus.setText("这台手机没有可用的语音识别服务（华为无谷歌服务时常见）");
             return;
         }
-        if(forCall && callStatus!=null) callStatus.setText("🎤 请说话…");
+        if(forCall && callStatus!=null) callStatus.setText("请说话…");
         SpeechRecognizer sr=SpeechRecognizer.createSpeechRecognizer(this);
         Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"zh-CN");
         sr.setRecognitionListener(new RecognitionListener(){
-            public void onReadyForSpeech(Bundle p){ if(!forCall) toast("🎤 请说话…"); }
+            public void onReadyForSpeech(Bundle p){ if(!forCall) toast("请说话…"); }
             public void onBeginningOfSpeech(){}
             public void onRmsChanged(float v){}
             public void onBufferReceived(byte[] b){}
@@ -1607,9 +1783,9 @@ public class MainActivity extends Activity {
                     bmp.compress(Bitmap.CompressFormat.JPEG,80,baos);
                     pendingBitmap=bmp;
                     pendingImageBase64=Base64.encodeToString(baos.toByteArray(),Base64.NO_WRAP);
-                    runOnUiThread(()->toast("📎 图片已附上（也存入资源库），输入问题后点发送"));
+                    runOnUiThread(()->toast("图片已附上（也存入资源库），输入问题后点发送"));
                 }catch(Exception e){
-                    runOnUiThread(()->toast("⚠️ "+e.getMessage()));
+                    runOnUiThread(()->toast("出错了："+e.getMessage()));
                 }
             });
         } else if(requestCode==11){
@@ -1625,10 +1801,10 @@ public class MainActivity extends Activity {
                     String printable=text.replaceAll("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F]","");
                     store.addResource("file",name,
                         printable.length()>20000?printable.substring(0,20000)+"…":printable);
-                    runOnUiThread(()->{ toast("📄 已存入资源库："+name);
+                    runOnUiThread(()->{ toast("已存入资源库："+name);
                         if(pageId.equals("library")) showLibrary(); });
                 }catch(Exception e){
-                    runOnUiThread(()->toast("⚠️ "+e.getMessage()));
+                    runOnUiThread(()->toast("出错了："+e.getMessage()));
                 }
             });
         }

@@ -45,18 +45,18 @@ public class Tools {
     }
     public static String label(String name){
         switch(name){
-            case "time": return "🕐 查时间";
-            case "calc": return "🧮 计算";
-            case "weather": return "🌤 查天气";
-            case "fetch": return "🌐 抓网页";
-            case "note": return "📝 记笔记";
-            case "notes": return "📝 看笔记";
-            case "remind": return "⏰ 设定提醒";
-            case "remember": return "🧠 记住";
-            case "goal": return "🎯 新建目标";
-            case "connector_search": return "🔗 平台搜索";
-            case "connector_open": return "🔗 打开平台";
-            default: return "🔧 "+name;
+            case "time": return "查时间";
+            case "calc": return "计算";
+            case "weather": return "查天气";
+            case "fetch": return "抓网页";
+            case "note": return "记笔记";
+            case "notes": return "看笔记";
+            case "remind": return "设定提醒";
+            case "remember": return "记住";
+            case "goal": return "新建目标";
+            case "connector_search": return "平台搜索";
+            case "connector_open": return "打开平台";
+            default: return name;
         }
     }
 
@@ -119,7 +119,7 @@ public class Tools {
     public static void scheduleReminder(Context ctx, int minutes, String text){
         AlarmManager am = (AlarmManager)ctx.getSystemService(Context.ALARM_SERVICE);
         Intent i = new Intent(ctx, ReminderReceiver.class);
-        i.putExtra("title","⏰ 小白提醒"); i.putExtra("text",text);
+        i.putExtra("title","小白提醒"); i.putExtra("text",text);
         PendingIntent pi = PendingIntent.getBroadcast(ctx, (int)(System.currentTimeMillis()%100000),
             i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         long at = System.currentTimeMillis() + minutes*60_000L;

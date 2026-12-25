@@ -1,4 +1,4 @@
-# 🤍 小白（ning-assistant）v0.4.0
+# 小白（ning-assistant）v0.4.1
 
 **小白**是一个**界面与 Muse App 一致**的个人 AI 助手：**只有一个小白**（v0.4.0 起取消伙伴功能，更专注、更像 Muse 本身），左侧边栏（主聊天 / 动态 / 点子 / 目标 / 小白互联功能，更多：资源库 / 连接器 / 创建空间，旁聊）、简洁大方的浅色 UI（大留白、黑白灰 + 一处强调色、圆角卡片，可切深色）。预置多家**免费大模型**作为小白的大脑（设置里切换），填上你自己免费申请的 Key 就能用，零花费。
 
@@ -6,11 +6,14 @@
 
 > v0.4.0 变化：取消伙伴/协作项目/伙伴群聊；界面按 Muse App 截图复刻（顶栏头像+名字胶囊、电话+礼物胶囊、输入胶囊、底部五页签、侧边栏旁聊与更多区）；形象换成毛茸茸的白圆脸小白（用户提供的形象图处理，水印已裁掉）；新增语音通话、今日惊喜、资源库、创建空间、旁聊、搜索。连接器直连 10 个平台保留不变。
 
+
+> v0.4.1 整改（真机截图反馈）：形象换用用户提供的干净白底图重新抠图（无黑边残留，头像/空状态/悬浮/侧边栏/语音屏/启动图标 Logo 全部同源，各密度启动图标 + 自适应图标）；修复顶栏头像被电话/礼物胶囊遮挡与模型名被裁切（线性布局预留空间，模型名移至空状态居中显示）；空状态小白缩小并加问候语与建议；底部页签/侧边栏/顶栏/输入栏全部换成统一极简线条图标（选中黑色填充、未选中灰色描边），界面不再使用 emoji 图标；「+」菜单改为圆角底部弹窗；悬浮小白缩小并避开输入栏，瞌睡/爱心标记不越界；全页间距字号对齐打磨。
+
 > English: A high-fidelity, original re-implementation of the Muse-style assistant experience — single assistant 小白， chat-first UI replicating the Muse app (avatar+name pill top bar, phone+gift pill, input pill, 5-tab bar, sidebar with side chats), streaming, option buttons, long-term memory, goals, morning briefings, tool use, voice call, library, spaces, and connectors to 10 Chinese apps. Brain = your choice of free-tier LLM. Android app + Python core.
 
 ## 🎯 高仿对照：Muse 的能力 → 本项目实现
 
-| Muse 的体验 | 本项目 v0.4.0 实现 |
+| Muse 的体验 | 本项目 v0.4.1 实现 |
 |---|---|
 | 聊天优先、流式打字输出 | ✅ SSE 流式输出 + 打字机效果（演示模式亦模拟） |
 | 选项按钮（点选回复） | ✅ `[[OPTIONS: 甲 \| 乙]]` 协议，界面渲染为可点按钮 |

@@ -146,11 +146,11 @@ public class Store {
         List<FeedItem> out=new ArrayList<>();
         try{ JSONArray a=new JSONArray(prefs.getString("feed","[]"));
             for(int i=0;i<a.length();i++){ JSONObject o=a.getJSONObject(i);
-                FeedItem f=new FeedItem(o.optString("icon","📰"),o.optString("title"),o.optString("body"));
+                FeedItem f=new FeedItem(o.optString("icon",""),o.optString("title"),o.optString("body"));
                 f.id=o.optString("id",f.id); f.ts=o.optLong("ts"); out.add(f); }
         }catch(Exception ignored){}
         if(out.isEmpty()){
-            out.add(new FeedItem("🤍","欢迎来到小白","这里是你的动态：晨间简报、小白的留言、点子进展都会出现在这里。点左上角 ☰ 打开侧边栏，或直接和小白聊天吧。"));
+            out.add(new FeedItem("","欢迎来到小白","这里是你的动态：晨间简报、小白的留言、点子进展都会出现在这里。点左上角打开侧边栏，或直接和小白聊天吧。"));
             saveFeed(out);
         }
         return out;
