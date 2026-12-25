@@ -249,4 +249,22 @@ public class Store {
         for(String s:order){ if(sb.length()>0) sb.append(","); sb.append(s); }
         prefs.edit().putString("sidebar_order",sb.toString()).apply();
     }
+
+    // ---- 连接器状态 ----
+    public boolean connectorConnected(String id){
+        return prefs.getBoolean("connector_"+id,false);
+    }
+    public void setConnectorConnected(String id,boolean connected){
+        prefs.edit().putBoolean("connector_"+id,connected)
+            .putLong("connector_"+id+"_ts",System.currentTimeMillis()).apply();
+    }
+    public String connectedConnectorsText(){
+        StringBuilder sb=new StringBuilder();
+        for(Connectors.Service svc:Connectors.ALL)
+            if(connectorConnected(svc.id)){
+                if(sb.length()>0) sb.append("、");
+                sb.append(svc.name);
+            }
+        return sb.toString();
+    }
 }
