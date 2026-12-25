@@ -17,13 +17,39 @@ public class Store {
     public String providerId(){ return prefs.getString("provider","gemini"); }
     public String model(){
         String m = prefs.getString("model","");
-        if(m.isEmpty()) m = Providers.byId(providerId()).models[0];
+        Providers.Provider prov=Providers.byId(providerId());
+        boolean ok=false; for(String x:prov.models) if(x.equals(m)) ok=true;
+        if(!ok) m = prov.models[0];
         return m;
     }
     public void setModel(String providerId,String model){
-        prefs.edit().putString("provider",providerId).putString("model",model).apply();
+        prefs.edit().putString("provider",providerId).putString("model",model).commit();
     }
-    public String apiKey(String providerId){ return prefs.getString("key_"+providerId,""); }
+    /** 清洗粘贴的 Key：去首尾/内部空白换行、误带的 Bearer 前缀与引号。 */
+    public static String cleanKey(String raw){
+        if(raw==null) return "";
+        String k=raw.trim();
+        if(k.length()>=2 && ((k.startsWith("\"")&&k.endsWith("\""))||(k.startsWith("'")&&k.endsWith("'"))))
+            k=k.substring(1,k.length()-1).trim();
+        if(k.regionMatches(true,0,"Bearer ",0,7)) k=k.substring(7);
+        return k.replaceAll("\\s+","");
+    }
+    public static String maskedKey(String raw){
+        String k=cleanKey(raw);
+        if(k.isEmpty()) return "未保存";
+        return "已保存 ••••"+k.substring(Math.max(0,k.length()-4));
+    }
+    public String apiKey(String providerId){ return cleanKey(prefs.getString("key_"+providerId,"")); }
+    /** 服务商+模型+全部 Key 一次原子保存（commit 同步落盘），避免只存一半。 */
+    public boolean saveModelAndKeys(String providerId,String model,java.util.Map<String,String> keys){
+        android.content.SharedPreferences.Editor ed=prefs.edit();
+        ed.putString("provider",providerId).putString("model",model);
+        for(java.util.Map.Entry<String,String> e:keys.entrySet()){
+            if(e.getKey().equals("ollama_base")) ed.putString("ollama_base",e.getValue().trim());
+            else ed.putString("key_"+e.getKey(),cleanKey(e.getValue()));
+        }
+        return ed.commit();
+    }
 
     // ---- 长期记忆 ----
     public static class MemoryItem {

@@ -3,7 +3,8 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from ning.assistant import Assistant, default_assistant, load_assistant
-from ning.providers import PROVIDERS
+from ning.providers import (PROVIDERS, ChatClient, auth_header,
+                            clean_key, friendly_error, pref_key)
 from ning.memory import Memory, MAIN
 from ning.agent import run_agent, system_prompt, parse_options, parse_tool, strip_protocol
 from ning import tools as toolmod
@@ -233,3 +234,36 @@ class TestCli(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestKeyConfig(unittest.TestCase):
+    def test_catalog_complete(self):
+        self.assertEqual(set(PROVIDERS), {"gemini", "groq", "openrouter",
+                                          "siliconflow", "ollama", "mock"})
+        sf = PROVIDERS["siliconflow"].models
+        for m in ("Qwen/Qwen2.5-7B-Instruct", "Qwen/Qwen3-8B",
+                  "THUDM/glm-4-9b-chat",
+                  "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B"):
+            self.assertIn(m, sf)
+        self.assertTrue(all(m.endswith(":free")
+                            for m in PROVIDERS["openrouter"].models))
+        for p in PROVIDERS.values():
+            self.assertTrue(p.models, p.id)
+
+    def test_clean_key_and_header_mapping(self):
+        self.assertEqual(clean_key("  sk-abc \n"), "sk-abc")
+        self.assertEqual(clean_key("Bearer sk-abc"), "sk-abc")
+        self.assertEqual(clean_key('"sk-abc"'), "sk-abc")
+        self.assertEqual(clean_key("sk-a b\tc"), "sk-abc")
+        self.assertEqual(pref_key("siliconflow"), "key_siliconflow")
+        self.assertEqual(auth_header(" Bearer sk-x "), "Bearer sk-x")
+        # 保存端 pref_key 与请求头不重复 Bearer
+        c = ChatClient("siliconflow", "Qwen/Qwen2.5-7B-Instruct",
+                       api_key="Bearer sk-test")
+        self.assertEqual(c.api_key, "sk-test")
+        self.assertEqual(auth_header(c.api_key), "Bearer sk-test")
+
+    def test_friendly_errors(self):
+        self.assertIn("Key 无效", friendly_error("硅基流动", 401, "Token is invalid"))
+        self.assertIn("模型不存在", friendly_error("Groq", 404))
+        self.assertIn("限流", friendly_error("Gemini", 429))

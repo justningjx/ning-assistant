@@ -11,34 +11,64 @@ class Provider:
 PROVIDERS = {
  "gemini": Provider("gemini","Google Gemini（免费额度）",
    "https://generativelanguage.googleapis.com/v1beta/openai",
-   ["gemini-2.0-flash","gemini-2.0-flash-lite","gemini-2.5-flash"],
+   ["gemini-2.0-flash","gemini-2.0-flash-lite","gemini-2.5-flash","gemini-2.5-flash-lite"],
    "GEMINI_API_KEY","https://aistudio.google.com/apikey","AI Studio 免费申请，有每日免费额度"),
  "groq": Provider("groq","Groq（免费额度，速度快）",
    "https://api.groq.com/openai/v1",
-   ["llama-3.3-70b-versatile","llama-3.1-8b-instant","qwen-qwq-32b"],
+   ["llama-3.3-70b-versatile","openai/gpt-oss-120b","openai/gpt-oss-20b","llama-3.1-8b-instant","qwen/qwen3-32b"],
    "GROQ_API_KEY","https://console.groq.com/keys","注册即有免费额度"),
  "openrouter": Provider("openrouter","OpenRouter（免费模型）",
    "https://openrouter.ai/api/v1",
-   ["meta-llama/llama-3.3-70b-instruct:free","deepseek/deepseek-r1:free","google/gemma-3-27b-it:free"],
+   ["meta-llama/llama-3.3-70b-instruct:free","deepseek/deepseek-r1:free","deepseek/deepseek-r1-0528:free","google/gemma-3-27b-it:free","openai/gpt-oss-120b:free","qwen/qwen3-8b:free"],
    "OPENROUTER_API_KEY","https://openrouter.ai/keys","带 :free 后缀的模型免费（有速率限制）"),
  "siliconflow": Provider("siliconflow","硅基流动 SiliconFlow（免费模型）",
    "https://api.siliconflow.cn/v1",
-   ["Qwen/Qwen2.5-7B-Instruct","THUDM/glm-4-9b-chat","deepseek-ai/DeepSeek-R1-Distill-Qwen-7B"],
+   ["Qwen/Qwen2.5-7B-Instruct","Qwen/Qwen3-8B","THUDM/glm-4-9b-chat","THUDM/GLM-4-9B-0414","THUDM/GLM-Z1-9B-0414","deepseek-ai/DeepSeek-R1-Distill-Qwen-7B","deepseek-ai/DeepSeek-R1-0528-Qwen3-8B","Qwen/Qwen2.5-Coder-7B-Instruct","internlm/internlm2_5-7b-chat"],
    "SILICONFLOW_API_KEY","https://cloud.siliconflow.cn/account/ak","小参数模型免费，国内直连"),
  "ollama": Provider("ollama","Ollama 本地模型（完全免费）",
    "http://localhost:11434/v1",
-   ["llama3.2","qwen2.5:7b","deepseek-r1:7b"],
+   ["llama3.2","qwen2.5:7b","qwen3:8b","deepseek-r1:7b","gemma3:4b"],
    "","","本机运行，无需 Key，先 ollama pull 模型", needs_key=False),
  "mock": Provider("mock","演示模式（离线模拟）","",["demo"],
    "","","不联网，验证流程用", needs_key=False),
 }
+
+def clean_key(raw):
+    """清洗粘贴的 Key：去空白/换行、误带的 Bearer 前缀与引号（与安卓端一致）。"""
+    k = (raw or "").strip()
+    if len(k) >= 2 and k[0] == k[-1] and k[0] in "\"'":
+        k = k[1:-1].strip()
+    if k.lower().startswith("bearer "):
+        k = k[7:]
+    return re.sub(r"\s+", "", k)
+
+def pref_key(provider_id):
+    """安卓端 SharedPreferences 里存 Key 的键名（存/读必须一致）。"""
+    return "key_" + provider_id
+
+def auth_header(api_key):
+    return "Bearer " + (clean_key(api_key) or "ollama")
+
+def friendly_error(provider_name, code, detail=""):
+    detail = re.sub(r"\s+", " ", detail or "").strip()[:160]
+    if code in (401, 403):
+        head = f"Key 无效或填错了（{provider_name} 不认这个 Key）。重新粘贴该服务商官网申请的 Key，再测试连接。"
+    elif code == 404:
+        head = f"模型不存在或已下线（{provider_name}）。换一个模型再试。"
+    elif code == 429:
+        head = f"免费额度限流了（{provider_name}）。等一会儿再试，或换一家免费模型。"
+    elif code >= 500:
+        head = f"{provider_name} 服务器暂时出问题了，过一会儿再试。"
+    else:
+        head = f"{provider_name} 请求失败（HTTP {code}）。"
+    return head + (f"\n（详情：{detail}）" if detail else "")
 
 class ChatClient:
     """统一聊天客户端：给定服务商+模型+Key 即可对话。"""
     def __init__(self, provider_id, model, api_key=None, base_url=None, timeout=120):
         self.provider = PROVIDERS[provider_id]
         self.model = model
-        self.api_key = api_key or os.environ.get(self.provider.env_key, "")
+        self.api_key = clean_key(api_key or os.environ.get(self.provider.env_key, ""))
         self.base_url = (base_url or self.provider.base_url).rstrip("/")
         self.timeout = timeout
 
@@ -72,10 +102,10 @@ class ChatClient:
         body = json.dumps({"model": self.model, "messages": messages}).encode()
         req = urllib.request.Request(self.base_url + "/chat/completions", data=body,
             headers={"Content-Type":"application/json",
-                     "Authorization": f"Bearer {self.api_key or 'ollama'}"})
+                     "Authorization": auth_header(self.api_key)})
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 data = json.loads(r.read().decode())
         except urllib.error.HTTPError as e:
-            raise RuntimeError(f"{self.provider.name} 请求失败 HTTP {e.code}: {e.read().decode(errors='ignore')[:300]}")
+            raise RuntimeError(friendly_error(self.provider.name, e.code, e.read().decode(errors="ignore")))
         return data["choices"][0]["message"]["content"]

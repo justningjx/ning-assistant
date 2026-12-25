@@ -48,7 +48,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * 小白 v0.4.1 —— 单个助手，界面与 Muse App 一致：
+ * 小白 v0.4.2 —— 单个助手，界面与 Muse App 一致：
  * 主聊天 / 动态 / 点子 / 目标 / 小白互联功能，更多：资源库 / 连接器 / 创建空间，旁聊。
  * 连接器直连微信/淘宝/京东/美团/支付宝/小红书/抖音/快手/微博/汽水音乐。
  * 体验与架构为原创高仿实现，大脑是用户自选的免费大模型。
@@ -371,21 +371,21 @@ public class MainActivity extends Activity {
         panelRoot.addView(panelScroll,new LinearLayout.LayoutParams(-1,0,1));
         // 底部：设置 / 搜索 / 新旁聊
         LinearLayout bottom=new LinearLayout(this); bottom.setGravity(Gravity.CENTER_VERTICAL);
-        bottom.setPadding(dp(18),dp(8),dp(14),dp(18));
-        FrameLayout gear=circleIconBtn("gear",CARD,46,23);
+        bottom.setPadding(dp(20),dp(10),dp(16),dp(22));
+        FrameLayout gear=circleIconBtn("gear",CARD,56,27);
         gear.setOnClickListener(v->navigate("settings"));
         bottom.addView(gear);
         LinearLayout searchPill=new LinearLayout(this); searchPill.setGravity(Gravity.CENTER_VERTICAL);
-        searchPill.setBackground(round(CARD,26)); searchPill.setPadding(dp(18),dp(12),dp(18),dp(12));
-        searchPill.addView(icon("search",19,SUB,false));
-        TextView searchLab=tv("搜索",16,SUB,false);
+        searchPill.setBackground(round(CARD,28)); searchPill.setPadding(dp(20),dp(16),dp(20),dp(16));
+        searchPill.addView(icon("search",22,TEXT,false));
+        TextView searchLab=tv("搜索",17,SUB,false);
         LinearLayout.LayoutParams sll=new LinearLayout.LayoutParams(-2,-2); sll.leftMargin=dp(8);
         searchPill.addView(searchLab,sll);
         searchPill.setOnClickListener(v->navigate("search"));
         LinearLayout.LayoutParams spp=new LinearLayout.LayoutParams(0,-2,1);
-        spp.leftMargin=dp(10); spp.rightMargin=dp(10);
+        spp.leftMargin=dp(12); spp.rightMargin=dp(12);
         bottom.addView(searchPill,spp);
-        FrameLayout compose=circleIconBtn("compose",CARD,46,22);
+        FrameLayout compose=circleIconBtn("compose",CARD,56,26);
         compose.setOnClickListener(v->{ conv=store.newSideChat(); showChat(); toast("新旁聊开始了"); });
         bottom.addView(compose);
         panelRoot.addView(bottom);
@@ -467,10 +467,7 @@ public class MainActivity extends Activity {
         chatScroll.addView(chatMsgs);
         FrameLayout chatFrame=new FrameLayout(this);
         chatFrame.addView(chatScroll,new FrameLayout.LayoutParams(-1,-1));
-        chatMascot=makeMascot(48,59,true);
-        FrameLayout.LayoutParams mlp=new FrameLayout.LayoutParams(dp(48),dp(59));
-        mlp.gravity=Gravity.BOTTOM|Gravity.END; mlp.rightMargin=dp(14); mlp.bottomMargin=dp(14);
-        chatFrame.addView(chatMascot,mlp);
+        chatMascot=null; // v0.4.2：按用户要求去掉右下角悬浮小白
         root.addView(chatFrame,new LinearLayout.LayoutParams(-1,0,1));
         if(conv.messages.isEmpty()){
             LinearLayout hero=new LinearLayout(this); hero.setOrientation(LinearLayout.VERTICAL);
@@ -627,13 +624,8 @@ public class MainActivity extends Activity {
         if(!mine){
             LinearLayout head=new LinearLayout(this); head.setGravity(Gravity.CENTER_VERTICAL);
             head.addView(XiaobaiView.avatarView(this,26));
-            TextView w=tv("  "+who,12,SUB,true);
-            head.addView(w);
             wrap.addView(head);
-        } else {
-            TextView w=tv(who,12,SUB,true); w.setGravity(Gravity.END);
-            wrap.addView(w);
-        }
+        } // 用户气泡不加「我」标签（与 Muse 一致）
         TextView bubble=tv("",16,TEXT,false);
         bubble.setText(Markdown.render(text));
         bubble.setMovementMethod(LinkMovementMethod.getInstance());
@@ -1559,7 +1551,7 @@ public class MainActivity extends Activity {
         col.addView(tv("这是小白：白色圆脸、胖乎乎的。点它、拖它试试。",13,SUB,false),lp(-1,-2,2));
         // 模型选择
         col.addView(tv("小白的大脑（免费模型）",17,TEXT,true),lp(-1,-2,24));
-        col.addView(tv("选一家免费模型作为小白的大脑。下面几家都有免费额度，点链接申请 Key 后粘贴保存。Key 只存在你的手机本地。",14,SUB,false),lp(-1,-2,6));
+        col.addView(tv("先选「服务商」（硅基流动、Gemini、Groq、OpenRouter、Ollama、演示模式都在这里），再选该服务商下面的「模型」。填好 Key 后点下方「保存全部配置」一次保存，再点「测试连接」确认。Key 只存在你的手机本地。",14,SUB,false),lp(-1,-2,6));
         Spinner provSpin=new Spinner(this);
         String[] provNames=new String[Providers.ALL.length];
         for(int i=0;i<Providers.ALL.length;i++) provNames[i]=Providers.ALL[i].name;
@@ -1569,8 +1561,9 @@ public class MainActivity extends Activity {
             Providers.Provider pr=Providers.ALL[provSpin.getSelectedItemPosition()];
             modelSpin.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,pr.models));
         };
+        final boolean[] initializing={true};
         provSpin.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
-            public void onItemSelected(AdapterView<?> a,View v,int i,long l){ fillModels.run(); }
+            public void onItemSelected(AdapterView<?> a,View v,int i,long l){ if(!initializing[0]) fillModels.run(); }
             public void onNothingSelected(AdapterView<?> a){}
         });
         for(int i=0;i<Providers.ALL.length;i++)
@@ -1579,19 +1572,15 @@ public class MainActivity extends Activity {
         Providers.Provider curProv=Providers.byId(store.providerId());
         for(int i=0;i<curProv.models.length;i++)
             if(curProv.models[i].equals(store.model())) modelSpin.setSelection(i);
+        initializing[0]=false;
         col.addView(tv("服务商",14,SUB,true),lp(-1,-2,14)); col.addView(provSpin,lp(-1,-2,6));
         col.addView(tv("模型",14,SUB,true),lp(-1,-2,14)); col.addView(modelSpin,lp(-1,-2,6));
-        Button saveModel=btn("保存模型选择",PRIMARY,ON_PRIMARY);
-        saveModel.setOnClickListener(v->{
-            Providers.Provider pr=Providers.ALL[provSpin.getSelectedItemPosition()];
-            String model=pr.models[Math.max(0,modelSpin.getSelectedItemPosition())];
-            store.setModel(pr.id,model);
-            toast("小白的大脑已切换："+pr.name+" / "+model);
-        });
-        col.addView(saveModel,lp(-1,-2,16));
+        TextView currentLab=tv("当前已保存："+Providers.byId(store.providerId()).name+" / "+store.model(),13,SUB,false);
+        col.addView(currentLab,lp(-1,-2,12));
         // Keys
         col.addView(tv("免费模型 Key",17,TEXT,true),lp(-1,-2,26));
         Map<String,EditText> fields=new HashMap<>();
+        Map<String,TextView> keyStatus=new HashMap<>();
         for(Providers.Provider pr:Providers.ALL){
             if(pr.id.equals("mock")) continue;
             LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
@@ -1614,19 +1603,48 @@ public class MainActivity extends Activity {
                 key.setText(store.apiKey(pr.id));
                 fields.put(pr.id,key);
                 card.addView(key,lp(-1,-2,10));
+                TextView st=tv(Store.maskedKey(store.apiKey(pr.id)),12,SUB,false);
+                keyStatus.put(pr.id,st);
+                card.addView(st,lp(-1,-2,6));
             }
             col.addView(card,lp(-1,-2,14));
         }
-        Button save=btn("保存 Key",PRIMARY,ON_PRIMARY);
-        save.setOnClickListener(v->{
-            android.content.SharedPreferences.Editor ed=store.prefs.edit();
-            for(Map.Entry<String,EditText> e:fields.entrySet()){
-                if(e.getKey().equals("ollama_base")) ed.putString("ollama_base",e.getValue().getText().toString().trim());
-                else ed.putString("key_"+e.getKey(),e.getValue().getText().toString().trim());
-            }
-            ed.apply(); toast("已保存，去和小白聊天吧");
-        });
+        TextView testResult=tv("",14,SUB,false);
+        Runnable saveAll=()->{
+            Providers.Provider pr=Providers.ALL[provSpin.getSelectedItemPosition()];
+            String model=pr.models[Math.max(0,modelSpin.getSelectedItemPosition())];
+            Map<String,String> vals=new HashMap<>();
+            for(Map.Entry<String,EditText> e:fields.entrySet())
+                vals.put(e.getKey(),e.getValue().getText().toString());
+            boolean ok=store.saveModelAndKeys(pr.id,model,vals);
+            // 回读校验并刷新状态（只显示尾号，不露完整 Key）
+            for(Map.Entry<String,TextView> e:keyStatus.entrySet())
+                e.getValue().setText(Store.maskedKey(store.apiKey(e.getKey())));
+            currentLab.setText("当前已保存："+Providers.byId(store.providerId()).name+" / "+store.model());
+            if(ok) toast("已保存全部配置："+pr.name+" / "+model);
+            else toast("保存失败，请重试");
+        };
+        Button save=btn("保存全部配置（服务商+模型+Key）",PRIMARY,ON_PRIMARY);
+        save.setOnClickListener(v->saveAll.run());
         col.addView(save,lp(-1,-2,20));
+        Button test=btn("测试连接",CARD,TEXT);
+        test.setOnClickListener(v->{
+            saveAll.run();
+            test.setEnabled(false); test.setText("正在测试连接…");
+            testResult.setText("正在用当前服务商+模型+Key 发一条测试请求…");
+            io.execute(()->{
+                try{
+                    String r=ChatClient.testConnection(store);
+                    runOnUiThread(()->{ test.setEnabled(true); test.setText("测试连接");
+                        testResult.setText(r); toast("连接成功"); });
+                }catch(Exception e){
+                    runOnUiThread(()->{ test.setEnabled(true); test.setText("测试连接");
+                        testResult.setText(e.getMessage()); });
+                }
+            });
+        });
+        col.addView(test,lp(-1,-2,12));
+        col.addView(testResult,lp(-1,-2,10));
         // 外观
         col.addView(tv("外观与互动",17,TEXT,true),lp(-1,-2,26));
         CheckBox darkBox=new CheckBox(this);
@@ -1683,7 +1701,7 @@ public class MainActivity extends Activity {
             ed.apply(); toast("API 配置已保存（仅存本地）");
         });
         col.addView(saveApi,lp(-1,-2,16));
-        col.addView(tv("关于：小白 v0.4.1。单个助手，界面与 Muse 一致（主聊天/动态/点子/目标/小白互联功能，更多：资源库/连接器/创建空间，旁聊），"
+        col.addView(tv("关于：小白 v0.4.2。单个助手，界面与 Muse 一致（主聊天/动态/点子/目标/小白互联功能，更多：资源库/连接器/创建空间，旁聊），"
             +"连接器直连微信/淘宝/京东/美团/支付宝/小红书/抖音/快手/微博/汽水音乐。"
             +"体验与架构为原创高仿实现，大脑是你自选的免费大模型。没填 Key 时把模型改成「演示模式」可先体验全部流程。",13,SUB,false),lp(-1,-2,16));
         setPage("settings",shell("设置",page(col),"chat"));

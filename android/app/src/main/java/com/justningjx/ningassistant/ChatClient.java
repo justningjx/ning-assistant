@@ -81,10 +81,13 @@ public class ChatClient {
         c.setRequestProperty("Content-Type","application/json");
         c.setRequestProperty("Authorization","Bearer "+(key.isEmpty()?"ollama":key));
         try(OutputStream os=c.getOutputStream()){ os.write(body.toString().getBytes(StandardCharsets.UTF_8)); }
-        int code = c.getResponseCode();
+        catch(java.io.IOException e){ throw new Exception(friendlyNetwork(prov,e)); }
+        int code;
+        try{ code = c.getResponseCode(); }
+        catch(java.io.IOException e){ throw new Exception(friendlyNetwork(prov,e)); }
         if(code>=400){
             String resp = new String(readAll(c.getErrorStream()), StandardCharsets.UTF_8);
-            throw new Exception(prov.name+" 请求失败 HTTP "+code+"："+resp.substring(0,Math.min(300,resp.length())));
+            throw new Exception(friendlyError(prov,code,resp));
         }
         String type = c.getContentType()==null?"":c.getContentType();
         if(!type.contains("text/event-stream")){
@@ -117,6 +120,51 @@ public class ChatClient {
     }
 
 
+
+    public static String friendlyError(Providers.Provider prov,int code,String resp){
+        String detail=resp==null?"":resp.replaceAll("\\s+"," ").trim();
+        if(detail.length()>160) detail=detail.substring(0,160)+"…";
+        String head;
+        if(code==401||code==403) head="Key 无效或填错了（"+prov.name+" 不认这个 Key）。请到设置里重新粘贴该服务商官网申请的 Key，再点「测试连接」。注意别把别的平台的 Key 填进来。";
+        else if(code==404) head="模型不存在或已下线（"+prov.name+"）。请到设置里换一个模型再试。";
+        else if(code==429) head="免费额度限流了（"+prov.name+" 请求太频繁或今日免费额度用完）。等一会儿再试，或换一家免费模型。";
+        else if(code==400) head="请求被拒绝（"+prov.name+" 参数或模型不匹配）。换个模型试试。";
+        else if(code>=500) head=prov.name+" 服务器暂时出问题了，过一会儿再试。";
+        else head=prov.name+" 请求失败（HTTP "+code+"）。";
+        return head+(detail.isEmpty()?"":"\n（详情："+detail+"）");
+    }
+    public static String friendlyNetwork(Providers.Provider prov,Exception e){
+        return "连不上 "+prov.name+"（网络问题）。检查手机网络；Gemini/Groq/OpenRouter 在国内可能需要代理，硅基流动可直连。"
+            +"\n（详情："+e.getClass().getSimpleName()+"）";
+    }
+    /** 测试连接：用当前保存的服务商+模型+Key 发一条最小请求。成功返回说明，失败抛友好错误。 */
+    public static String testConnection(Store store) throws Exception {
+        Providers.Provider prov=Providers.byId(store.providerId());
+        if(prov.id.equals("mock")) return "演示模式可用（离线模拟，不联网）。";
+        String key=store.apiKey(prov.id);
+        if(prov.needsKey && key.isEmpty())
+            throw new Exception("还没填 "+prov.name+" 的 Key。粘贴后点「保存全部配置」，再测试连接。");
+        String base=prov.id.equals("ollama")?store.prefs.getString("ollama_base",prov.base):prov.base;
+        JSONObject body=new JSONObject().put("model",store.model())
+            .put("messages",new JSONArray().put(new JSONObject().put("role","user").put("content","ping")))
+            .put("stream",false).put("max_tokens",1);
+        HttpURLConnection c=(HttpURLConnection)new URL(base+"/chat/completions").openConnection();
+        c.setRequestMethod("POST"); c.setConnectTimeout(15000); c.setReadTimeout(60000);
+        c.setDoOutput(true);
+        c.setRequestProperty("Content-Type","application/json");
+        c.setRequestProperty("Authorization","Bearer "+(key.isEmpty()?"ollama":key));
+        try(OutputStream os=c.getOutputStream()){ os.write(body.toString().getBytes(StandardCharsets.UTF_8)); }
+        catch(java.io.IOException e){ throw new Exception(friendlyNetwork(prov,e)); }
+        int code;
+        try{ code=c.getResponseCode(); }
+        catch(java.io.IOException e){ throw new Exception(friendlyNetwork(prov,e)); }
+        if(code>=400){
+            String resp=new String(readAll(c.getErrorStream()),StandardCharsets.UTF_8);
+            throw new Exception(friendlyError(prov,code,resp));
+        }
+        readAll(c.getInputStream());
+        return "连接成功："+prov.name+" / "+store.model()+" 可以用了。";
+    }
 
     static String mockReply(List<String[]> history, OnToken onToken) throws Exception {
         String last = history.isEmpty()?"":history.get(history.size()-1)[1];

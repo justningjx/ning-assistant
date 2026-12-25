@@ -1,4 +1,4 @@
-# 小白（ning-assistant）v0.4.1
+# 小白（ning-assistant）v0.4.2
 
 **小白**是一个**界面与 Muse App 一致**的个人 AI 助手：**只有一个小白**（v0.4.0 起取消伙伴功能，更专注、更像 Muse 本身），左侧边栏（主聊天 / 动态 / 点子 / 目标 / 小白互联功能，更多：资源库 / 连接器 / 创建空间，旁聊）、简洁大方的浅色 UI（大留白、黑白灰 + 一处强调色、圆角卡片，可切深色）。预置多家**免费大模型**作为小白的大脑（设置里切换），填上你自己免费申请的 Key 就能用，零花费。
 
@@ -9,11 +9,13 @@
 
 > v0.4.1 整改（真机截图反馈）：形象换用用户提供的干净白底图重新抠图（无黑边残留，头像/空状态/悬浮/侧边栏/语音屏/启动图标 Logo 全部同源，各密度启动图标 + 自适应图标）；修复顶栏头像被电话/礼物胶囊遮挡与模型名被裁切（线性布局预留空间，模型名移至空状态居中显示）；空状态小白缩小并加问候语与建议；底部页签/侧边栏/顶栏/输入栏全部换成统一极简线条图标（选中黑色填充、未选中灰色描边），界面不再使用 emoji 图标；「+」菜单改为圆角底部弹窗；悬浮小白缩小并避开输入栏，瞌睡/爱心标记不越界；全页间距字号对齐打磨。
 
+> v0.4.2 修复（真机反馈）：模型配置改为「保存全部配置」一次原子保存服务商+模型+全部 Key（此前两个保存按钮分开，容易只存一半），粘贴 Key 自动清洗空白/换行/误带 Bearer 前缀/引号，保存后回读显示「已保存 ••••尾号」；新增「测试连接」按钮与友好错误提示（401=Key 无效、404=模型不存在、429=免费限流、网络问题单独说明，不再甩原始 JSON）；补全各服务商免费模型目录（硅基流动 9 个含 Qwen3-8B/GLM-4-9B-0414/DeepSeek-R1-0528-Qwen3-8B 等，Groq/OpenRouter/Gemini/Ollama 同步扩充）；去掉聊天屏右下角悬浮小白；用户气泡去掉「我」标签；侧边栏底部设置/搜索/新建三件套按 Muse 截图对齐尺寸与线条图标。
+
 > English: A high-fidelity, original re-implementation of the Muse-style assistant experience — single assistant 小白， chat-first UI replicating the Muse app (avatar+name pill top bar, phone+gift pill, input pill, 5-tab bar, sidebar with side chats), streaming, option buttons, long-term memory, goals, morning briefings, tool use, voice call, library, spaces, and connectors to 10 Chinese apps. Brain = your choice of free-tier LLM. Android app + Python core.
 
 ## 🎯 高仿对照：Muse 的能力 → 本项目实现
 
-| Muse 的体验 | 本项目 v0.4.1 实现 |
+| Muse 的体验 | 本项目 v0.4.2 实现 |
 |---|---|
 | 聊天优先、流式打字输出 | ✅ SSE 流式输出 + 打字机效果（演示模式亦模拟） |
 | 选项按钮（点选回复） | ✅ `[[OPTIONS: 甲 \| 乙]]` 协议，界面渲染为可点按钮 |
@@ -52,7 +54,7 @@
 - **创建空间**：描述想要的小页面，小白生成 HTML 存本地随时打开
 - **旁聊**：独立会话，互不串话
 - **搜索**：聊天/旁聊/记忆/资源/空间/目标一搜直达
-- **免费模型开箱配置**：Gemini、Groq、OpenRouter 免费模型、硅基流动免费模型、Ollama 本地模型，另有离线演示模式（可体验工具/记忆/选项全流程）
+- **免费模型开箱配置**：Gemini、Groq、OpenRouter 免费模型（:free）、硅基流动免费模型（Qwen/Qwen2.5-7B-Instruct、Qwen/Qwen3-8B、THUDM/glm-4-9b-chat 等 9 个）、Ollama 本地模型，设置里一键保存全部配置并可测试连接，另有离线演示模式（可体验工具/记忆/选项全流程）
 - **隐私**：Key 与记忆只存在手机/电脑本地，仓库里没有任何真实 Key
 
 ## 📱 安卓 App
