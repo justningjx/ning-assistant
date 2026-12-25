@@ -25,7 +25,7 @@ public class Store {
             }catch(Exception ignored){}
         }
         list.addAll(Arrays.asList(
-            new Providers.Partner("小宁","🌟","全能助手","温暖聪明，像朋友一样帮忙。先做事、后汇报；能自己查的先查，不把问题甩回给用户；回答简洁有用。","gemini","gemini-2.0-flash"),
+            new Providers.Partner("小白","🌟","全能助手","温暖聪明，像朋友一样帮忙。先做事、后汇报；能自己查的先查，不把问题甩回给用户；回答简洁有用。","gemini","gemini-2.0-flash"),
             new Providers.Partner("策划师","🧭","任务规划","把大任务拆成清晰步骤，排出优先级，给出可执行计划。","groq","llama-3.3-70b-versatile"),
             new Providers.Partner("写手","✍️","文案写作","文笔好，擅长公众号、小红书、邮件和汇报，风格可盐可甜。","siliconflow","Qwen/Qwen2.5-7B-Instruct"),
             new Providers.Partner("审校","🔍","审查把关","挑错、查逻辑、给修改建议，建设性地不留情面。","openrouter","meta-llama/llama-3.3-70b-instruct:free"),
@@ -219,7 +219,7 @@ public class Store {
                 f.id=o.optString("id",f.id); f.ts=o.optLong("ts"); out.add(f); }
         }catch(Exception ignored){}
         if(out.isEmpty()){
-            out.add(new FeedItem("🌟","欢迎来到 Ning","这里是你的动态：晨间简报、协作项目完成、伙伴留言都会出现在这里。去「伙伴」页创建属于你的多个 Ning，让他们互相沟通、协作办公吧。"));
+            out.add(new FeedItem("🌟","欢迎来到小白","这里是你的动态：晨间简报、协作项目完成、伙伴留言都会出现在这里。去「伙伴」页创建属于你的多个小白，让他们互相沟通、协作办公吧。"));
             saveFeed(out);
         }
         return out;
