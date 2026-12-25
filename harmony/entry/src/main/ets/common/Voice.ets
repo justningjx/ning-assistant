@@ -25,6 +25,17 @@ export class VoiceSpeaker {
       return false;
     }
   }
+  private pending: number = 0;
+  private queueDone: (() => void) | null = null;
+  /** v0.7.0 通话逐句早播：分句排队朗读，全部说完才回调（再恢复聆听）。 */
+  speakQueued(text: string, onAllDone: () => void): void {
+    this.queueDone = onAllDone;
+    this.pending++;
+    this.speak(text, () => {
+      this.pending--;
+      if (this.pending <= 0 && this.queueDone) { const cb = this.queueDone; this.queueDone = null; cb(); }
+    });
+  }
   speak(text: string, onDone: () => void): void {
     if (!this.engine) { onDone(); return; }
     const clean: string = text.replace(/[*#`>\[\]]/g, '').trim();
@@ -51,7 +62,7 @@ export async function recognizeOnce(onText: (text: string) => void): Promise<voi
   try {
     engine = await speechRecognizer.createEngine({
       language: 'zh-CN', online: 1,
-      extraParams: { 'recognitionMode': 0, 'vadBegin': 2000, 'vadEnd': 3000 }
+      extraParams: { 'recognitionMode': 0, 'vadBegin': 1000, 'vadEnd': 800 }
     });
     engine.setListener({
       onStart: (sessionId: string, eventMessage: string) => {},

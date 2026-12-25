@@ -287,10 +287,24 @@ struct ChatView: View {
         Task { @MainActor in
             var history = store.messages
             var final = ""
+            var spokenPrefix = ""   // v0.7.0 通话逐句早播已说部分
             for _ in 0..<3 {   // 工具循环最多 3 轮
                 do {
                     let reply = try await ChatClient.stream(store: store, history: history) { delta in
                         streamingText = delta
+                        if inCall {
+                            let clean = ToolParser.stripProtocol(delta)
+                            if clean.hasPrefix(spokenPrefix) {
+                                let rest = String(clean.dropFirst(spokenPrefix.count))
+                                if let cut = rest.lastIndex(where: { "。！？\n".contains($0) })
+                                    ?? (spokenPrefix.isEmpty && rest.count >= 12
+                                        ? rest.lastIndex(where: { "，、；：".contains($0) }) : nil) {
+                                    let clause = String(rest[...cut])
+                                    spokenPrefix += clause
+                                    voice.speakQueued(clause)
+                                }
+                            }
+                        }
                     }
                     if let call = ToolParser.parse(reply) {
                         status = Tools.statusText(call)
@@ -314,7 +328,12 @@ struct ChatView: View {
             busy = false
             status = ""
             streamingText = ""
-            if inCall { voice.speak(final) }
+            if inCall {
+                // 只补说早播没说完的剩余部分
+                let rest = final.hasPrefix(spokenPrefix)
+                    ? String(final.dropFirst(spokenPrefix.count)) : (spokenPrefix.isEmpty ? final : "")
+                if !rest.isEmpty { voice.speakQueued(rest) }
+            }
         }
     }
 }

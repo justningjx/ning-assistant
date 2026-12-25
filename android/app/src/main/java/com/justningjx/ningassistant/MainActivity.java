@@ -1159,6 +1159,7 @@ public class MainActivity extends Activity {
         }
         if(!pageId.equals("chat")) showChat(); // 悬浮层叠在聊天界面上方
         callActive=true; callMuted=false; callExpanded=true;
+        ChatClient.voiceFast=true; ChatClient.warmUp(store,true); // v0.7.0 进通话预热聊天+转写连接
         geminiSuspendedByMute=false;
         setCallState("思考中");
         buildCallOverlay();
@@ -1308,7 +1309,7 @@ public class MainActivity extends Activity {
         callMuted=false; geminiSuspendedByMute=false;
     }
     void endCall(){
-        callActive=false; callEpoch++;
+        callActive=false; callEpoch++; ChatClient.voiceFast=false; earlySpeakSink=null;
         synchronized(callThreads){
             for(Thread t:new ArrayList<>(callThreads)) t.interrupt();
         }
@@ -1399,12 +1400,19 @@ public class MainActivity extends Activity {
             public void onSegment(byte[] wav){ vadTurn(wav); }
             public void onLevel(float lv){}
             public void onError(String msg){ runOnUiThread(()->toast(msg)); }
+            public void onBargeIn(){ // v0.7.0 打断即停：停朗读+取消模型，收音已自动续上
+                callEpoch++; ChatClient.cancelActive(); earlySpeakSink=null;
+                if(speaker!=null) speaker.stop();
+                vadBusy=false;
+                runOnUiThread(()->{ setMascotState(XiaobaiView.State.LISTENING); setCallState("聆听中"); });
+            }
         });
+        vadListener.setBargeIn(true);
         vadListener.start();
         // 进通话先开口打招呼，让用户确认小白能说话（系统语音优先，云端兜底）
         if(vadListener!=null) vadListener.setPaused(true);
         io.execute(()->{
-            if(speaker!=null) speaker.speakBlocking("你好，我是小白，直接说话就行。",callSpeakListener());
+            if(speaker!=null) speaker.speakBlocking("你好，直接说就行。",callSpeakListener());
             if(callActive && vadListener!=null){
                 vadListener.setPaused(callMuted);
                 runOnUiThread(()->setCallState("聆听中"));
@@ -1441,6 +1449,13 @@ public class MainActivity extends Activity {
             int cut=-1;
             for(int i=0;i<rest.length();i++){ char ch=rest.charAt(i);
                 if(ch=='。'||ch=='！'||ch=='？'||ch=='\n') cut=i; }
+            // v0.7.0 首句优先：还没等到句号，先按逗号分句开口（首分句≥8字），
+            // 不等整句生成完；攒够24字无标点也先说，避免长句憋着不出声。
+            if(cut<0 && spoken.length()==0 && rest.length()>=12){
+                for(int i=8;i<rest.length();i++){ char ch=rest.charAt(i);
+                    if(ch=='，'||ch=='、'||ch=='；'||ch=='：') cut=i; }
+            }
+            if(cut<0 && rest.length()>=28) cut=27;
             if(cut<0) return;
             String sentence=rest.substring(0,cut+1).trim();
             spoken.append(rest.substring(0,cut+1));
@@ -1525,18 +1540,20 @@ public class MainActivity extends Activity {
         Thread worker=new Thread(()->{
             try{
                 String display;
+                EarlySpeaker early=new EarlySpeaker(epoch); // v0.7.0 系统识别通话也逐句早播
                 try{
+                    earlySpeakSink=early::accept;
                     String out=agentLoop(c,null,null,()->epoch!=callEpoch || !callActive,false,epoch);
                     display=Tools.stripProtocol(out);
                 }catch(Exception e){
-                    if(epoch!=callEpoch || !callActive) return;
+                    if(epoch!=callEpoch || !callActive){ early.abandon(); return; }
                     display="我听到了，你说的是："+text+"。不过我这边刚才没连上模型，你再说一次试试。";
                 }
                 if(display==null || display.trim().isEmpty()) display="我听到了，你说的是："+text+"。";
                 final String say=display;
                 runOnUiThread(()->{ if(callActive && epoch==callEpoch) setCallState("说话中"); });
-                if(speaker!=null && callActive && epoch==callEpoch)
-                    speaker.speakBlocking(say,callSpeakListener());
+                earlySpeakSink=null;
+                if(callActive && epoch==callEpoch) early.finish(say); else early.abandon();
                 runOnUiThread(()->{
                     setMascotState(XiaobaiView.State.IDLE);
                     if(callActive && epoch==callEpoch) setCallState("聆听中");
@@ -3230,7 +3247,7 @@ public class MainActivity extends Activity {
             ed.apply(); toast("API 配置已保存（仅存本地）");
         });
         col.addView(saveApi,lp(-1,-2,16));
-        col.addView(tv("关于：小白 v0.6.9。本机小脑内置：闲聊/时间/计算/换算/提醒笔记等简单问题在本机毫秒直答不走云端，复杂问题再走免费大模型。单个助手，界面与 Muse 一致（主聊天/动态/点子/目标/小白互联功能，更多：资源库/连接器/创建空间，旁聊），"
+        col.addView(tv("关于：小白 v0.7.0。语音通话提速：本机秒答、逐句早播、打断即停。本机小脑内置：闲聊/时间/计算/换算/提醒笔记等简单问题在本机毫秒直答不走云端，复杂问题再走免费大模型。单个助手，界面与 Muse 一致（主聊天/动态/点子/目标/小白互联功能，更多：资源库/连接器/创建空间，旁聊），"
             +"连接器直连微信/淘宝/京东/美团/支付宝/小红书/抖音/快手/微博/汽水音乐。"
             +"体验与架构为原创高仿实现，大脑是你自选的免费大模型。没填 Key 时把模型改成「演示模式」可先体验全部流程。",13,SUB,false),lp(-1,-2,16));
         setPage("settings",settingsShell("模型配置",col,false));

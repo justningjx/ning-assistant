@@ -35,6 +35,7 @@ public class LiveVoice {
         void onSegment(byte[] wav);            // VAD 模式：一句话的 WAV
         void onLevel(float level);             // 0..1 音量
         void onError(String msg);
+        default void onBargeIn(){} // v0.7.0 说话/思考时用户开口打断
     }
 
     // ================= 最小 WebSocket 客户端 =================
@@ -298,6 +299,8 @@ public class LiveVoice {
         private final Listener listener;
         private AudioRecord mic;
         private volatile boolean running = false, paused = false;
+        private volatile boolean bargeIn = false; // 小白说话/思考时仍监听打断
+        public void setBargeIn(boolean b){ bargeIn=b; }
         public VadListener(Listener l){ listener = l; }
         public void setPaused(boolean p){ paused = p; }
 
@@ -324,18 +327,36 @@ public class LiveVoice {
             }
             mic.startRecording();
             listener.onState("聆听中");
-            byte[] chunk = new byte[1600]; // 50ms
+            byte[] chunk = new byte[640]; // v0.7.0 20ms细粒度，断句判定更快
             ByteArrayOutputStream seg = new ByteArrayOutputStream();
             ByteArrayOutputStream preRoll = new ByteArrayOutputStream();
             boolean inSpeech = false;
-            long speechStart = 0, lastVoice = 0;
+            long speechStart = 0, lastVoice = 0, bargeStart = 0;
             double noiseFloor = 300;
             while (running) {
                 int n = mic.read(chunk, 0, chunk.length);
                 if (n <= 0) continue;
                 double rms = rms(chunk, n);
                 listener.onLevel((float) Math.min(1, rms / 6000));
-                if (paused) { inSpeech = false; seg.reset(); preRoll.reset(); continue; }
+                long now0 = System.currentTimeMillis();
+                if (paused) {
+                    // v0.7.0 打断即停：小白说话/思考时，用户大声持续开口约200ms即判定打断，
+                    // 并从打断处开始收音（预滚保留），不用等小白说完再重复。
+                    // 阈值取高防扬声器回声误触发（VOICE_COMMUNICATION 自带回声消除）。
+                    if (bargeIn && rms > Math.max(2200, noiseFloor * 5)) {
+                        if (bargeStart == 0) bargeStart = now0;
+                        preRoll.write(chunk, 0, n);
+                        if (now0 - bargeStart >= 200) {
+                            bargeStart = 0; paused = false; inSpeech = true;
+                            speechStart = now0; lastVoice = now0;
+                            seg.reset(); byte[] pre = preRoll.toByteArray();
+                            seg.write(pre, 0, pre.length); preRoll.reset();
+                            listener.onBargeIn();
+                            listener.onState("聆听中");
+                        }
+                    } else { bargeStart = 0; inSpeech = false; seg.reset(); preRoll.reset(); }
+                    continue;
+                }
                 long now = System.currentTimeMillis();
                 double threshold = Math.max(550, noiseFloor * 2.6); // v0.6.2 更灵敏
                 if (!inSpeech) {
@@ -356,22 +377,47 @@ public class LiveVoice {
                 } else {
                     seg.write(chunk, 0, n);
                     if (rms > threshold * 0.7) lastVoice = now;
-                    boolean silenceEnd = now - lastVoice > 480; // v0.6.4 断句静音480ms，再省约0.2秒
+                    boolean silenceEnd = now - lastVoice > 300; // v0.7.0 断句静音480→300ms，说完更快开口
                     boolean tooLong = now - speechStart > 30000;
                     if (silenceEnd || tooLong) {
                         inSpeech = false;
                         long dur = now - speechStart;
                         byte[] pcm = seg.toByteArray();
                         seg.reset(); preRoll.reset();
-                        if (dur >= 350 && pcm.length > rate) {
+                        if (dur >= 250 && pcm.length > rate / 2) {
                             listener.onState("思考中");
-                            listener.onSegment(wav(pcm, rate));
+                            listener.onSegment(wav(trimSilence(pcm, rate), rate)); // 剪掉首尾静音，上传转写更快
                         } else listener.onState("聆听中");
                     }
                 }
             }
         }
 
+        /** 剪首尾静音（各留约80ms），减小上传体积、转写更快。 */
+        static byte[] trimSilence(byte[] pcm, int rate) {
+            int frame = rate / 50; // 20ms
+            int first = -1, last = -1;
+            for (int off = 0; off + frame * 2 <= pcm.length; off += frame * 2) {
+                if (frameRms(pcm, off, frame * 2) > 500) {
+                    if (first < 0) first = off;
+                    last = off + frame * 2;
+                }
+            }
+            if (first < 0) return pcm;
+            int pad = rate * 2 * 80 / 1000;
+            int from = Math.max(0, first - pad), to = Math.min(pcm.length, last + pad);
+            byte[] out = new byte[to - from];
+            System.arraycopy(pcm, from, out, 0, out.length);
+            return out;
+        }
+        static double frameRms(byte[] pcm, int off, int len) {
+            long sum = 0; int count = len / 2;
+            for (int i = off; i + 1 < off + len && i + 1 < pcm.length; i += 2) {
+                int s = (pcm[i] & 0xFF) | (pcm[i + 1] << 8);
+                sum += (long) s * s;
+            }
+            return count == 0 ? 0 : Math.sqrt((double) sum / count);
+        }
         static byte[] wav(byte[] pcm, int rate) {
             ByteArrayOutputStream o = new ByteArrayOutputStream();
             try {

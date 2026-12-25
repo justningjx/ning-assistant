@@ -29,24 +29,34 @@ public class ChatClient {
     }
 
     private static volatile long lastWarmUp=0;
+    /** v0.7.0 通话快答模式：历史更短、回复限长、口语短句，首字与说完都更快。 */
+    public static volatile boolean voiceFast=false;
     /** v0.6.2 延迟优化：后台预热当前服务商的 DNS/TLS（60 秒内只做一次），首字更快。 */
-    public static void warmUp(Store store){
+    public static void warmUp(Store store){ warmUp(store,false); }
+    /** force=true 进通话时用：不等60秒节流，聊天+转写两个域名一起预热DNS/TLS。 */
+    public static void warmUp(Store store, boolean force){
         long now=System.currentTimeMillis();
-        if(now-lastWarmUp<60000) return;
+        if(!force && now-lastWarmUp<60000) return;
         lastWarmUp=now;
+        java.util.Set<String> bases=new java.util.HashSet<>();
         Providers.Provider prov=Providers.byId(store.providerId());
-        if(prov.base==null || prov.base.isEmpty()) return;
-        Thread th=new Thread(()->{
-            try{
-                java.net.URL u=new java.net.URL(prov.base);
-                HttpURLConnection c=(HttpURLConnection)new java.net.URL(
-                    u.getProtocol(),u.getHost(),u.getPort(),"/").openConnection();
-                c.setConnectTimeout(5000); c.setReadTimeout(5000);
-                c.setRequestMethod("HEAD");
-                c.getResponseCode(); c.getInputStream().close();
-            }catch(Exception ignored){}
-        },"xiaobai-warmup");
-        th.setDaemon(true); th.start();
+        if(prov.base!=null && !prov.base.isEmpty()) bases.add(prov.base);
+        Providers.Provider stt=SttClient.pick(store);
+        if(stt!=null && stt.base!=null && !stt.base.isEmpty()) bases.add(stt.base);
+        for(String base:bases){
+            Thread th=new Thread(()->{
+                try{
+                    java.net.URL u=new java.net.URL(base);
+                    HttpURLConnection c=(HttpURLConnection)new java.net.URL(
+                        u.getProtocol(),u.getHost(),u.getPort(),"/").openConnection();
+                    c.setConnectTimeout(5000); c.setReadTimeout(5000);
+                    c.setRequestMethod("HEAD");
+                    c.setRequestProperty("Connection","keep-alive");
+                    c.getResponseCode(); c.getInputStream().close();
+                }catch(Exception ignored){}
+            },"xiaobai-warmup");
+            th.setDaemon(true); th.start();
+        }
     }
 
     public static String systemPrompt(Store store){
@@ -54,6 +64,7 @@ public class ChatClient {
         String city=store.prefs.getString("briefing_city","章丘");
         // v0.6.2 延迟优化：系统提示精简（规则不变、少占 token、首字更快）
         return "你是小白，白色圆脸胖乎乎的个人 AI 助手，也是能聊天的朋友。\n"
+            +(voiceFast?"【语音通话】正在语音对话：第一句先直接回答、每句短一点、总共两三句说完，不列清单不用书面语。\n":"")
             +"【像朋友】自然口语中文，简短温暖有来有回；先接住话再展开，不列提纲、不客服腔、不每句总结。"
             +"闲聊好好聊，可适度追问/开玩笑；情绪不好先陪伴。记住上下文，长期记忆自然提起、不复述条目。\n"
             +"【办事】聊天倾诉直接聊不用工具；需查实时信息或执行动作时直接调工具办，办完一两句汇报结果+下一步。"
@@ -98,7 +109,7 @@ public class ChatClient {
         JSONArray msgs = new JSONArray();
         msgs.put(new JSONObject().put("role","system").put("content", system));
         // v0.6.2 延迟优化：只带最近 24 条历史（约12轮），长会话不再越聊越慢
-        int from=Math.max(0,history.size()-12); // v0.6.4 历史12条，首字更快
+        int from=Math.max(0,history.size()-(voiceFast?6:12)); // v0.7.0 通话只带6条历史，首字更快
         for(int i=from;i<history.size();i++){
             String[] m = history.get(i);
             boolean lastUser = i==history.size()-1 && m[0].equals("user") && imageBase64!=null;
@@ -142,7 +153,7 @@ public class ChatClient {
 
     static String attemptOnce(Store store,Providers.Provider prov,String base,String key,
                               JSONArray msgs,boolean stream,OnToken onToken) throws Exception {
-        JSONObject body = new JSONObject().put("model",store.model()).put("messages",msgs).put("stream",stream).put("max_tokens",900); // v0.6.4 限长防拖尾
+        JSONObject body = new JSONObject().put("model",store.model()).put("messages",msgs).put("stream",stream).put("max_tokens",voiceFast?320:900); // v0.7.0 通话限长320，防长篇拖尾
         if(prov.id.equals("siliconflow")||prov.id.equals("zhipu")) body.put("enable_thinking",false); // 关推理思考拖尾
         HttpURLConnection c = (HttpURLConnection)new URL(base+"/chat/completions").openConnection();
         activeConnection=c;

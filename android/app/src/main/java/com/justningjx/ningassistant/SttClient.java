@@ -78,10 +78,11 @@ public class SttClient {
     static String transcribeMultipart(Providers.Provider prov, String key, byte[] audio, String filename, String mime) throws Exception {
         String boundary = "----xiaobai" + System.currentTimeMillis();
         HttpURLConnection c = (HttpURLConnection)new URL(endpoint(prov)).openConnection();
-        c.setRequestMethod("POST"); c.setConnectTimeout(20000); c.setReadTimeout(120000);
+        c.setRequestMethod("POST"); c.setConnectTimeout(8000); c.setReadTimeout(30000);
         c.setDoOutput(true);
         c.setRequestProperty("Authorization","Bearer "+key);
         c.setRequestProperty("Content-Type","multipart/form-data; boundary="+boundary);
+        c.setRequestProperty("Connection","keep-alive");
         try{
             OutputStream os = c.getOutputStream();
             writeField(os,boundary,"model",sttModel(prov.id));
@@ -124,7 +125,7 @@ public class SttClient {
         URL url = new URL("https://generativelanguage.googleapis.com/v1beta/models/"
             + model + ":generateContent");
         HttpURLConnection c = (HttpURLConnection)url.openConnection();
-        c.setRequestMethod("POST"); c.setConnectTimeout(20000); c.setReadTimeout(120000);
+        c.setRequestMethod("POST"); c.setConnectTimeout(8000); c.setReadTimeout(30000);
         c.setDoOutput(true);
         c.setRequestProperty("Content-Type","application/json");
         c.setRequestProperty("x-goog-api-key", key);

@@ -97,13 +97,36 @@ struct Index {
     this.busy = true;
     this.streaming = '';
     this.stepLabel = '正在思考';
+    let spokenPrefix: string = ''; // v0.7.0 通话逐句早播
     this.scrollBottom();
     const result: ChatResult = await chatClient.chat(
       this.provider(), this.model, store.apiKey(this.providerId),
       store.baseOverride(this.providerId), history,
       (url: string, bundle: string) => this.openLink(url, bundle),
       (label: string) => { this.stepLabel = label; },
-      (partial: string) => { this.streaming = guardOutput(partial); this.scrollBottom(); },
+      (partial: string) => {
+        this.streaming = guardOutput(partial); this.scrollBottom();
+        if (this.callOn && !this.muted && this.streaming.startsWith(spokenPrefix)) {
+          const rest: string = this.streaming.substring(spokenPrefix.length);
+          let cut: number = -1;
+          for (let i = 0; i < rest.length; i++) {
+            const ch: string = rest.charAt(i);
+            if (ch === '。' || ch === '！' || ch === '？' || ch === '\n') { cut = i; }
+          }
+          if (cut < 0 && spokenPrefix.length === 0 && rest.length >= 12) {
+            for (let i = 8; i < rest.length; i++) {
+              const ch: string = rest.charAt(i);
+              if (ch === '，' || ch === '、' || ch === '；' || ch === '：') { cut = i; }
+            }
+          }
+          if (cut >= 0) {
+            const clause: string = rest.substring(0, cut + 1);
+            spokenPrefix += clause;
+            this.callState = '说话中';
+            speaker.speakQueued(clause, () => {});
+          }
+        }
+      },
       getContext(this) as common.UIAbilityContext);
     this.busy = false;
     this.streaming = '';
@@ -113,7 +136,10 @@ struct Index {
     this.scrollBottom();
     if (this.callOn && !this.muted) {
       this.callState = '说话中';
-      speaker.speak(result.reply, () => {
+      const rest: string = result.reply.startsWith(spokenPrefix)
+        ? result.reply.substring(spokenPrefix.length)
+        : (spokenPrefix.length === 0 ? result.reply : '');
+      speaker.speakQueued(rest.length > 0 ? rest : '。', () => {
         if (this.callOn) { this.callState = '聆听中'; this.listenOnce(); }
       });
     }

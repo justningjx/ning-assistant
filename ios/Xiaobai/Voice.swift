@@ -60,6 +60,20 @@ final class Voice: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         speak(text, option: currentOption)
     }
 
+    /// v0.7.0 通话逐句早播：排队朗读不打断前一句，流式出分句就先开口。
+    func speakQueued(_ text: String) {
+        let clean = TextGuard.clean(text)
+        guard !clean.isEmpty else { return }
+        let utterance = AVSpeechUtterance(string: clean)
+        utterance.voice = AVSpeechSynthesisVoice(language: "zh-CN")
+        utterance.pitchMultiplier = currentOption.pitch
+        utterance.rate = currentOption.rate
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        speaking = true
+        synthesizer.speak(utterance)
+    }
+
     private func speak(_ text: String, option: VoiceOption) {
         let clean = TextGuard.clean(text)
         guard !clean.isEmpty else { return }

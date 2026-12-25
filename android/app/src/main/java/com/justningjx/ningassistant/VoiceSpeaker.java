@@ -186,7 +186,7 @@ public class VoiceSpeaker {
             long deadline = System.currentTimeMillis() + 60000;
             while(done.getCount() > 0 && gen == generation.get()
                     && System.currentTimeMillis() < deadline){
-                done.await(200, TimeUnit.MILLISECONDS);
+                done.await(50, TimeUnit.MILLISECONDS);
             }
             try{ mp.stop(); }catch(Exception ignored){}
             mp.release();
@@ -210,7 +210,7 @@ public class VoiceSpeaker {
             long deadline = System.currentTimeMillis() + 60000;
             while(sysLatch.getCount() > 0 && gen == generation.get()
                     && System.currentTimeMillis() < deadline){
-                sysLatch.await(200, TimeUnit.MILLISECONDS);
+                sysLatch.await(50, TimeUnit.MILLISECONDS);
             }
             return true;
         }catch(Exception e){ return false; }
