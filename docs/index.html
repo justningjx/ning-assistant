@@ -191,17 +191,22 @@ footer{margin-top:52px}
 (function(){
 "use strict";
 var reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-var COLS=20,ROWS=27;
+var COLS=44,ROWS=60; /* 加密网格：手臂/腿权重过渡更细腻 */
 function gauss(x,y,cx,cy,rx,ry){var dx=(x-cx)/rx,dy=(y-cy)/ry;return Math.exp(-(dx*dx+dy*dy));}
 function band(x,a,b){var v=Math.max(0,Math.min(1,(x-a)/(b-a)));return v*v*(3-2*v);}
+function segMask(x,y,x0,y0,x1,y1){var ASP=.741,px=(x-x0)*ASP,py=y-y0,vx=(x1-x0)*ASP,vy=y1-y0;
+  var tt=Math.max(0,Math.min(1,(px*vx+py*vy)/(vx*vx+vy*vy)));
+  var dx=px-vx*tt,dy=py-vy*tt;return 1-band(Math.sqrt(dx*dx+dy*dy),.055,.125);}
 function smoother(x){x=Math.max(0,Math.min(1,x));return x*x*x*(x*(x*6-15)+10);}
 function easeIO(x){return .5-.5*Math.cos(Math.PI*Math.max(0,Math.min(1,x)));}
 function breath(t){var p=(t/3.9)%1;return p<.42?easeIO(p/.42)*2-1:1-easeIO((p-.42)/.58)*2;}
 
 /* 真图网格扭曲：只移动网格顶点驱动眼睛/嘴巴/胳膊/手/腿/身体，
-   不重绘、不换图；参数为 0 时恒等，拼回原图一模一样（同 App v0.6.7 方法）。 */
+   不重绘、不换图；参数为 0 时恒等，拼回原图一模一样（同 App v0.6.7 方法）。
+   渲染优先 WebGL：共享顶点+双线性过滤，网格接缝无从产生；
+   不支持时退回 Canvas2D 并把每个三角形外扩重叠，消除裁剪抗锯齿的网格线。 */
 function makeLive(canvas,img,seed){
-  var ctx=canvas.getContext('2d'),W=canvas.width,H=canvas.height;
+  var W=canvas.width,H=canvas.height;
   var verts=new Float32Array((COLS+1)*(ROWS+1)*2),ready=false,visible=true;
   var state={lookX:0,lookY:0,lookTX:0,lookTY:0,happyUntil:0,waveUntil:0,
     gesture:-1,gStart:0,gDur:1,gDir:1,nextG:2.5+Math.random()*3,
@@ -236,17 +241,21 @@ function makeLive(canvas,img,seed){
     var nod=(gKind===3?Math.sin(((t-state.gStart)/state.gDur)*Math.PI*4)*gEnv*.018:0);
     var bodyTy=-br*.006-hop+nod;
     var sx=1-br*.008-stretch*.4,sy=1+br*.016+stretch;
-    /* 手臂：肩为轴交替摆动，说话/开心手势，挥手右臂举起 */
+    /* 手臂：绕肩关节真旋转（不是整片平移）。角度为弧度，左臂外摆为正、右臂外摆为负（屏幕坐标 y 向下）；
+       常驻一点外摆角，胳膊与身体之间留出间隙感，不再黏在一起。 */
     var swing=Math.sin(t*2.1+.9+seed);
-    var armL=swing*.95,armR=-swing*.95;
-    if(talking){armL+=Math.sin(t*3.4)*.8;armR+=Math.sin(t*3.4+2.4)*.8;}
-    if(happy){armL=-1.25*happy+Math.sin(t*10)*.3*happy;armR=1.25*happy-Math.sin(t*10)*.3*happy;}
-    if(gKind===2){armL-=gEnv*1.15;armR+=gEnv*1.15;} /* 伸懒腰双手举高 */
+    var angL=.07+swing*.17,angR=-.07+swing*.17;
+    if(talking){angL+=Math.sin(t*3.4)*.16;angR+=Math.sin(t*3.4+2.4)*.16;}
+    if(happy){angL=angL*(1-happy)+( .42+Math.sin(t*10)*.12)*happy;
+              angR=angR*(1-happy)+(-.42-Math.sin(t*10)*.12)*happy;}
+    if(gKind===2){angL+=gEnv*.55;angR-=gEnv*.55;} /* 伸懒腰双手举高 */
+    if(wave>0)angR=angR*(1-wave)+(-.90+Math.sin(t*9)*.20)*wave; /* 挥手右臂举过头左右摆 */
     /* 腿脚：交替抬脚踏步，重心跟着转移 */
     var step=Math.sin(t*2.1+.55+seed);
-    var legL=Math.max(0,step)*(.75+happy*.6),legR=Math.max(0,-step)*(.75+happy*.6);
+    var legL=Math.max(0,step)*(.8+happy*.6),legR=Math.max(0,-step)*(.8+happy*.6);
     var headTilt=Math.sin(t*.83+1.3+seed)*.7+(gKind===0?state.gDir*gEnv*1.2:0);
-    var eyeY=.226,mouthY=.267,shoulderY=.47,idx=0;
+    var eyeY=.226,mouthY=.267,idx=0,ASP=W/H;
+    var cosL=Math.cos(angL),sinL=Math.sin(angL),cosR=Math.cos(angR),sinR=Math.sin(angR);
     for(var r=0;r<=ROWS;r++)for(var c=0;c<=COLS;c++){
       var x=c/COLS,y=r/ROWS,dx=0,dy=0;
       dx+=headTilt*band(.44-y,0,.3)*.016;                       /* 头倾斜 */
@@ -255,45 +264,111 @@ function makeLive(canvas,img,seed){
         dy+=(eyeY-y)*blink*.85*g;dx+=lookX*.010*g;dy+=lookY*.007*g;}
       var gm=gauss(x,y,.5,mouthY,.07,.04);                      /* 嘴巴张合/微笑 */
       dy+=mouth*.014*gm*(y>=mouthY?1:.25);dx+=(x-.5)*mouth*.12*gm;
-      var armFade=1-band(y-.74,0,.10);                          /* 手以下渐隐防拉丝 */
-      var mL=band(.20-x,0,.10)*band(y-shoulderY,-.05,.12)*armFade; /* 左臂+手 */
-      var mR=band(x-.80,0,.10)*band(y-shoulderY,-.05,.12)*armFade; /* 右臂+手 */
-      var lever=Math.max(0,y-shoulderY);
-      dx+=armL*lever*.17*mL;dy-=Math.abs(armL)*lever*.055*mL;
-      dx+=armR*lever*.17*mR;dy-=Math.abs(armR)*lever*.055*mR;
-      if(wave>0){var lift=wave*mR;                              /* 挥手：整臂抬起不拉长 */
-        dy-=lift*Math.min(lever,.26)*.85;dx+=lift*(.02+Math.sin(t*9)*.04*Math.min(lever,.26)*2.2);}
-      var lL=gauss(x,y,.31,.93,.15,.10),lR=gauss(x,y,.69,.93,.15,.10); /* 腿+脚 */
-      dy-=legL*.034*lL;dy-=legR*.034*lR;
-      dx+=legL*.010*lL;dx-=legR*.010*lR;
+      /* 胳膊权重：臂身交界（左 x≈.20 / 右 x≈.80 的褶皱处）以内快速衰减，
+         整条胳膊满权重绕肩转，身体只被毛茸茸的过渡带轻带，不再整片黏连 */
+      /* 权重沿手臂中心线（肩→手）呈胶囊形：只带胳膊本身，肚子侧面不跟着举成翅膀 */
+      var mL=segMask(x,y,.205,.475,.105,.70)*(1-band(x,.20,.305)),
+          mR=segMask(x,y,.795,.475,.895,.70)*band(x,.695,.80);
+      if(mL>0){var px=(x-.205)*ASP,py=y-.475;
+        dx+=((px*cosL-py*sinL)/ASP+.205-x)*mL-.006*mL;          /* 外移一点留间隙 */
+        dy+=(px*sinL+py*cosL+.475-y)*mL;}
+      if(mR>0){var qx=(x-.795)*ASP,qy=y-.475;
+        dx+=((qx*cosR-qy*sinR)/ASP+.795-x)*mR+.006*mR;
+        dy+=(qx*sinR+qy*cosR+.475-y)*mR;}
+      /* 腿脚权重：左右分开、中间留缝，上下左右都宽过渡，抬脚不拉网格 */
+      var legY=band(y,.795,.885);
+      var lL=band(x,.15,.27)*(1-band(x,.435,.50))*legY;
+      var lR=band(x,.50,.565)*(1-band(x,.73,.85))*legY;
+      dy-=legL*.030*lL;dy-=legR*.030*lR;
+      dx-=legL*.008*lL;dx+=legR*.008*lR;
       /* 身体整体：绕脚底摇摆+呼吸缩放+重心平移 */
-      var px=(x+dx-.5)*sx,py=(y+dy-.94)*sy;
+      var bx=(x+dx-.5)*sx,by=(y+dy-.94)*sy;
       var cos=Math.cos(bodyRot),sin=Math.sin(bodyRot);
-      verts[idx++]=(.5+bodyTx+px*cos-py*sin)*W;
-      verts[idx++]=(.94+bodyTy+px*sin+py*cos)*H;
+      /* 整体内收留边距：原图贴边，胳膊外摆/举手才不会被画布裁掉 */
+      verts[idx++]=.5+(.5+bodyTx+bx*cos-by*sin-.5)*.90;
+      verts[idx++]=.52+(.94+bodyTy+bx*sin+by*cos-.52)*.955;
     }
   }
+  /* ---- WebGL 渲染（无网格线） ---- */
+  var gl=null,glPos=null,glProg=null,clip=new Float32Array(verts.length);
+  function initGL(){
+    try{gl=canvas.getContext('webgl',{alpha:true,antialias:true})||
+           canvas.getContext('experimental-webgl',{alpha:true,antialias:true});}catch(e){gl=null;}
+    if(!gl)return false;
+    function sh(type,src){var s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);
+      return gl.getShaderParameter(s,gl.COMPILE_STATUS)?s:null;}
+    var vs=sh(gl.VERTEX_SHADER,'attribute vec2 p;attribute vec2 uv;varying vec2 v;'+
+      'void main(){v=uv;gl_Position=vec4(p,0.,1.);}');
+    var fs=sh(gl.FRAGMENT_SHADER,'precision mediump float;varying vec2 v;uniform sampler2D t;'+
+      'void main(){gl_FragColor=texture2D(t,v);}');
+    if(!vs||!fs){gl=null;return false;}
+    glProg=gl.createProgram();gl.attachShader(glProg,vs);gl.attachShader(glProg,fs);
+    gl.linkProgram(glProg);
+    if(!gl.getProgramParameter(glProg,gl.LINK_STATUS)){gl=null;return false;}
+    gl.useProgram(glProg);
+    var uv=new Float32Array((COLS+1)*(ROWS+1)*2),k=0;
+    for(var r=0;r<=ROWS;r++)for(var c=0;c<=COLS;c++){uv[k++]=c/COLS;uv[k++]=r/ROWS;}
+    var idxArr=new Uint16Array(COLS*ROWS*6);k=0;
+    for(var r2=0;r2<ROWS;r2++)for(var c2=0;c2<COLS;c2++){
+      var a=r2*(COLS+1)+c2,b=a+1,d=a+COLS+1,e2=d+1;
+      idxArr[k++]=a;idxArr[k++]=b;idxArr[k++]=d;idxArr[k++]=b;idxArr[k++]=e2;idxArr[k++]=d;}
+    function buf(target,data,usage){var bf=gl.createBuffer();gl.bindBuffer(target,bf);
+      gl.bufferData(target,data,usage);return bf;}
+    glPos=buf(gl.ARRAY_BUFFER,clip,gl.DYNAMIC_DRAW);
+    var uvBuf=buf(gl.ARRAY_BUFFER,uv,gl.STATIC_DRAW);
+    buf(gl.ELEMENT_ARRAY_BUFFER,idxArr,gl.STATIC_DRAW);
+    var lp=gl.getAttribLocation(glProg,'p'),lu=gl.getAttribLocation(glProg,'uv');
+    gl.bindBuffer(gl.ARRAY_BUFFER,glPos);gl.enableVertexAttribArray(lp);
+    gl.vertexAttribPointer(lp,2,gl.FLOAT,false,0,0);
+    gl.bindBuffer(gl.ARRAY_BUFFER,uvBuf);gl.enableVertexAttribArray(lu);
+    gl.vertexAttribPointer(lu,2,gl.FLOAT,false,0,0);
+    var tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR); /* 双线性过滤 */
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);
+    gl.viewport(0,0,W,H);
+    gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+    gl.clearColor(0,0,0,0);
+    return true;
+  }
+  /* ---- Canvas2D 兜底：三角形外扩重叠，盖住裁剪边缘的半透明缝 ---- */
+  var ctx=null;
   function tri(x0,y0,x1,y1,x2,y2,u0,v0,u1,v1,u2,v2){
     var d=(u1-u0)*(v2-v0)-(u2-u0)*(v1-v0);if(!d)return;
     var a=((x1-x0)*(v2-v0)-(x2-x0)*(v1-v0))/d,
         b=((y1-y0)*(v2-v0)-(y2-y0)*(v1-v0))/d,
         c=((x2-x0)*(u1-u0)-(x1-x0)*(u2-u0))/d,
         e=((y2-y0)*(u1-u0)-(y1-y0)*(u2-u0))/d;
+    var cx=(x0+x1+x2)/3,cy=(y0+y1+y2)/3,pad=1.1; /* 每顶点沿离心方向外扩约1px */
+    function ex(x,y){var vx=x-cx,vy=y-cy,l=Math.sqrt(vx*vx+vy*vy)||1;return x+vx/l*pad;}
+    function ey(x,y){var vx=x-cx,vy=y-cy,l=Math.sqrt(vx*vx+vy*vy)||1;return y+vy/l*pad;}
     ctx.save();ctx.beginPath();
-    ctx.moveTo(x0,y0);ctx.lineTo(x1,y1);ctx.lineTo(x2,y2);ctx.closePath();ctx.clip();
+    ctx.moveTo(ex(x0,y0),ey(x0,y0));ctx.lineTo(ex(x1,y1),ey(x1,y1));
+    ctx.lineTo(ex(x2,y2),ey(x2,y2));ctx.closePath();ctx.clip();
     ctx.transform(a,b,c,e,x0-a*u0-c*v0,y0-b*u0-e*v0);
     ctx.drawImage(img,0,0);ctx.restore();
   }
   function draw(t){
     if(!ready)return;
     computeVerts(reduced?0:t);
+    if(gl){
+      for(var i=0;i<verts.length;i+=2){clip[i]=verts[i]*2-1;clip[i+1]=1-verts[i+1]*2;}
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.bindBuffer(gl.ARRAY_BUFFER,glPos);
+      gl.bufferSubData(gl.ARRAY_BUFFER,0,clip);
+      gl.drawElements(gl.TRIANGLES,COLS*ROWS*6,gl.UNSIGNED_SHORT,0);
+      return;
+    }
     ctx.clearRect(0,0,W,H);
     var iw=img.naturalWidth,ih=img.naturalHeight;
     for(var r=0;r<ROWS;r++)for(var c=0;c<COLS;c++){
       var i00=(r*(COLS+1)+c)*2,i10=i00+2,i01=i00+(COLS+1)*2,i11=i01+2;
       var u0=c/COLS*iw,u1=(c+1)/COLS*iw,v0=r/ROWS*ih,v1=(r+1)/ROWS*ih;
-      tri(verts[i00],verts[i00+1],verts[i10],verts[i10+1],verts[i01],verts[i01+1],u0,v0,u1,v0,u0,v1);
-      tri(verts[i10],verts[i10+1],verts[i11],verts[i11+1],verts[i01],verts[i01+1],u1,v0,u1,v1,u0,v1);
+      tri(verts[i00]*W,verts[i00+1]*H,verts[i10]*W,verts[i10+1]*H,verts[i01]*W,verts[i01+1]*H,u0,v0,u1,v0,u0,v1);
+      tri(verts[i10]*W,verts[i10+1]*H,verts[i11]*W,verts[i11+1]*H,verts[i01]*W,verts[i01+1]*H,u1,v0,u1,v1,u0,v1);
     }
   }
   function frame(now){
@@ -302,7 +377,10 @@ function makeLive(canvas,img,seed){
     if(now-state.last<33)return; /* 约30fps，省电不卡 */
     state.last=now;draw(now/1000);
   }
-  function start(){ready=true;draw(0);if(!reduced)requestAnimationFrame(frame);}
+  function start(){
+    if(!initGL()){ctx=canvas.getContext('2d');
+      if(ctx){ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';}}
+    ready=true;draw(0);if(!reduced)requestAnimationFrame(frame);}
   if(img.complete&&img.naturalWidth)start();else img.onload=start;
   if('IntersectionObserver' in window)
     new IntersectionObserver(function(es){visible=es[0].isIntersecting;},{threshold:.05}).observe(canvas);
