@@ -40,6 +40,27 @@ public class Store {
         return "已保存 ••••"+k.substring(Math.max(0,k.length()-4));
     }
     public String apiKey(String providerId){ return cleanKey(prefs.getString("key_"+providerId,"")); }
+    /** 单个 Key 立即保存（commit 同步落盘），输入框失焦时调用，不依赖保存按钮。 */
+    public boolean saveKey(String providerId,String raw){
+        return prefs.edit().putString("key_"+providerId,cleanKey(raw)).commit();
+    }
+    public boolean saveOllamaBase(String raw){
+        return prefs.edit().putString("ollama_base",raw==null?"":raw.trim()).commit();
+    }
+    // ---- 连接诊断：上次测试结果（只存结论与时间，不存 Key） ----
+    public void recordTestResult(boolean ok,String msg){
+        String time=new java.text.SimpleDateFormat("MM-dd HH:mm",java.util.Locale.CHINA)
+            .format(new java.util.Date());
+        String first=msg==null?"":msg.split("\n")[0];
+        prefs.edit().putString("last_test",(ok?"成功":"失败")+" · "+time+" · "+first).commit();
+    }
+    public String lastTestText(){ return prefs.getString("last_test","还没测试过"); }
+    /** 连接诊断一行：全部现读 prefs，保证与实际请求用的配置一致。 */
+    public String diagnosticsText(){
+        Providers.Provider p=Providers.byId(providerId());
+        String tail=p.needsKey?maskedKey(apiKey(p.id)):"无需 Key";
+        return "连接诊断："+p.name+" / "+model()+" / "+tail+"\n上次测试："+lastTestText();
+    }
     /** 服务商+模型+全部 Key 一次原子保存（commit 同步落盘），避免只存一半。 */
     public boolean saveModelAndKeys(String providerId,String model,java.util.Map<String,String> keys){
         android.content.SharedPreferences.Editor ed=prefs.edit();

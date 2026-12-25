@@ -2147,32 +2147,69 @@ public class MainActivity extends Activity {
         col.addView(mascotRow,lp(-1,-2,4));
         // 模型选择
         col.addView(tv("小白的大脑（免费模型）",17,TEXT,true),lp(-1,-2,24));
-        col.addView(tv("先选「服务商」（硅基流动、Gemini、Groq、OpenRouter、Ollama、演示模式都在这里），再选该服务商下面的「模型」。填好 Key 后点下方「保存全部配置」一次保存，再点「测试连接」确认。Key 只存在你的手机本地。",14,SUB,false),lp(-1,-2,6));
+        col.addView(tv("先选「服务商」（硅基流动、Gemini、Groq、OpenRouter、Ollama、演示模式都在这里），再选该服务商下面的「模型」。选择即自动保存，Key 填完离开输入框也会自动保存；最后点「测试连接」确认。Key 只存在你的手机本地。推荐先用响应快的 Qwen/Qwen2.5-7B-Instruct，DeepSeek-R1 类推理模型首字较慢。",14,SUB,false),lp(-1,-2,6));
         Spinner provSpin=new Spinner(this);
         String[] provNames=new String[Providers.ALL.length];
         for(int i=0;i<Providers.ALL.length;i++) provNames[i]=Providers.ALL[i].name;
         provSpin.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,provNames));
         Spinner modelSpin=new Spinner(this);
-        Runnable fillModels=()->{
-            Providers.Provider pr=Providers.ALL[provSpin.getSelectedItemPosition()];
-            modelSpin.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,pr.models));
-        };
+        // 单一数据源=prefs。关键修复：Spinner 的 onItemSelected 是异步回调，
+        // 旧代码 initializing 在回调到达前就置 false，回调重填模型列表把已保存模型重置成第一个。
+        // 现在用 filledFor 记住已填充的服务商，重复回调直接忽略；初始化完成前不保存。
         final boolean[] initializing={true};
+        final String[] filledFor={null};
+        final TextView[] currentLabHolder={null};
+        final TextView[] diagHolder={null};
+        Runnable refreshCurrent=()->{
+            if(currentLabHolder[0]!=null)
+                currentLabHolder[0].setText("当前已保存："+Providers.byId(store.providerId()).name+" / "+store.model()+"（选择即自动保存）");
+            if(diagHolder[0]!=null) diagHolder[0].setText(store.diagnosticsText());
+        };
+        java.util.function.Consumer<String> fillModels=(selectModel)->{
+            Providers.Provider pr=Providers.ALL[Math.max(0,provSpin.getSelectedItemPosition())];
+            modelSpin.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,pr.models));
+            filledFor[0]=pr.id;
+            int idx=0;
+            for(int i=0;i<pr.models.length;i++) if(pr.models[i].equals(selectModel)) idx=i;
+            modelSpin.setSelection(idx);
+        };
         provSpin.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
-            public void onItemSelected(AdapterView<?> a,View v,int i,long l){ if(!initializing[0]) fillModels.run(); }
+            public void onItemSelected(AdapterView<?> a,View v,int i,long l){
+                Providers.Provider pr=Providers.ALL[i];
+                if(initializing[0] || pr.id.equals(filledFor[0])) return; // 初始化/异步重复回调，不重置
+                String model=pr.id.equals(store.providerId())?store.model():pr.models[0];
+                fillModels.accept(model);
+                store.setModel(pr.id,model); // 选择即保存
+                refreshCurrent.run();
+            }
+            public void onNothingSelected(AdapterView<?> a){}
+        });
+        modelSpin.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(AdapterView<?> a,View v,int i,long l){
+                if(initializing[0]) return;
+                Providers.Provider pr=Providers.ALL[Math.max(0,provSpin.getSelectedItemPosition())];
+                if(!pr.id.equals(filledFor[0])) return; // 列表还没切到该服务商，忽略过期回调
+                String model=pr.models[Math.min(i,pr.models.length-1)];
+                if(pr.id.equals(store.providerId()) && model.equals(store.model())) return;
+                store.setModel(pr.id,model); // 选择即保存
+                refreshCurrent.run();
+            }
             public void onNothingSelected(AdapterView<?> a){}
         });
         for(int i=0;i<Providers.ALL.length;i++)
             if(Providers.ALL[i].id.equals(store.providerId())) provSpin.setSelection(i);
-        fillModels.run();
-        Providers.Provider curProv=Providers.byId(store.providerId());
-        for(int i=0;i<curProv.models.length;i++)
-            if(curProv.models[i].equals(store.model())) modelSpin.setSelection(i);
-        initializing[0]=false;
+        fillModels.accept(store.model());
+        // 等布局与异步回调都过去再解除初始化保护（filledFor 守卫兜底，顺序无关）
+        provSpin.post(()->initializing[0]=false);
         col.addView(tv("服务商",14,SUB,true),lp(-1,-2,14)); col.addView(provSpin,lp(-1,-2,6));
         col.addView(tv("模型",14,SUB,true),lp(-1,-2,14)); col.addView(modelSpin,lp(-1,-2,6));
-        TextView currentLab=tv("当前已保存："+Providers.byId(store.providerId()).name+" / "+store.model(),13,SUB,false);
-        col.addView(currentLab,lp(-1,-2,12));
+        TextView currentLab=tv("",13,SUB,false);
+        currentLabHolder[0]=currentLab;
+        col.addView(currentLab,lp(-1,-2,10));
+        TextView diagLab=tv("",13,SUB,false);
+        diagHolder[0]=diagLab;
+        col.addView(diagLab,lp(-1,-2,12));
+        refreshCurrent.run();
         // Keys
         col.addView(tv("免费模型 Key",17,TEXT,true),lp(-1,-2,26));
         Map<String,EditText> fields=new HashMap<>();
@@ -2191,6 +2228,9 @@ public class MainActivity extends Activity {
             if(pr.id.equals("ollama")){
                 EditText base=input("Ollama 地址，如 http://192.168.1.10:11434/v1",false);
                 base.setText(store.prefs.getString("ollama_base",pr.base));
+                base.setOnFocusChangeListener((v,has)->{
+                    if(!has){ store.saveOllamaBase(base.getText().toString()); refreshCurrent.run(); }
+                });
                 fields.put("ollama_base",base);
                 card.addView(base,lp(-1,-2,10));
             } else {
@@ -2202,6 +2242,14 @@ public class MainActivity extends Activity {
                 TextView st=tv(Store.maskedKey(store.apiKey(pr.id)),12,SUB,false);
                 keyStatus.put(pr.id,st);
                 card.addView(st,lp(-1,-2,6));
+                final String pid=pr.id;
+                key.setOnFocusChangeListener((v,has)->{
+                    if(!has){ // 失焦即保存，不依赖保存按钮
+                        store.saveKey(pid,key.getText().toString());
+                        st.setText(Store.maskedKey(store.apiKey(pid)));
+                        refreshCurrent.run();
+                    }
+                });
             }
             col.addView(card,lp(-1,-2,14));
         }
@@ -2216,7 +2264,7 @@ public class MainActivity extends Activity {
             // 回读校验并刷新状态（只显示尾号，不露完整 Key）
             for(Map.Entry<String,TextView> e:keyStatus.entrySet())
                 e.getValue().setText(Store.maskedKey(store.apiKey(e.getKey())));
-            currentLab.setText("当前已保存："+Providers.byId(store.providerId()).name+" / "+store.model());
+            refreshCurrent.run();
             if(ok) toast("已保存全部配置："+pr.name+" / "+model);
             else toast("保存失败，请重试");
         };
@@ -2232,10 +2280,10 @@ public class MainActivity extends Activity {
                 try{
                     String r=ChatClient.testConnection(store);
                     runOnUiThread(()->{ test.setEnabled(true); test.setText("测试连接");
-                        testResult.setText(r); toast("连接成功"); });
+                        testResult.setText(r); refreshCurrent.run(); toast("连接成功"); });
                 }catch(Exception e){
                     runOnUiThread(()->{ test.setEnabled(true); test.setText("测试连接");
-                        testResult.setText(e.getMessage()); });
+                        testResult.setText(e.getMessage()); refreshCurrent.run(); });
                 }
             });
         });

@@ -1,6 +1,6 @@
 """免费大模型服务商配置（全部 OpenAI 兼容接口）。"""
 from __future__ import annotations
-import json, os, re, urllib.request, urllib.error
+import json, os, re, time, urllib.request, urllib.error
 from dataclasses import dataclass, field
 
 @dataclass
@@ -49,6 +49,48 @@ def pref_key(provider_id):
 def auth_header(api_key):
     return "Bearer " + (clean_key(api_key) or "ollama")
 
+class ConfigStore:
+    """模型配置单一数据源（镜像安卓 Store）：选择即保存，读时现读。
+
+    安卓端旧 bug：Spinner 异步回调在初始化后重填模型列表，把已保存模型
+    重置成第一个（界面显示 Qwen、保存值却是 DeepSeek-R1）。这里用
+    filled_for 守卫模拟修复后的逻辑：重复/过期回调不重置、不保存。
+    """
+    def __init__(self, data=None):
+        self.data = data if data is not None else {}
+        self.initializing = True
+        self.filled_for = None
+    def provider_id(self):
+        return self.data.get("provider", "gemini")
+    def model(self):
+        prov = PROVIDERS[self.provider_id()]
+        m = self.data.get("model", "")
+        return m if m in prov.models else prov.models[0]
+    def set_model(self, provider_id, model):
+        self.data["provider"] = provider_id
+        self.data["model"] = model
+    def save_key(self, provider_id, raw):
+        self.data[pref_key(provider_id)] = clean_key(raw)
+    def api_key(self, provider_id):
+        return clean_key(self.data.get(pref_key(provider_id), ""))
+    def on_provider_selected(self, provider_id):
+        """服务商下拉回调：初始化/重复回调忽略；真切换则立即保存。"""
+        if self.initializing or provider_id == self.filled_for:
+            return
+        prov = PROVIDERS[provider_id]
+        model = self.model() if provider_id == self.provider_id() else prov.models[0]
+        self.filled_for = provider_id
+        self.set_model(provider_id, model)
+    def on_model_selected(self, provider_id, model):
+        if self.initializing or provider_id != self.filled_for:
+            return
+        if provider_id == self.provider_id() and model == self.model():
+            return
+        self.set_model(provider_id, model)
+    def finish_init(self):
+        self.filled_for = self.provider_id()
+        self.initializing = False
+
 def friendly_error(provider_name, code, detail=""):
     detail = re.sub(r"\s+", " ", detail or "").strip()[:160]
     if code in (401, 403):
@@ -56,7 +98,9 @@ def friendly_error(provider_name, code, detail=""):
     elif code == 404:
         head = f"模型不存在或已下线（{provider_name}）。换一个模型再试。"
     elif code == 429:
-        head = f"免费额度限流了（{provider_name}）。等一会儿再试，或换一家免费模型。"
+        head = f"免费额度限流了（{provider_name}）。已自动重试一次，还是限流就等一会儿再试，或换一家免费模型。"
+    elif code in (408, 504):
+        head = f"等太久了（{provider_name} 超时）。推理模型首字慢，换 Qwen/Qwen2.5-7B-Instruct 这类响应快的模型会稳很多。"
     elif code >= 500:
         head = f"{provider_name} 服务器暂时出问题了，过一会儿再试。"
     else:
@@ -100,12 +144,27 @@ class ChatClient:
         if self.provider.needs_key and not self.api_key:
             raise RuntimeError(f"缺少 {self.provider.name} 的 API Key，请到 {self.provider.key_url} 免费申请后填入设置。")
         body = json.dumps({"model": self.model, "messages": messages}).encode()
-        req = urllib.request.Request(self.base_url + "/chat/completions", data=body,
-            headers={"Content-Type":"application/json",
-                     "Authorization": auth_header(self.api_key)})
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
-                data = json.loads(r.read().decode())
-        except urllib.error.HTTPError as e:
-            raise RuntimeError(friendly_error(self.provider.name, e.code, e.read().decode(errors="ignore")))
-        return data["choices"][0]["message"]["content"]
+        last = None
+        for attempt in range(2):  # 瞬时失败（429/5xx/网络/空回复）自动重试一次
+            req = urllib.request.Request(self.base_url + "/chat/completions", data=body,
+                headers={"Content-Type":"application/json",
+                         "Authorization": auth_header(self.api_key)})
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                    data = json.loads(r.read().decode())
+                content = (data["choices"][0]["message"].get("content") or "").strip()
+                if content:
+                    return content
+                last = RuntimeError(f"模型没有返回内容（{self.provider.name} / {self.model}）。"
+                                    "推理模型偶尔会这样，已自动重试；还不行就换 Qwen/Qwen2.5-7B-Instruct。")
+            except urllib.error.HTTPError as e:
+                msg = friendly_error(self.provider.name, e.code,
+                                     e.read().decode(errors="ignore"))
+                if e.code not in (429,) and e.code < 500:
+                    raise RuntimeError(msg)
+                last = RuntimeError(msg)
+            except (urllib.error.URLError, TimeoutError) as e:
+                last = RuntimeError(f"连不上 {self.provider.name}（网络/超时，不是 Key 的问题）：{e}")
+            if attempt == 0:
+                time.sleep(1.2)
+        raise last

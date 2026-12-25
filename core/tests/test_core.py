@@ -3,7 +3,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from ning.assistant import Assistant, default_assistant, load_assistant
-from ning.providers import (PROVIDERS, ChatClient, auth_header,
+from ning.providers import (PROVIDERS, ChatClient, ConfigStore, auth_header,
                             clean_key, friendly_error, pref_key)
 from ning.stt import (pick_provider, endpoint, build_multipart,
                       gemini_body, parse_transcript, STT_MODELS)
@@ -310,3 +310,41 @@ class TestStt(unittest.TestCase):
         self.assertEqual(parse_transcript("siliconflow", {"text": " 章丘天气 "}),
                          "章丘天气")
         self.assertEqual(parse_transcript("groq", {}), "")
+
+
+class TestConfigPersistence(unittest.TestCase):
+    def test_spinner_init_async_callback_does_not_reset_saved_model(self):
+        # 复现真机 bug：保存值 DeepSeek-R1，重开设置页异步回调曾把界面重置成 Qwen
+        data = {"provider": "siliconflow",
+                "model": "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B"}
+        cfg = ConfigStore(data)
+        # 初始化期间的异步回调（旧 bug 的重置路径）必须被忽略
+        cfg.on_provider_selected("siliconflow")
+        cfg.on_model_selected("siliconflow", "Qwen/Qwen2.5-7B-Instruct")
+        self.assertEqual(cfg.model(), "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B")
+        cfg.finish_init()
+        cfg.on_provider_selected("siliconflow")  # 迟到的重复回调也不得重置
+        self.assertEqual(cfg.model(), "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B")
+
+    def test_select_saves_immediately_and_single_source(self):
+        cfg = ConfigStore({"provider": "siliconflow",
+                           "model": "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B"})
+        cfg.finish_init()
+        cfg.on_model_selected("siliconflow", "Qwen/Qwen2.5-7B-Instruct")
+        self.assertEqual(cfg.model(), "Qwen/Qwen2.5-7B-Instruct")
+        cfg.on_provider_selected("groq")
+        self.assertEqual((cfg.provider_id(), cfg.model()),
+                         ("groq", PROVIDERS["groq"].models[0]))
+        cfg.save_key("siliconflow", " Bearer sk-xvjd\n")
+        self.assertEqual(cfg.api_key("siliconflow"), "sk-xvjd")
+        self.assertEqual(cfg.data[pref_key("siliconflow")], "sk-xvjd")
+
+    def test_stale_model_callback_ignored(self):
+        cfg = ConfigStore({"provider": "siliconflow",
+                           "model": "Qwen/Qwen2.5-7B-Instruct"})
+        cfg.finish_init()
+        cfg.on_model_selected("groq", "llama-3.3-70b-versatile")  # 过期回调
+        self.assertEqual(cfg.model(), "Qwen/Qwen2.5-7B-Instruct")
+
+    def test_timeout_friendly_error(self):
+        self.assertIn("超时", friendly_error("硅基流动", 504))

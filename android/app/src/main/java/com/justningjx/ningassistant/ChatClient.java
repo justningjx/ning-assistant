@@ -75,48 +75,94 @@ public class ChatClient {
             }
         }
         store.recordUsage();
-        JSONObject body = new JSONObject().put("model",store.model()).put("messages",msgs).put("stream",true);
+        // 每次请求现读 prefs（provider/model/key 都不缓存），设置改完立刻生效。
+        // 瞬时失败（限流/服务器/网络/空回复）自动重试一次，流式再失败改非流式兜底；
+        // 401/404 不重试，直接报准原因。
+        Fail last=null;
+        for(int attempt=0;attempt<2;attempt++){
+            try{ return attemptOnce(store,prov,base,key,msgs,true,onToken); }
+            catch(Fail f){
+                last=f;
+                if(!f.retryable) throw new Exception(f.getMessage());
+                if(attempt==0){ try{ Thread.sleep(1200); }catch(InterruptedException ignored){} }
+            }
+        }
+        try{ return attemptOnce(store,prov,base,key,msgs,false,onToken); }
+        catch(Fail f){ throw new Exception(f.getMessage()); }
+    }
+
+    static class Fail extends Exception {
+        final boolean retryable;
+        Fail(String msg,boolean retryable){ super(msg); this.retryable=retryable; }
+    }
+
+    static String attemptOnce(Store store,Providers.Provider prov,String base,String key,
+                              JSONArray msgs,boolean stream,OnToken onToken) throws Exception {
+        JSONObject body = new JSONObject().put("model",store.model()).put("messages",msgs).put("stream",stream);
         HttpURLConnection c = (HttpURLConnection)new URL(base+"/chat/completions").openConnection();
-        c.setRequestMethod("POST"); c.setConnectTimeout(20000); c.setReadTimeout(180000);
+        c.setRequestMethod("POST"); c.setConnectTimeout(15000); c.setReadTimeout(120000);
         c.setDoOutput(true);
         c.setRequestProperty("Content-Type","application/json");
+        c.setRequestProperty("Accept", stream?"text/event-stream":"application/json");
         c.setRequestProperty("Authorization","Bearer "+(key.isEmpty()?"ollama":key));
         try(OutputStream os=c.getOutputStream()){ os.write(body.toString().getBytes(StandardCharsets.UTF_8)); }
-        catch(java.io.IOException e){ throw new Exception(friendlyNetwork(prov,e)); }
+        catch(java.io.IOException e){ throw new Fail(friendlyNetwork(prov,e),true); }
         int code;
         try{ code = c.getResponseCode(); }
-        catch(java.io.IOException e){ throw new Exception(friendlyNetwork(prov,e)); }
+        catch(java.io.IOException e){ throw new Fail(friendlyNetwork(prov,e),true); }
         if(code>=400){
             String resp = new String(readAll(c.getErrorStream()), StandardCharsets.UTF_8);
-            throw new Exception(friendlyError(prov,code,resp));
+            throw new Fail(friendlyError(prov,code,resp), code==429||code>=500);
         }
         String type = c.getContentType()==null?"":c.getContentType();
-        if(!type.contains("text/event-stream")){
+        if(!stream || !type.contains("text/event-stream")){
             String resp = new String(readAll(c.getInputStream()), StandardCharsets.UTF_8);
-            String out = new JSONObject(resp).getJSONArray("choices").getJSONObject(0)
-                            .getJSONObject("message").getString("content");
+            String out="";
+            try{
+                JSONObject msg=new JSONObject(resp).getJSONArray("choices").getJSONObject(0)
+                                .optJSONObject("message");
+                if(msg!=null) out=msg.optString("content","");
+            }catch(Exception ignored){}
+            if(out.trim().isEmpty())
+                throw new Fail("模型没有返回内容（"+prov.name+" / "+store.model()+"）。推理模型偶尔会这样，已自动重试；还不行就换 Qwen/Qwen2.5-7B-Instruct 这类响应快的模型。",true);
             if(onToken!=null) onToken.token(out);
             return out;
         }
         StringBuilder full = new StringBuilder();
-        BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8));
-        String line;
-        while((line=br.readLine())!=null){
-            if(!line.startsWith("data:")) continue;
-            String data = line.substring(5).trim();
-            if(data.equals("[DONE]")) break;
-            try{
-                JSONArray choices = new JSONObject(data).optJSONArray("choices");
-                if(choices==null || choices.length()==0) continue;
-                JSONObject delta = choices.getJSONObject(0).optJSONObject("delta");
-                if(delta==null) continue;
-                String piece = delta.optString("content","");
-                if(!piece.isEmpty()){
-                    full.append(piece);
-                    if(onToken!=null) onToken.token(full.toString());
-                }
-            }catch(Exception ignored){}
+        StringBuilder reasoning = new StringBuilder();
+        try{
+            BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8));
+            String line;
+            while((line=br.readLine())!=null){
+                line=line.trim();
+                if(line.isEmpty() || line.startsWith(":")) continue; // 心跳/空行
+                if(!line.startsWith("data:")) continue;
+                String data = line.substring(5).trim();
+                if(data.equals("[DONE]")) break;
+                if(data.isEmpty()) continue;
+                try{
+                    JSONArray choices = new JSONObject(data).optJSONArray("choices");
+                    if(choices==null || choices.length()==0) continue;
+                    JSONObject delta = choices.getJSONObject(0).optJSONObject("delta");
+                    if(delta==null) continue;
+                    // DeepSeek-R1 等推理模型先流 reasoning_content，正文后到，不能当失败
+                    String think = delta.optString("reasoning_content","");
+                    if(!think.isEmpty()) reasoning.append(think);
+                    String piece = delta.optString("content","");
+                    if(!piece.isEmpty()){
+                        full.append(piece);
+                        if(onToken!=null) onToken.token(full.toString());
+                    }
+                }catch(Exception ignored){}
+            }
+        }catch(java.io.IOException e){
+            if(full.length()>0) return full.toString(); // 已收到正文，断流也交付
+            throw new Fail(friendlyNetwork(prov,e),true);
         }
+        if(full.toString().trim().isEmpty())
+            throw new Fail(reasoning.length()>0
+                ? "模型只输出了思考过程、没给正文（"+store.model()+"）。已自动重试；还不行就换 Qwen/Qwen2.5-7B-Instruct 这类响应快的模型。"
+                : "模型没有返回内容（"+prov.name+" / "+store.model()+"）。已自动重试；还不行就换个模型试试。",true);
         return full.toString();
     }
 
@@ -128,40 +174,64 @@ public class ChatClient {
         String head;
         if(code==401||code==403) head="Key 无效或填错了（"+prov.name+" 不认这个 Key）。请到设置里重新粘贴该服务商官网申请的 Key，再点「测试连接」。注意别把别的平台的 Key 填进来。";
         else if(code==404) head="模型不存在或已下线（"+prov.name+"）。请到设置里换一个模型再试。";
-        else if(code==429) head="免费额度限流了（"+prov.name+" 请求太频繁或今日免费额度用完）。等一会儿再试，或换一家免费模型。";
+        else if(code==429) head="免费额度限流了（"+prov.name+" 请求太频繁或今日免费额度用完）。已自动重试一次，还是限流就等一会儿再试，或换一家免费模型。";
+        else if(code==408||code==504) head="等太久了（"+prov.name+" 超时）。推理模型首字慢，换 Qwen/Qwen2.5-7B-Instruct 这类响应快的模型会稳很多。";
         else if(code==400) head="请求被拒绝（"+prov.name+" 参数或模型不匹配）。换个模型试试。";
         else if(code>=500) head=prov.name+" 服务器暂时出问题了，过一会儿再试。";
         else head=prov.name+" 请求失败（HTTP "+code+"）。";
         return head+(detail.isEmpty()?"":"\n（详情："+detail+"）");
     }
     public static String friendlyNetwork(Providers.Provider prov,Exception e){
-        return "连不上 "+prov.name+"（网络问题）。检查手机网络；Gemini/Groq/OpenRouter 在国内可能需要代理，硅基流动可直连。"
+        if(e instanceof java.net.SocketTimeoutException)
+            return "等太久了（"+prov.name+" 超时，Key 没问题）。推理模型首字慢，换 Qwen/Qwen2.5-7B-Instruct 这类响应快的模型会稳很多；或检查网络后重试。";
+        return "连不上 "+prov.name+"（网络问题，不是 Key 的问题）。检查手机网络；Gemini/Groq/OpenRouter 在国内可能需要代理，硅基流动可直连。"
             +"\n（详情："+e.getClass().getSimpleName()+"）";
     }
     /** 测试连接：用当前保存的服务商+模型+Key 发一条最小请求。成功返回说明，失败抛友好错误。 */
     public static String testConnection(Store store) throws Exception {
+        try{
+            String r=testOnce(store);
+            store.recordTestResult(true,r);
+            return r;
+        }catch(Fail f){
+            if(f.retryable){
+                try{ Thread.sleep(1200); }catch(InterruptedException ignored){}
+                try{
+                    String r=testOnce(store);
+                    store.recordTestResult(true,r+"（重试后成功）");
+                    return r;
+                }catch(Fail f2){
+                    store.recordTestResult(false,f2.getMessage());
+                    throw new Exception(f2.getMessage());
+                }
+            }
+            store.recordTestResult(false,f.getMessage());
+            throw new Exception(f.getMessage());
+        }
+    }
+    static String testOnce(Store store) throws Exception {
         Providers.Provider prov=Providers.byId(store.providerId());
         if(prov.id.equals("mock")) return "演示模式可用（离线模拟，不联网）。";
         String key=store.apiKey(prov.id);
         if(prov.needsKey && key.isEmpty())
-            throw new Exception("还没填 "+prov.name+" 的 Key。粘贴后点「保存全部配置」，再测试连接。");
+            throw new Fail("还没填 "+prov.name+" 的 Key。粘贴后离开输入框会自动保存，再测试连接。",false);
         String base=prov.id.equals("ollama")?store.prefs.getString("ollama_base",prov.base):prov.base;
         JSONObject body=new JSONObject().put("model",store.model())
             .put("messages",new JSONArray().put(new JSONObject().put("role","user").put("content","ping")))
-            .put("stream",false).put("max_tokens",1);
+            .put("stream",false).put("max_tokens",16);
         HttpURLConnection c=(HttpURLConnection)new URL(base+"/chat/completions").openConnection();
-        c.setRequestMethod("POST"); c.setConnectTimeout(15000); c.setReadTimeout(60000);
+        c.setRequestMethod("POST"); c.setConnectTimeout(15000); c.setReadTimeout(90000);
         c.setDoOutput(true);
         c.setRequestProperty("Content-Type","application/json");
         c.setRequestProperty("Authorization","Bearer "+(key.isEmpty()?"ollama":key));
         try(OutputStream os=c.getOutputStream()){ os.write(body.toString().getBytes(StandardCharsets.UTF_8)); }
-        catch(java.io.IOException e){ throw new Exception(friendlyNetwork(prov,e)); }
+        catch(java.io.IOException e){ throw new Fail(friendlyNetwork(prov,e),true); }
         int code;
         try{ code=c.getResponseCode(); }
-        catch(java.io.IOException e){ throw new Exception(friendlyNetwork(prov,e)); }
+        catch(java.io.IOException e){ throw new Fail(friendlyNetwork(prov,e),true); }
         if(code>=400){
             String resp=new String(readAll(c.getErrorStream()),StandardCharsets.UTF_8);
-            throw new Exception(friendlyError(prov,code,resp));
+            throw new Fail(friendlyError(prov,code,resp), code==429||code>=500);
         }
         readAll(c.getInputStream());
         return "连接成功："+prov.name+" / "+store.model()+" 可以用了。";
