@@ -68,6 +68,8 @@ public class MainActivity extends Activity {
     Store.Conversation conv;
     LinearLayout chatMsgs; ScrollView chatScroll; EditText chatInput;
     XiaobaiView chatMascot, headerMascot;
+    TextView headerNamePill; String headerBaseName="小白";
+    boolean inSettingsSub=false, unlocked=false;
     // 语音通话
     volatile boolean callActive = false;
     TextView callStatus; XiaobaiView callMascot;
@@ -239,7 +241,8 @@ public class MainActivity extends Activity {
                 != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         tts = new TextToSpeech(this, status -> {
-            if(status==TextToSpeech.SUCCESS) tts.setLanguage(Locale.CHINA);
+            if(status==TextToSpeech.SUCCESS){ tts.setLanguage(Locale.CHINA);
+                tts.setSpeechRate(store.prefs.getFloat("tts_rate",1.0f)); }
         });
         FrameLayout root=new FrameLayout(this); root.setBackgroundColor(BG);
         content=new FrameLayout(this);
@@ -247,7 +250,10 @@ public class MainActivity extends Activity {
         drawerLayer=new FrameLayout(this); drawerLayer.setVisibility(View.GONE);
         root.addView(drawerLayer,new FrameLayout.LayoutParams(-1,-1));
         setContentView(root);
-        showChat();
+        if(store.prefs.getBoolean("applock_enabled",false)
+                && !store.prefs.getString("applock_pin","").isEmpty() && !unlocked)
+            showLock();
+        else showChat();
     }
     @Override protected void onDestroy(){
         callActive=false;
@@ -274,6 +280,8 @@ public class MainActivity extends Activity {
     }
     @Override public void onBackPressed(){
         if(drawerLayer.getVisibility()==View.VISIBLE){ closeDrawer(); return; }
+        if(pageId.equals("settings") && inSettingsSub){ showSettings(); return; }
+        if(pageId.equals("lock")){ return; }
         if(!pageId.equals("chat")){ navigate("chat"); return; }
         super.onBackPressed();
     }
@@ -406,6 +414,38 @@ public class MainActivity extends Activity {
     }
     void closeDrawer(){ drawerLayer.setVisibility(View.GONE); reorderMode=false; }
 
+    /** 工作状态胶囊：小白干活时名字下显示当前步骤，闲时只显示名字。 */
+    void setWorkStatus(String activity){
+        if(headerNamePill==null) return;
+        if(activity==null || activity.isEmpty()){
+            headerNamePill.setText(headerBaseName);
+            headerNamePill.setTextSize(14);
+            headerNamePill.setPadding(dp(14),dp(3),dp(14),dp(3));
+        } else {
+            headerNamePill.setText(headerBaseName+"\n"+activity);
+            headerNamePill.setTextSize(12.5f);
+            headerNamePill.setLineSpacing(dp(1),1f);
+            headerNamePill.setPadding(dp(16),dp(5),dp(16),dp(6));
+        }
+    }
+    String activityForTool(Tools.Call call){
+        String svc=call.args.optString("service");
+        switch(call.name){
+            case "time": return "正在查时间";
+            case "calc": return "正在计算";
+            case "weather": return "正在查"+call.args.optString("city","")+"天气";
+            case "fetch": return "正在抓网页";
+            case "note": return "正在记笔记";
+            case "notes": return "正在翻笔记";
+            case "remind": return "正在设定提醒";
+            case "remember": return "正在整理记忆";
+            case "goal": return "正在新建目标";
+            case "connector_search": return "正在"+svc+"搜索";
+            case "connector_open": return "正在打开"+svc;
+            default: return "正在"+Tools.label(call.name);
+        }
+    }
+
     // ================= 主聊天（与截图一致的顶栏） =================
     void showChat(){
         if(conv==null) conv=store.conversation("main");
@@ -424,10 +464,12 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams hmp=new LinearLayout.LayoutParams(dp(54),dp(66));
         hmp.gravity=Gravity.CENTER_HORIZONTAL;
         center.addView(headerMascot,hmp);
-        TextView namePill=tv(isMain?"小白":conv.title,14,TEXT,true);
+        headerBaseName=isMain?"小白":conv.title;
+        TextView namePill=tv(headerBaseName,14,TEXT,true);
+        headerNamePill=namePill;
         namePill.setSingleLine(true);
         namePill.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        namePill.setMaxWidth(dp(120));
+        namePill.setMaxWidth(dp(180));
         namePill.setGravity(Gravity.CENTER);
         GradientDrawable pillBg=round(BG,16);
         pillBg.setStroke(Math.max(1,dp(1)),LINE);
@@ -712,6 +754,7 @@ public class MainActivity extends Activity {
         c.messages.add(new String[]{"user",text});
         store.upsertConversation(c);
         setMascotState(XiaobaiView.State.THINKING);
+        setWorkStatus("正在思考");
         final TextView thinking=addBubble("小白","···",false);
         io.execute(()->{
             try{
@@ -720,13 +763,15 @@ public class MainActivity extends Activity {
                     String display=Tools.stripProtocol(finalOut);
                     thinking.setText(Markdown.render(display.isEmpty()?"（无内容）":display));
                     addOptions(Tools.parseOptions(finalOut));
+                    setWorkStatus(null);
                     setMascotState(XiaobaiView.State.HAPPY);
                     if(ttsOn && tts!=null)
                         tts.speak(display,TextToSpeech.QUEUE_FLUSH,null,"xiaobai");
                     scrollChat();
                 });
             }catch(Exception e){
-                runOnUiThread(()->{ thinking.setText("出错了："+e.getMessage());
+                runOnUiThread(()->{ thinking.setText(e.getMessage());
+                    setWorkStatus(null);
                     setMascotState(XiaobaiView.State.IDLE); });
             }
         });
@@ -738,7 +783,8 @@ public class MainActivity extends Activity {
             out=ChatClient.chat(store,new ArrayList<>(c.messages),first?image:null,partial->
                 runOnUiThread(()->{
                     String d=Tools.stripProtocol(partial);
-                    if(!d.isEmpty()) setMascotState(XiaobaiView.State.TALKING);
+                    if(!d.isEmpty()){ setMascotState(XiaobaiView.State.TALKING);
+                        setWorkStatus("正在回复"); }
                     if(thinking!=null) thinking.setText(d.isEmpty()?"···":d);
                     scrollChat();
                 }));
@@ -749,7 +795,9 @@ public class MainActivity extends Activity {
                 return out;
             }
             c.messages.add(new String[]{"assistant",out});
-            runOnUiThread(()->addToolNote("· "+Tools.label(call.name)+" ·"));
+            final String activity=activityForTool(call);
+            runOnUiThread(()->{ addToolNote("· "+Tools.label(call.name)+" ·");
+                setWorkStatus(activity); setMascotState(XiaobaiView.State.THINKING); });
             String result=Tools.execute(this,store,call);
             c.messages.add(new String[]{"user","【工具结果】"+result});
             store.upsertConversation(c);
@@ -1541,14 +1589,509 @@ public class MainActivity extends Activity {
         return card;
     }
 
-    // ================= 设置 =================
+    // ================= 设置（分组卡片二级菜单，与 Muse 截图一致） =================
+    int settingsBg(){ return dark?BG:0xFFF2F2F5; }
+    int settingsCard(){ return dark?CARD:0xFFFFFFFF; }
+    View settingsShell(String title, LinearLayout col, boolean hub){
+        LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(settingsBg());
+        LinearLayout bar=new LinearLayout(this); bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(16),dp(14),dp(16),dp(6));
+        FrameLayout back=circleIconBtn("back",settingsCard(),46,22);
+        back.setOnClickListener(v->{ if(hub) navigate("chat"); else showSettings(); });
+        bar.addView(back);
+        TextView t=tv(title,19,TEXT,true); t.setGravity(Gravity.CENTER);
+        bar.addView(t,new LinearLayout.LayoutParams(0,-2,1));
+        View spacer=new View(this); spacer.setLayoutParams(new LinearLayout.LayoutParams(dp(46),dp(46)));
+        bar.addView(spacer);
+        root.addView(bar);
+        ScrollView s=new ScrollView(this); s.setBackgroundColor(settingsBg());
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(16),dp(10),dp(16),dp(30));
+        s.addView(col);
+        root.addView(s,new LinearLayout.LayoutParams(-1,0,1));
+        return root;
+    }
+    LinearLayout settingsGroup(LinearLayout col,String[][] rows){
+        LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(round(settingsCard(),20));
+        card.setPadding(dp(6),dp(4),dp(6),dp(4));
+        for(int i=0;i<rows.length;i++){
+            if(i>0){
+                View div=new View(this); div.setBackgroundColor(LINE);
+                LinearLayout.LayoutParams dlp=new LinearLayout.LayoutParams(-1,Math.max(1,dp(1)));
+                dlp.leftMargin=dp(52);
+                card.addView(div,dlp);
+            }
+            final String[] r=rows[i];
+            LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(12),dp(15),dp(8),dp(15));
+            row.addView(icon(r[0],25,TEXT,false));
+            LinearLayout texts=new LinearLayout(this); texts.setOrientation(LinearLayout.VERTICAL);
+            boolean danger=r[1].equals("退出");
+            texts.addView(tv(r[1],17,danger?0xFFE5484D:TEXT,false));
+            if(r.length>3 && !r[3].isEmpty()) texts.addView(tv(r[3],13,SUB,false),lp(-1,-2,2));
+            LinearLayout.LayoutParams tlp=new LinearLayout.LayoutParams(0,-2,1); tlp.leftMargin=dp(14);
+            row.addView(texts,tlp);
+            row.addView(icon("chevron",20,SUB,false));
+            row.setClickable(true);
+            row.setOnClickListener(v->settingsAction(r[2]));
+            card.addView(row);
+        }
+        col.addView(card,lp(-1,-2,16));
+        return card;
+    }
+    void settingsAction(String id){
+        switch(id){
+            case "model": showModelConfig(); break;
+            case "connectors": showConnectors(); break;
+            case "defaultAssistant": openDefaultAssistantSettings(); break;
+            case "logout": confirmLogout(); break;
+            default: showSettingsSub(id);
+        }
+    }
     void showSettings(){
+        inSettingsSub=false;
         LinearLayout col=new LinearLayout(this);
-        col.addView(tv("设置",25,TEXT,true));
+        // 顶部：免费模型用量卡
+        LinearLayout usage=new LinearLayout(this); usage.setOrientation(LinearLayout.VERTICAL);
+        usage.setBackground(round(settingsCard(),20));
+        usage.setPadding(dp(18),dp(16),dp(18),dp(16));
+        LinearLayout uHead=new LinearLayout(this); uHead.setGravity(Gravity.CENTER_VERTICAL);
+        uHead.addView(icon("star",24,TEXT,false));
+        TextView uTitle=tv("免费模型",17,TEXT,true);
+        LinearLayout.LayoutParams utp=new LinearLayout.LayoutParams(0,-2,1); utp.leftMargin=dp(12);
+        uHead.addView(uTitle,utp);
+        uHead.addView(tv(Providers.byId(store.providerId()).name,13,SUB,false));
+        usage.addView(uHead);
+        usage.addView(tv("当前模型："+store.model()+" · 今日已请求 "+store.usageToday()+" 次 · 累计 "+store.usageTotal()+" 次",14,SUB,false),lp(-1,-2,10));
+        LinearLayout barBg=new LinearLayout(this);
+        barBg.setBackground(round(CARD2,6));
+        int pct=Math.min(100,store.usageToday()*2);
+        View barFill=new View(this); barFill.setBackground(round(PRIMARY,6));
+        barBg.addView(barFill,new LinearLayout.LayoutParams(0,dp(8),Math.max(1,pct)));
+        View barRest=new View(this);
+        barBg.addView(barRest,new LinearLayout.LayoutParams(0,dp(8),Math.max(1,100-pct)));
+        usage.addView(barBg,lp(-1,-2,12));
+        usage.addView(tv("用量为本机统计的请求次数；免费额度与限流以服务商为准。",12,SUB,false),lp(-1,-2,8));
+        col.addView(usage,lp(-1,-2,4));
+        settingsGroup(col,new String[][]{
+            {"gear","模型配置","model","小白的大脑：服务商 / 模型 / Key / 测试连接"},
+        });
+        settingsGroup(col,new String[][]{
+            {"plug","连接器","connectors","微信、淘宝、京东、美团、支付宝等 10 个平台"},
+            {"wallet","钱包","wallet","小白不代付款，付款都在平台内由你确认"},
+            {"lock","安全凭证存储库","vault","已保存的 API Key（脱敏显示，可删除）"},
+            {"shield","权限","permissions","麦克风、通知等权限状态"},
+            {"chat","消息渠道","channels","连接器与通知渠道"},
+            {"device","设备","device","这台手机的信息"},
+        });
+        settingsGroup(col,new String[][]{
+            {"bell","通知","notifications","晨间简报与提醒"},
+            {"sun","外观","appearance","深浅主题与小白动画"},
+            {"globe","浏览器","browser","连接器网页缓存与 Cookie"},
+            {"speaker","声音和虚拟形象","voice","朗读、语速与小白形象"},
+            {"lock","应用锁","applock","PIN 码锁定小白"},
+            {"star","设为默认助手","defaultAssistant","在系统设置里把小白设为默认助手"},
+        });
+        settingsGroup(col,new String[][]{
+            {"ticket","兑换推荐码","redeem","开源版无推荐码，可本地保存"},
+        });
+        settingsGroup(col,new String[][]{
+            {"library","数据控制","data","导出或清除你的数据"},
+            {"note","报告问题","report","反馈到 GitHub Issues"},
+            {"help","帮助与支持","help","常见问题与项目主页"},
+            {"file","法律信息","legal","开源许可与隐私说明"},
+        });
+        LinearLayout acct=new LinearLayout(this); acct.setOrientation(LinearLayout.VERTICAL);
+        acct.setBackground(round(settingsCard(),20));
+        acct.setPadding(dp(18),dp(16),dp(18),dp(16));
+        acct.addView(tv("你的账户",17,TEXT,true));
+        acct.addView(tv("小白本地版 · 数据只存在这台手机上，没有云端账户。",14,SUB,false),lp(-1,-2,6));
+        col.addView(acct,lp(-1,-2,16));
+        settingsGroup(col,new String[][]{
+            {"logout","退出","logout","清除连接器会话与 Key，回到演示模式"},
+        });
+        col.addView(tv("小白 v0.4.2 · 大脑是你自选的免费大模型",12,SUB,false),lp(-1,-2,10));
+        setPage("settings",settingsShell("设置",col,true));
+    }
+    LinearLayout subCol(String desc){
+        LinearLayout col=new LinearLayout(this);
+        if(desc!=null && !desc.isEmpty()) col.addView(tv(desc,14,SUB,false),lp(-1,-2,2));
+        return col;
+    }
+    LinearLayout subCard(LinearLayout col){
+        LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(round(settingsCard(),20));
+        card.setPadding(dp(16),dp(14),dp(16),dp(14));
+        col.addView(card,lp(-1,-2,14));
+        return card;
+    }
+    void confirm(String title,String msg,Runnable ok){
+        new AlertDialog.Builder(this).setTitle(title).setMessage(msg)
+            .setPositiveButton("确定",(d,w)->ok.run())
+            .setNegativeButton("取消",null).show();
+    }
+    void openDefaultAssistantSettings(){
+        String[] actions={"android.settings.VOICE_INPUT_SETTINGS",
+            "android.settings.MANAGE_DEFAULT_APPS_SETTINGS","android.settings.SETTINGS"};
+        for(String a:actions){
+            try{ startActivity(new Intent(a)); toast("在系统设置里选择默认助手/语音输入"); return; }
+            catch(Exception ignored){}
+        }
+        toast("这台手机打不开默认助手设置");
+    }
+    void confirmLogout(){
+        confirm("退出并清除？","将清除连接器连接状态、网页 Cookie 和全部已保存的 Key，并切回演示模式。聊天、记忆和目标保留。",()->{
+            android.content.SharedPreferences.Editor ed=store.prefs.edit();
+            for(Providers.Provider pr:Providers.ALL) ed.remove("key_"+pr.id);
+            for(Connectors.Service svc:Connectors.ALL) ed.putBoolean("connector_"+svc.id,false);
+            ed.putString("provider","mock").putString("model","demo").commit();
+            try{ CookieManager.getInstance().removeAllCookies(null); CookieManager.getInstance().flush(); }catch(Exception ignored){}
+            toast("已退出，回到演示模式");
+            showSettings();
+        });
+    }
+    String pinHash(String pin){
+        try{
+            java.security.MessageDigest md=java.security.MessageDigest.getInstance("SHA-256");
+            byte[] h=md.digest(("xiaobai:"+pin).getBytes("UTF-8"));
+            StringBuilder sb=new StringBuilder();
+            for(byte b:h) sb.append(String.format("%02x",b));
+            return sb.toString();
+        }catch(Exception e){ return pin; }
+    }
+    void showLock(){
+        LinearLayout col=new LinearLayout(this); col.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout head=new LinearLayout(this); head.setGravity(Gravity.CENTER);
+        head.addView(makeMascot(120,147,false));
+        col.addView(head,lp(-1,-2,40));
+        col.addView(tv("小白已锁定",22,TEXT,true),lp(-1,-2,16));
+        EditText pin=input("输入 PIN 码",false);
+        pin.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        pin.setGravity(Gravity.CENTER);
+        col.addView(pin,lp(-1,-2,18));
+        Button unlock=btn("解锁",PRIMARY,ON_PRIMARY);
+        unlock.setOnClickListener(v->{
+            if(pinHash(pin.getText().toString().trim())
+                    .equals(store.prefs.getString("applock_pin",""))){
+                unlocked=true; showChat();
+            } else toast("PIN 不对，再试一次");
+        });
+        col.addView(unlock,lp(-1,-2,14));
+        setPage("lock",settingsShell("应用锁",col,true));
+    }
+    void showSettingsSub(String id){
+        inSettingsSub=true;
+        LinearLayout col; String title;
+        switch(id){
+            case "wallet": {
+                title="钱包"; col=subCol("小白不持有你的钱，也不会代你付款。淘宝、京东、美团、支付宝的下单与付款，永远在平台自己的页面由你确认。");
+                LinearLayout card=subCard(col);
+                for(String name:new String[]{"淘宝","京东","美团","支付宝"}){
+                    Connectors.Service svc=Connectors.byName(name);
+                    card.addView(tv(name+"："+(svc!=null&&store.connectorConnected(svc.id)?"已连接":"未连接"),15,TEXT,false),lp(-1,-2,8));
+                }
+                Button go=btn("去连接器",PRIMARY,ON_PRIMARY);
+                go.setOnClickListener(v->showConnectors());
+                col.addView(go,lp(-1,-2,16));
+                break; }
+            case "vault": {
+                title="安全凭证存储库"; col=subCol("Key 只存在手机本地，这里脱敏显示。删除后需重新粘贴。");
+                for(Providers.Provider pr:Providers.ALL){
+                    if(!pr.needsKey) continue;
+                    LinearLayout card=subCard(col);
+                    card.addView(tv(pr.name,16,TEXT,true));
+                    card.addView(tv(Store.maskedKey(store.apiKey(pr.id)),14,SUB,false),lp(-1,-2,5));
+                    if(!store.apiKey(pr.id).isEmpty()){
+                        Button del=btn("删除这个 Key",CARD2,0xFFE5484D);
+                        del.setOnClickListener(v->confirm("删除 Key？","删除 "+pr.name+" 的 Key？",()->{
+                            store.prefs.edit().remove("key_"+pr.id).commit();
+                            toast("已删除"); showSettingsSub("vault");
+                        }));
+                        card.addView(del,lp(-1,-2,10));
+                    }
+                }
+                Button go=btn("去模型配置填写 Key",PRIMARY,ON_PRIMARY);
+                go.setOnClickListener(v->showModelConfig());
+                col.addView(go,lp(-1,-2,16));
+                break; }
+            case "permissions": {
+                title="权限"; col=subCol("小白用到的权限与当前状态。");
+                LinearLayout card=subCard(col);
+                boolean mic=checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED;
+                boolean notif=Build.VERSION.SDK_INT<33
+                    || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED;
+                card.addView(tv("麦克风（语音输入）："+(mic?"已允许":"未允许"),15,TEXT,false),lp(-1,-2,6));
+                card.addView(tv("通知（简报/提醒）："+(notif?"已允许":"未允许"),15,TEXT,false),lp(-1,-2,8));
+                Button sys=btn("打开系统应用设置",PRIMARY,ON_PRIMARY);
+                sys.setOnClickListener(v->{
+                    try{ startActivity(new Intent("android.settings.APPLICATION_DETAILS_SETTINGS",
+                        Uri.parse("package:"+getPackageName()))); }
+                    catch(Exception e){ toast("打不开系统设置"); }
+                });
+                col.addView(sys,lp(-1,-2,16));
+                break; }
+            case "channels": {
+                title="消息渠道"; col=subCol("小白通过连接器与你常用的平台互通，通过系统通知推送简报和提醒。");
+                LinearLayout card=subCard(col);
+                String conn=store.connectedConnectorsText();
+                card.addView(tv(conn.isEmpty()?"还没有连接任何平台。":"已连接："+conn,15,TEXT,false),lp(-1,-2,6));
+                Button go=btn("管理连接器",PRIMARY,ON_PRIMARY);
+                go.setOnClickListener(v->showConnectors());
+                col.addView(go,lp(-1,-2,16));
+                break; }
+            case "device": {
+                title="设备"; col=subCol("");
+                LinearLayout card=subCard(col);
+                card.addView(tv("机型："+Build.MANUFACTURER+" "+Build.MODEL,15,TEXT,false),lp(-1,-2,6));
+                card.addView(tv("系统：Android "+Build.VERSION.RELEASE+"（API "+Build.VERSION.SDK_INT+"）",15,TEXT,false),lp(-1,-2,8));
+                card.addView(tv("小白版本：v0.4.2",15,TEXT,false),lp(-1,-2,8));
+                break; }
+            case "notifications": {
+                title="通知"; col=subCol("晨间简报每天定时生成并通知你；提醒在聊天里说「提醒我…」即可设定。");
+                LinearLayout card=subCard(col);
+                CheckBox enable=new CheckBox(this);
+                enable.setText("开启每日晨间简报"); enable.setTextColor(TEXT); enable.setTextSize(15);
+                enable.setChecked(store.prefs.getBoolean("briefing_enabled",false));
+                card.addView(enable);
+                LinearLayout timeRow=new LinearLayout(this); timeRow.setGravity(Gravity.CENTER_VERTICAL);
+                timeRow.addView(tv("时间（时:分）",14,SUB,true));
+                EditText hour=input("8",false); hour.setInputType(InputType.TYPE_CLASS_NUMBER);
+                hour.setText(String.valueOf(store.prefs.getInt("briefing_hour",8)));
+                EditText minute=input("0",false); minute.setInputType(InputType.TYPE_CLASS_NUMBER);
+                minute.setText(String.valueOf(store.prefs.getInt("briefing_minute",0)));
+                LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(dp(70),-2); hp.leftMargin=dp(10);
+                timeRow.addView(hour,hp); timeRow.addView(tv(" : ",16,TEXT,true));
+                timeRow.addView(minute,new LinearLayout.LayoutParams(dp(70),-2));
+                card.addView(timeRow,lp(-1,-2,10));
+                EditText topics=input("关注领域",false);
+                topics.setText(store.prefs.getString("briefing_topics","AI、世界政治、军事、经济、教育"));
+                card.addView(tv("关注领域",14,SUB,true),lp(-1,-2,12)); card.addView(topics,lp(-1,-2,6));
+                EditText city=input("城市（天气）",false);
+                city.setText(store.prefs.getString("briefing_city","章丘"));
+                card.addView(tv("城市",14,SUB,true),lp(-1,-2,12)); card.addView(city,lp(-1,-2,6));
+                Button save=btn("保存通知设置",PRIMARY,ON_PRIMARY);
+                save.setOnClickListener(v->{
+                    int h=8,m=0;
+                    try{ h=Integer.parseInt(hour.getText().toString().trim()); }catch(Exception ignored){}
+                    try{ m=Integer.parseInt(minute.getText().toString().trim()); }catch(Exception ignored){}
+                    h=Math.max(0,Math.min(23,h)); m=Math.max(0,Math.min(59,m));
+                    store.prefs.edit().putBoolean("briefing_enabled",enable.isChecked())
+                        .putInt("briefing_hour",h).putInt("briefing_minute",m)
+                        .putString("briefing_topics",topics.getText().toString().trim())
+                        .putString("briefing_city",city.getText().toString().trim()).apply();
+                    if(enable.isChecked()){ BriefingReceiver.scheduleNext(this); toast("简报已开启，每天 "+h+":"+String.format("%02d",m)); }
+                    else { BriefingReceiver.cancel(this); toast("简报已关闭"); }
+                });
+                col.addView(save,lp(-1,-2,16));
+                break; }
+            case "appearance": {
+                title="外观"; col=subCol("");
+                LinearLayout card=subCard(col);
+                LinearLayout head=new LinearLayout(this); head.setGravity(Gravity.CENTER);
+                head.addView(makeMascot(100,122,false));
+                card.addView(head);
+                CheckBox darkBox=new CheckBox(this);
+                darkBox.setText("深色主题（默认浅色，与 Muse 一致）");
+                darkBox.setTextColor(TEXT); darkBox.setTextSize(15); darkBox.setChecked(dark);
+                darkBox.setOnCheckedChangeListener((v,checked)->{
+                    store.prefs.edit().putBoolean("dark_mode",checked).apply();
+                    applyTheme(); showSettingsSub("appearance");
+                });
+                card.addView(darkBox,lp(-1,-2,12));
+                CheckBox animBox=new CheckBox(this);
+                animBox.setText("小白动画（呼吸/互动，关掉更省电）");
+                animBox.setTextColor(TEXT); animBox.setTextSize(15);
+                animBox.setChecked(store.prefs.getBoolean("mascot_animate",true));
+                animBox.setOnCheckedChangeListener((v,checked)->
+                    store.prefs.edit().putBoolean("mascot_animate",checked).apply());
+                card.addView(animBox,lp(-1,-2,8));
+                break; }
+            case "browser": {
+                title="浏览器"; col=subCol("连接器在应用内打开官方网页，登录会话 Cookie 存在手机本地。");
+                Button clearCookie=btn("清除网页 Cookie（退出各平台登录）",CARD2,0xFFE5484D);
+                clearCookie.setOnClickListener(v->confirm("清除 Cookie？","各连接器平台将退出登录，需要重新登录。",()->{
+                    try{ CookieManager.getInstance().removeAllCookies(null); CookieManager.getInstance().flush(); }catch(Exception ignored){}
+                    for(Connectors.Service svc:Connectors.ALL) store.setConnectorConnected(svc.id,false);
+                    toast("已清除");
+                }));
+                col.addView(clearCookie,lp(-1,-2,16));
+                Button clearCache=btn("清除网页缓存",CARD2,TEXT);
+                clearCache.setOnClickListener(v->{
+                    try{ new WebView(this).clearCache(true); }catch(Exception ignored){}
+                    toast("缓存已清除");
+                });
+                col.addView(clearCache,lp(-1,-2,12));
+                break; }
+            case "voice": {
+                title="声音和虚拟形象"; col=subCol("");
+                LinearLayout card=subCard(col);
+                LinearLayout head=new LinearLayout(this); head.setGravity(Gravity.CENTER);
+                head.addView(makeMascot(110,134,true));
+                card.addView(head);
+                card.addView(tv("点它、拖它试试。工作时顶栏头像下会显示小白正在做什么。",13,SUB,false),lp(-1,-2,8));
+                CheckBox ttsBox=new CheckBox(this);
+                ttsBox.setText("朗读小白的回复"); ttsBox.setTextColor(TEXT); ttsBox.setTextSize(15);
+                ttsBox.setChecked(ttsOn);
+                ttsBox.setOnCheckedChangeListener((v,checked)->{
+                    ttsOn=checked; if(!checked && tts!=null) tts.stop();
+                });
+                card.addView(ttsBox,lp(-1,-2,12));
+                card.addView(tv("朗读语速",14,SUB,true),lp(-1,-2,14));
+                LinearLayout rateRow=new LinearLayout(this);
+                String[][] rates={{"慢","0.8"},{"正常","1.0"},{"快","1.25"}};
+                for(String[] r:rates){
+                    Button b=btn(r[0],CARD2,TEXT);
+                    b.setOnClickListener(v->{
+                        float rate=Float.parseFloat(r[1]);
+                        store.prefs.edit().putFloat("tts_rate",rate).apply();
+                        if(tts!=null){ tts.setSpeechRate(rate);
+                            tts.speak("你好，我是小白",TextToSpeech.QUEUE_FLUSH,null,"xiaobai-rate"); }
+                        toast("语速："+r[0]);
+                    });
+                    LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(0,-2,1);
+                    rp.leftMargin=dp(6); rateRow.addView(b,rp);
+                }
+                card.addView(rateRow,lp(-1,-2,8));
+                CheckBox animBox=new CheckBox(this);
+                animBox.setText("小白动画"); animBox.setTextColor(TEXT); animBox.setTextSize(15);
+                animBox.setChecked(store.prefs.getBoolean("mascot_animate",true));
+                animBox.setOnCheckedChangeListener((v,checked)->
+                    store.prefs.edit().putBoolean("mascot_animate",checked).apply());
+                card.addView(animBox,lp(-1,-2,12));
+                break; }
+            case "applock": {
+                title="应用锁";
+                boolean on=store.prefs.getBoolean("applock_enabled",false);
+                col=subCol(on?"应用锁已开启，打开小白时需要输入 PIN。":"开启后，打开小白需要输入 PIN 码。");
+                EditText pin=input(on?"输入新 PIN（4-8 位数字）":"设置 PIN（4-8 位数字）",false);
+                pin.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+                col.addView(pin,lp(-1,-2,16));
+                Button enableBtn=btn(on?"修改 PIN":"开启应用锁",PRIMARY,ON_PRIMARY);
+                enableBtn.setOnClickListener(v->{
+                    String p=pin.getText().toString().trim();
+                    if(p.length()<4||p.length()>8){ toast("PIN 需要 4-8 位数字"); return; }
+                    store.prefs.edit().putBoolean("applock_enabled",true)
+                        .putString("applock_pin",pinHash(p)).commit();
+                    unlocked=true; toast("应用锁已开启，记住你的 PIN"); showSettingsSub("applock");
+                });
+                col.addView(enableBtn,lp(-1,-2,14));
+                if(on){
+                    Button off=btn("关闭应用锁",CARD2,0xFFE5484D);
+                    off.setOnClickListener(v->confirm("关闭应用锁？","打开小白将不再需要 PIN。",()->{
+                        store.prefs.edit().putBoolean("applock_enabled",false).remove("applock_pin").commit();
+                        toast("应用锁已关闭"); showSettingsSub("applock");
+                    }));
+                    col.addView(off,lp(-1,-2,12));
+                }
+                break; }
+            case "redeem": {
+                title="兑换推荐码"; col=subCol("小白是开源免费版，没有付费订阅，也没有官方推荐码。如果你有朋友分享的码，可以先保存在本地。");
+                EditText code=input("输入推荐码（可选）",false);
+                code.setText(store.prefs.getString("redeem_code",""));
+                col.addView(code,lp(-1,-2,16));
+                Button save=btn("保存",PRIMARY,ON_PRIMARY);
+                save.setOnClickListener(v->{
+                    store.prefs.edit().putString("redeem_code",code.getText().toString().trim()).apply();
+                    toast("已保存在本地");
+                });
+                col.addView(save,lp(-1,-2,14));
+                break; }
+            case "data": {
+                title="数据控制"; col=subCol("你的聊天、记忆、目标都只存在这台手机上。");
+                Button export=btn("导出我的数据（JSON 分享）",PRIMARY,ON_PRIMARY);
+                export.setOnClickListener(v->{
+                    try{
+                        org.json.JSONObject o=new org.json.JSONObject();
+                        o.put("provider",store.providerId()).put("model",store.model());
+                        org.json.JSONArray convs=new org.json.JSONArray();
+                        for(Store.Conversation c:store.conversations()){
+                            org.json.JSONObject co=new org.json.JSONObject()
+                                .put("id",c.id).put("title",c.title);
+                            org.json.JSONArray ms=new org.json.JSONArray();
+                            for(String[] m:c.messages) ms.put(new org.json.JSONObject()
+                                .put("role",m[0]).put("text",m[1]));
+                            co.put("messages",ms); convs.put(co);
+                        }
+                        o.put("conversations",convs);
+                        org.json.JSONArray mems=new org.json.JSONArray();
+                        for(Store.MemoryItem m:store.memories()) mems.put(m.text);
+                        o.put("memories",mems);
+                        org.json.JSONArray goals=new org.json.JSONArray();
+                        for(Store.Goal g:store.goals()) goals.put(new org.json.JSONObject()
+                            .put("title",g.title).put("notes",g.notes==null?"":g.notes).put("done",g.done));
+                        o.put("goals",goals);
+                        Intent i=new Intent(Intent.ACTION_SEND);
+                        i.setType("text/plain");
+                        i.putExtra(Intent.EXTRA_SUBJECT,"小白数据导出");
+                        i.putExtra(Intent.EXTRA_TEXT,o.toString(2));
+                        startActivity(Intent.createChooser(i,"导出小白数据"));
+                    }catch(Exception e){ toast("导出失败："+e.getMessage()); }
+                });
+                col.addView(export,lp(-1,-2,16));
+                Button clearChat=btn("清除全部聊天",CARD2,0xFFE5484D);
+                clearChat.setOnClickListener(v->confirm("清除聊天？","主聊天和旁聊都会被清空，记忆和目标保留。",()->{
+                    store.prefs.edit().remove("conversations").commit();
+                    conv=store.conversation("main"); toast("聊天已清除");
+                }));
+                col.addView(clearChat,lp(-1,-2,12));
+                Button clearMem=btn("清除长期记忆",CARD2,0xFFE5484D);
+                clearMem.setOnClickListener(v->confirm("清除记忆？","小白记住的关于你的事都会被删除。",()->{
+                    store.prefs.edit().remove("memories").commit(); toast("记忆已清除");
+                }));
+                col.addView(clearMem,lp(-1,-2,12));
+                Button clearAll=btn("清除全部数据",CARD2,0xFFE5484D);
+                clearAll.setOnClickListener(v->confirm("清除全部数据？","聊天、记忆、目标、笔记、点子、动态、空间、资源库和全部 Key 都会被删除，无法恢复。",()->{
+                    store.prefs.edit().clear().commit();
+                    applyTheme(); conv=store.conversation("main");
+                    toast("已清除全部数据"); showSettings();
+                }));
+                col.addView(clearAll,lp(-1,-2,12));
+                break; }
+            case "report": {
+                title="报告问题"; col=subCol("把问题写下来，点按钮去 GitHub 提交（需要 GitHub 账号）。也可以截图后发给开发者。");
+                EditText body=input("描述问题：做了什么、看到了什么、期望什么…",true);
+                col.addView(body,lp(-1,-2,16));
+                Button go=btn("去 GitHub 提交问题",PRIMARY,ON_PRIMARY);
+                go.setOnClickListener(v->{
+                    String text=body.getText().toString().trim();
+                    String url="https://github.com/justningjx/ning-assistant/issues/new";
+                    if(!text.isEmpty()) url+="?body="+Uri.encode(text);
+                    startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));
+                });
+                col.addView(go,lp(-1,-2,14));
+                break; }
+            case "help": {
+                title="帮助与支持"; col=subCol("");
+                LinearLayout card=subCard(col);
+                card.addView(tv("小白怎么用？",16,TEXT,true),lp(-1,-2,4));
+                card.addView(tv("先在「模型配置」选一家免费模型、粘贴 Key、保存并测试连接；没 Key 可以先用演示模式。聊天里说「记住…」小白会记住，说「提醒我…」会设定提醒。侧边栏里有动态、点子、目标、资源库、连接器、空间和旁聊。",14,SUB,false),lp(-1,-2,8));
+                card.addView(tv("Key 填了还是报错？",16,TEXT,true),lp(-1,-2,14));
+                card.addView(tv("401 是 Key 无效或填错平台；404 是模型不存在，换一个；429 是免费限流，等一会儿。设置里点「测试连接」能直接看到原因。",14,SUB,false),lp(-1,-2,8));
+                Button go=btn("项目主页（GitHub）",PRIMARY,ON_PRIMARY);
+                go.setOnClickListener(v->startActivity(new Intent(Intent.ACTION_VIEW,
+                    Uri.parse("https://github.com/justningjx/ning-assistant"))));
+                col.addView(go,lp(-1,-2,16));
+                break; }
+            case "legal": {
+                title="法律信息"; col=subCol("");
+                LinearLayout card=subCard(col);
+                card.addView(tv("开源许可：MIT License。本项目为原创实现，界面体验参考 Muse App 的公开样式，不包含也不复制 Muse 的模型与内部实现。",14,TEXT,false),lp(-1,-2,4));
+                card.addView(tv("隐私：API Key、聊天、记忆、目标只存在你的手机本地；连接器登录在各平台官方页面完成，小白不收集密码。请求模型时会把对话内容发送给你自己选择的模型服务商，请遵守其条款。",14,SUB,false),lp(-1,-2,12));
+                break; }
+            default:
+                title="设置"; col=subCol(""); break;
+        }
+        setPage("settings",settingsShell(title,col,false));
+    }
+    // ================= 模型配置（设置二级页） =================
+    void showModelConfig(){
+        inSettingsSub=true;
+        LinearLayout col=new LinearLayout(this);
         LinearLayout mascotRow=new LinearLayout(this); mascotRow.setGravity(Gravity.CENTER);
-        mascotRow.addView(makeMascot(112,137,false));
-        col.addView(mascotRow,lp(-1,-2,12));
-        col.addView(tv("这是小白：白色圆脸、胖乎乎的。点它、拖它试试。",13,SUB,false),lp(-1,-2,2));
+        mascotRow.addView(makeMascot(88,108,false));
+        col.addView(mascotRow,lp(-1,-2,4));
         // 模型选择
         col.addView(tv("小白的大脑（免费模型）",17,TEXT,true),lp(-1,-2,24));
         col.addView(tv("先选「服务商」（硅基流动、Gemini、Groq、OpenRouter、Ollama、演示模式都在这里），再选该服务商下面的「模型」。填好 Key 后点下方「保存全部配置」一次保存，再点「测试连接」确认。Key 只存在你的手机本地。",14,SUB,false),lp(-1,-2,6));
@@ -1645,32 +2188,6 @@ public class MainActivity extends Activity {
         });
         col.addView(test,lp(-1,-2,12));
         col.addView(testResult,lp(-1,-2,10));
-        // 外观
-        col.addView(tv("外观与互动",17,TEXT,true),lp(-1,-2,26));
-        CheckBox darkBox=new CheckBox(this);
-        darkBox.setText("深色主题（默认浅色，与 Muse 一致）");
-        darkBox.setTextColor(TEXT); darkBox.setTextSize(15);
-        darkBox.setChecked(dark);
-        darkBox.setOnCheckedChangeListener((v,checked)->{
-            store.prefs.edit().putBoolean("dark_mode",checked).apply();
-            applyTheme(); showSettings();
-        });
-        col.addView(darkBox,lp(-1,-2,8));
-        CheckBox animBox=new CheckBox(this);
-        animBox.setText("小白动画（呼吸/互动，关掉更省电）");
-        animBox.setTextColor(TEXT); animBox.setTextSize(15);
-        animBox.setChecked(store.prefs.getBoolean("mascot_animate",true));
-        animBox.setOnCheckedChangeListener((v,checked)->
-            store.prefs.edit().putBoolean("mascot_animate",checked).apply());
-        col.addView(animBox,lp(-1,-2,6));
-        CheckBox ttsBox=new CheckBox(this);
-        ttsBox.setText("朗读小白的回复");
-        ttsBox.setTextColor(TEXT); ttsBox.setTextSize(15);
-        ttsBox.setChecked(ttsOn);
-        ttsBox.setOnCheckedChangeListener((v,checked)->{
-            ttsOn=checked; if(!checked && tts!=null) tts.stop();
-        });
-        col.addView(ttsBox,lp(-1,-2,6));
         // 连接器 API
         col.addView(tv("连接器官方 API（可选）",17,TEXT,true),lp(-1,-2,26));
         col.addView(tv("微博/淘宝/京东/支付宝等开放平台的 AppKey/AppID 填在这里（自己申请，仅存本地）。不填也不影响「连接器」页的网页直连。",14,SUB,false),lp(-1,-2,6));
@@ -1704,7 +2221,7 @@ public class MainActivity extends Activity {
         col.addView(tv("关于：小白 v0.4.2。单个助手，界面与 Muse 一致（主聊天/动态/点子/目标/小白互联功能，更多：资源库/连接器/创建空间，旁聊），"
             +"连接器直连微信/淘宝/京东/美团/支付宝/小红书/抖音/快手/微博/汽水音乐。"
             +"体验与架构为原创高仿实现，大脑是你自选的免费大模型。没填 Key 时把模型改成「演示模式」可先体验全部流程。",13,SUB,false),lp(-1,-2,16));
-        setPage("settings",shell("设置",page(col),"chat"));
+        setPage("settings",settingsShell("模型配置",col,false));
     }
 
     // ================= 语音与附件 =================

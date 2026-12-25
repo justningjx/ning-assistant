@@ -245,6 +245,57 @@ public class Icons extends View {
                 p.close(); path(c, p, filled);
                 break;
             }
+            case "chevron":
+                path(c, poly(10, 5, 17, 12, 10, 19), false);
+                break;
+            case "wallet":
+                rrect(c, 3.5f, 6, 20.5f, 18, 3, false);
+                path(c, poly(3.5f, 9.5f, 20.5f, 9.5f), false);
+                circle(c, 16.8f, 14.5f, 1.2f, true);
+                break;
+            case "lock":
+                rrect(c, 5.5f, 10.5f, 18.5f, 20, 2.5f, false);
+                Path sh = new Path(); sh.addArc(new RectF(u(8), u(4), u(16), u(13)), 180, 180); path(c, sh, false);
+                circle(c, 12, 15, 1.5f, true);
+                break;
+            case "shield":
+                path(c, poly(12, 3.5f, 19, 6, 19, 12, 12, 20.5f, 5, 12, 5, 6, 12, 3.5f), false);
+                path(c, poly(9, 12, 11.2f, 14.2f, 15.5f, 9.5f), false);
+                break;
+            case "bell":
+                path(c, poly(6, 16.5f, 6, 10, 12, 5, 18, 10, 18, 16.5f, 19.5f, 18.5f, 4.5f, 18.5f, 6, 16.5f), false);
+                path(c, poly(10, 20.5f, 14, 20.5f), false);
+                break;
+            case "globe":
+                circle(c, 12, 12, 8.5f, false);
+                line(c, 3.5f, 12, 20.5f, 12);
+                Path e1 = new Path(); e1.addArc(new RectF(u(8), u(3.5f), u(16), u(20.5f)), 90, 180); path(c, e1, false);
+                Path e2 = new Path(); e2.addArc(new RectF(u(8), u(3.5f), u(16), u(20.5f)), -90, 180); path(c, e2, false);
+                break;
+            case "device":
+                rrect(c, 7, 3.5f, 17, 20.5f, 2.5f, false);
+                line(c, 10.5f, 18, 13.5f, 18);
+                break;
+            case "ticket":
+                rrect(c, 3.5f, 7, 20.5f, 17, 2.5f, false);
+                line(c, 15, 7, 15, 17);
+                circle(c, 9, 12, 1.3f, true);
+                break;
+            case "help":
+                circle(c, 12, 12, 8.5f, false);
+                path(c, poly(9.5f, 9.5f, 12, 7.5f, 14.5f, 9.5f, 12, 12.5f, 12, 15), false);
+                circle(c, 12, 17.8f, 1.1f, true);
+                break;
+            case "logout":
+                path(c, poly(14, 5, 6, 5, 6, 19, 14, 19), false);
+                line(c, 10.5f, 12, 20, 12);
+                path(c, poly(16.5f, 8.5f, 20, 12, 16.5f, 15.5f), false);
+                break;
+            case "key":
+                circle(c, 8.5f, 15.5f, 4.5f, false);
+                line(c, 12, 12, 20, 4);
+                line(c, 16.5f, 7.5f, 19.5f, 10.5f);
+                break;
             default:
                 circle(c, 12, 12, 7, false);
         }

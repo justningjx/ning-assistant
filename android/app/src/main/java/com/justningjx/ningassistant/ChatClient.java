@@ -74,6 +74,7 @@ public class ChatClient {
                 msgs.put(new JSONObject().put("role",m[0]).put("content", text));
             }
         }
+        store.recordUsage();
         JSONObject body = new JSONObject().put("model",store.model()).put("messages",msgs).put("stream",true);
         HttpURLConnection c = (HttpURLConnection)new URL(base+"/chat/completions").openConnection();
         c.setRequestMethod("POST"); c.setConnectTimeout(20000); c.setReadTimeout(180000);

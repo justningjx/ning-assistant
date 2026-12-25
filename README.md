@@ -9,7 +9,7 @@
 
 > v0.4.1 整改（真机截图反馈）：形象换用用户提供的干净白底图重新抠图（无黑边残留，头像/空状态/悬浮/侧边栏/语音屏/启动图标 Logo 全部同源，各密度启动图标 + 自适应图标）；修复顶栏头像被电话/礼物胶囊遮挡与模型名被裁切（线性布局预留空间，模型名移至空状态居中显示）；空状态小白缩小并加问候语与建议；底部页签/侧边栏/顶栏/输入栏全部换成统一极简线条图标（选中黑色填充、未选中灰色描边），界面不再使用 emoji 图标；「+」菜单改为圆角底部弹窗；悬浮小白缩小并避开输入栏，瞌睡/爱心标记不越界；全页间距字号对齐打磨。
 
-> v0.4.2 修复（真机反馈）：模型配置改为「保存全部配置」一次原子保存服务商+模型+全部 Key（此前两个保存按钮分开，容易只存一半），粘贴 Key 自动清洗空白/换行/误带 Bearer 前缀/引号，保存后回读显示「已保存 ••••尾号」；新增「测试连接」按钮与友好错误提示（401=Key 无效、404=模型不存在、429=免费限流、网络问题单独说明，不再甩原始 JSON）；补全各服务商免费模型目录（硅基流动 9 个含 Qwen3-8B/GLM-4-9B-0414/DeepSeek-R1-0528-Qwen3-8B 等，Groq/OpenRouter/Gemini/Ollama 同步扩充）；去掉聊天屏右下角悬浮小白；用户气泡去掉「我」标签；侧边栏底部设置/搜索/新建三件套按 Muse 截图对齐尺寸与线条图标。
+> v0.4.2 修复（真机反馈）：模型配置改为「保存全部配置」一次原子保存服务商+模型+全部 Key（此前两个保存按钮分开，容易只存一半），粘贴 Key 自动清洗空白/换行/误带 Bearer 前缀/引号，保存后回读显示「已保存 ••••尾号」；新增「测试连接」按钮与友好错误提示（401=Key 无效、404=模型不存在、429=免费限流、网络问题单独说明，不再甩原始 JSON）；补全各服务商免费模型目录（硅基流动 9 个含 Qwen3-8B/GLM-4-9B-0414/DeepSeek-R1-0528-Qwen3-8B 等，Groq/OpenRouter/Gemini/Ollama 同步扩充）；设置页为分组卡片二级菜单（浅灰底、白卡片、线条图标+箭头）：顶部免费模型用量卡（本机请求统计），「模型配置」置顶，含连接器/钱包/安全凭证存储库/权限/消息渠道/设备、通知/外观/浏览器/声音和虚拟形象/应用锁（PIN）/设为默认助手、兑换推荐码、数据控制（导出/清除）/报告问题/帮助与支持/法律信息、本地账户与退出。小白工作时顶栏名字胶囊会展开显示当前步骤（如「正在查天气」「正在打开淘宝」），头像带打字弹跳与脉冲环，闲时恢复只显示名字；去掉聊天屏右下角悬浮小白；用户气泡去掉「我」标签；侧边栏底部设置/搜索/新建三件套按 Muse 截图对齐尺寸与线条图标。
 
 > English: A high-fidelity, original re-implementation of the Muse-style assistant experience — single assistant 小白， chat-first UI replicating the Muse app (avatar+name pill top bar, phone+gift pill, input pill, 5-tab bar, sidebar with side chats), streaming, option buttons, long-term memory, goals, morning briefings, tool use, voice call, library, spaces, and connectors to 10 Chinese apps. Brain = your choice of free-tier LLM. Android app + Python core.
 

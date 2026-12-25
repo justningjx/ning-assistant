@@ -48,6 +48,7 @@ public class XiaobaiView extends FrameLayout {
     }
 
     private final ImageView img;
+    private final View ring;
     private final TextView bubble, badge;
     private State state=State.IDLE;
     private boolean animate=true, draggable=false;
@@ -68,6 +69,16 @@ public class XiaobaiView extends FrameLayout {
 
     public XiaobaiView(Context c){
         super(c);
+        ring=new View(c);
+        android.graphics.drawable.GradientDrawable rd=new android.graphics.drawable.GradientDrawable();
+        rd.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        rd.setColor(0x00000000);
+        rd.setStroke(Math.max(2,dp(2)),0xFF0F766E);
+        ring.setBackground(rd);
+        ring.setVisibility(GONE);
+        LayoutParams rp=new LayoutParams(-1,-1);
+        rp.leftMargin=dp(2); rp.rightMargin=dp(2); rp.topMargin=dp(2); rp.bottomMargin=dp(2);
+        addView(ring,rp);
         img=new ImageView(c);
         img.setImageBitmap(full(c));
         img.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -183,8 +194,9 @@ public class XiaobaiView extends FrameLayout {
                 rot=(float)(Math.sin(t*0.7)*1.2);
                 break;
             case THINKING:
-                rot=(float)(Math.sin(t*2.2)*3.5);
-                transY=(float)(Math.sin(t*2.2)*dp(2));
+                // 工作中：打字式轻弹 + 脉冲环
+                rot=(float)(Math.sin(t*2.2)*2.5);
+                transY=-(float)(Math.abs(Math.sin(t*5.5))*dp(4));
                 break;
             case TALKING:
                 transY=-(float)(Math.abs(Math.sin(t*7))*dp(5));
@@ -202,6 +214,13 @@ public class XiaobaiView extends FrameLayout {
                 transY=(float)(Math.sin(t*0.8)*dp(2));
                 scaleY*=1f+(float)(Math.sin(t*0.8)*0.02);
                 break;
+        }
+        boolean working=(state==State.THINKING||state==State.TALKING);
+        ring.setVisibility(working?VISIBLE:GONE);
+        if(working){
+            float pulse=1f+(float)(Math.sin(t*4)*0.03);
+            ring.setScaleX(pulse); ring.setScaleY(pulse);
+            ring.setAlpha(0.45f+(float)(Math.sin(t*4)*0.25));
         }
         img.setScaleX(scaleX); img.setScaleY(scaleY);
         img.setTranslationY(transY); img.setRotation(rot);

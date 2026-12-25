@@ -51,6 +51,23 @@ public class Store {
         return ed.commit();
     }
 
+    // ---- 本机用量统计（免费模型请求次数） ----
+    public void recordUsage(){
+        String today=new java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.CHINA)
+            .format(new java.util.Date());
+        int todayCount=today.equals(prefs.getString("usage_date",""))
+            ? prefs.getInt("usage_today",0) : 0;
+        prefs.edit().putString("usage_date",today)
+            .putInt("usage_today",todayCount+1)
+            .putInt("usage_total",prefs.getInt("usage_total",0)+1).apply();
+    }
+    public int usageToday(){
+        String today=new java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.CHINA)
+            .format(new java.util.Date());
+        return today.equals(prefs.getString("usage_date","")) ? prefs.getInt("usage_today",0) : 0;
+    }
+    public int usageTotal(){ return prefs.getInt("usage_total",0); }
+
     // ---- 长期记忆 ----
     public static class MemoryItem {
         public String id, text; public long ts;
