@@ -1,60 +1,61 @@
-# iOS 打包（无签名 IPA）：在 GitHub macOS runner 上 xcodebuild，产出未签名 .ipa
-# 供侧载工具（AltStore / SideStore / 爱思助手等）用自己的 Apple ID 重签名安装。
+# iOS 打包（无签名 IPA）：GitHub macOS runner 上 XcodeGen 生成工程 + xcodebuild，
+# 产出未签名 .ipa，供侧载工具（AltStore / SideStore / 爱思助手等）用自己的 Apple ID 重签名安装。
 # 激活方式：把本文件复制到 .github/workflows/build-ios.yml（见 docs/ci/README.md）。
 name: Build iOS IPA (unsigned)
 
 on:
   workflow_dispatch:
   push:
-    branches: [main]
-    paths:
-      - "ios/**"
-      - ".github/workflows/build-ios.yml"
+    tags: ['v*']
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
     runs-on: macos-15
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode.app
+      - name: Install XcodeGen
+        run: brew install xcodegen
 
-      - name: Build (no code signing)
-        working-directory: ios
+      - name: Generate Xcode project
+        run: xcodegen generate --spec ios/project.yml --project ios
+
+      - name: Build unsigned app
         run: |
-          set -euo pipefail
           xcodebuild \
-            -project NingAssistant.xcodeproj \
-            -scheme NingAssistant \
+            -project ios/Xiaobai.xcodeproj \
+            -scheme Xiaobai \
             -configuration Release \
             -sdk iphoneos \
-            -derivedDataPath build \
+            -derivedDataPath ios/build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             build
 
       - name: Package unsigned IPA
-        working-directory: ios
         run: |
-          set -euo pipefail
-          APP=$(find build/Build/Products -maxdepth 2 -name "*.app" | head -n 1)
+          APP=$(find ios/build/Build/Products -maxdepth 2 -name '*.app' | head -n 1)
           echo "App: $APP"
           test -n "$APP"
-          rm -rf Payload NingAssistant-unsigned.ipa
+          rm -rf Payload Xiaobai-unsigned.ipa
           mkdir Payload
           cp -R "$APP" Payload/
-          zip -qry NingAssistant-unsigned.ipa Payload
-          ls -lh NingAssistant-unsigned.ipa
+          zip -qry Xiaobai-unsigned.ipa Payload
+          ls -lh Xiaobai-unsigned.ipa
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NingAssistant-unsigned-ipa
-          path: ios/NingAssistant-unsigned.ipa
+          name: Xiaobai-unsigned-ipa
+          path: Xiaobai-unsigned.ipa
           if-no-files-found: error
+
+      - name: Attach to release (tags only)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Xiaobai-unsigned.ipa
