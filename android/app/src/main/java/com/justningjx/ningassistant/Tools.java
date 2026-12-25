@@ -119,7 +119,7 @@ public class Tools {
     public static void scheduleReminder(Context ctx, int minutes, String text){
         AlarmManager am = (AlarmManager)ctx.getSystemService(Context.ALARM_SERVICE);
         Intent i = new Intent(ctx, ReminderReceiver.class);
-        i.putExtra("title","⏰ Ning 提醒"); i.putExtra("text",text);
+        i.putExtra("title","⏰ 小白提醒"); i.putExtra("text",text);
         PendingIntent pi = PendingIntent.getBroadcast(ctx, (int)(System.currentTimeMillis()%100000),
             i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         long at = System.currentTimeMillis() + minutes*60_000L;
