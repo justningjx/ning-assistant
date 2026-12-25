@@ -36,14 +36,20 @@ public class ChatClient {
     /** messages: [role, content] 列表；imageBase64 可为 null。流式回调 partial 全文。 */
     public static String chat(Store store, Providers.Partner p, List<String[]> history,
                               String imageBase64, OnToken onToken) throws Exception {
+        return chatCustom(store, p, systemPrompt(p, store), history, imageBase64, onToken);
+    }
+
+    /** 自定义系统提示版：伙伴互联群聊 / 协作项目用（伙伴之间互相沟通）。 */
+    public static String chatCustom(Store store, Providers.Partner p, String system,
+                              List<String[]> history, String imageBase64, OnToken onToken) throws Exception {
         Providers.Provider prov = Providers.byId(p.providerId);
-        if(prov.id.equals("mock")) return mockReply(history, onToken);
+        if(prov.id.equals("mock")) return mockCustom(p, history, onToken);
         String key = store.apiKey(prov.id);
         if(!prov.id.equals("ollama") && key.isEmpty())
             throw new Exception("还没填 "+prov.name+" 的 Key。去「设置」页免费申请并填入，或把伙伴模型改成演示模式。");
         String base = prov.id.equals("ollama") ? store.prefs.getString("ollama_base", prov.base) : prov.base;
         JSONArray msgs = new JSONArray();
-        msgs.put(new JSONObject().put("role","system").put("content", systemPrompt(p, store)));
+        msgs.put(new JSONObject().put("role","system").put("content", system));
         for(int i=0;i<history.size();i++){
             String[] m = history.get(i);
             boolean lastUser = i==history.size()-1 && m[0].equals("user") && imageBase64!=null;
@@ -99,6 +105,24 @@ public class ChatClient {
             }catch(Exception ignored){}
         }
         return full.toString();
+    }
+
+
+    static String mockCustom(Providers.Partner p, List<String[]> history, OnToken onToken) throws Exception {
+        String last = history.isEmpty()?"":history.get(history.size()-1)[1];
+        String topic = last.length()>120 ? last.substring(0,120)+"…" : last;
+        String out = "（演示模式）我是"+p.name+"（"+p.role+"）。关于「"+topic+"」，"
+            +"我先从"+p.role+"的角度说：先把目标和约束说清楚，再分工推进，最后汇总检查。"
+            +"填入免费 Key 后，我会用 "+p.model+" 真正思考，并和其他伙伴互相讨论补充。";
+        if(onToken!=null){
+            StringBuilder sb=new StringBuilder();
+            for(int i=0;i<out.length();i+=4){
+                sb.append(out.substring(i,Math.min(out.length(),i+4)));
+                onToken.token(sb.toString());
+                Thread.sleep(10);
+            }
+        }
+        return out;
     }
 
     static String mockReply(List<String[]> history, OnToken onToken) throws Exception {
