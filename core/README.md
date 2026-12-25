@@ -21,3 +21,11 @@ python3 -m unittest discover -s tests -v
 输出 `[[OPTIONS: 甲 | 乙]]` 给出选项按钮。没配 Key 时把伙伴 provider 改为 `mock` 可离线体验全流程。
 
 Key 通过环境变量传入，见根目录 `.env.example`。
+
+## v0.3.0 新增：伙伴互联 / 协作项目 / 点子 / 动态
+
+- `ning.social.GroupChat`：伙伴群聊，轮流发言、互相回应、@点名接力
+- `ning.social.Project` + `run_project`：协作项目，pipeline / roundtable / group 三种模式
+- `ning.social.generate_ideas` / `idea_to_project`：点子生成与一键变项目
+- `ning.social.SocialStore`：项目/点子/动态本地 JSON 存储
+- CLI：`group` / `project` / `ideas` / `feed` 命令
