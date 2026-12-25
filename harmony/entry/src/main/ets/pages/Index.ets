@@ -4,7 +4,7 @@ import { CONNECTORS, ConnectorService } from '../common/Connectors';
 import { store } from '../common/Store';
 import { chatClient, ChatMessage, ChatResult } from '../common/ChatClient';
 import { speaker, recognizeOnce } from '../common/Voice';
-import { todayBirthdayGreeting } from '../common/Tools';
+import { todayBirthdayGreeting, callAckFor } from '../common/Tools';
 import { Mascot } from '../common/Mascot';
 import { guardOutput } from '../common/JsonText';
 
@@ -98,6 +98,11 @@ struct Index {
     this.streaming = '';
     this.stepLabel = '正在思考';
     let spokenPrefix: string = ''; // v0.7.0 通话逐句早播
+    // v0.7.1 通话先应一句（本机预置不走大模型）再工作，结果随后汇报
+    if (this.callOn && !this.muted) {
+      const ack: string = callAckFor(text);
+      if (ack.length > 0) { this.callState = '说话中'; speaker.speakQueued(ack, () => {}); }
+    }
     this.scrollBottom();
     const result: ChatResult = await chatClient.chat(
       this.provider(), this.model, store.apiKey(this.providerId),
@@ -485,7 +490,7 @@ struct Index {
     Stack({ alignContent: Alignment.TopEnd }) {
       Column() {
         // 点小白打断
-        Mascot({ size: this.callExpanded ? 232 : 72, working: false, whiteCircle: true }) // v0.6.4 约屏宽58%白色圆底无耳机
+        Mascot({ size: this.callExpanded ? 184 : 72, working: false, whiteCircle: true }) // v0.7.1 缩小居中不遮气泡
           .onClick(() => {
             speaker.stop();
             if (this.callOn) { this.callState = '聆听中'; this.listenOnce(); }
@@ -497,8 +502,8 @@ struct Index {
         .padding({ left: 22, right: 22, top: 8, bottom: 8 })
         .backgroundColor('#FFFFFF').borderRadius(22)
         .shadow({ radius: 12, color: '#1A000000', offsetY: 3 })
-        .margin({ top: -30 }) // v0.6.4 胶囊与头像重叠相连
-      }.width('100%').alignItems(HorizontalAlign.Center).margin({ top: 26 })
+        .margin({ top: -24 })
+      }.width('100%').alignItems(HorizontalAlign.Center).margin({ top: 48 })
       // 右侧竖排白色胶囊：红色挂断 / 静音 / 展开收起
       Column({ space: 30 }) {
         Text('📞').fontSize(20).fontColor('#D92D20')
@@ -516,8 +521,8 @@ struct Index {
       .padding({ left: 16, right: 16, top: 20, bottom: 20 })
       .backgroundColor('#FFFFFF').borderRadius(30)
       .shadow({ radius: 12, color: '#1A000000', offsetY: 3 })
-      .margin({ top: 26, right: 10 })
+      .margin({ top: 48, right: 10 })
     }.width('100%').height('100%')
-    .backgroundColor('rgba(255,255,255,0.18)') // v0.6.4 半透明覆盖，气泡可见
+    .backgroundColor('rgba(255,255,255,0.10)') // v0.7.1 更透明，气泡可见
   }
 }

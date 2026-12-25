@@ -1172,7 +1172,7 @@ public class MainActivity extends Activity {
         callLayer.removeAllViews();
         // v0.6.2：展开时通话层用不透明背景盖住聊天内容，绝不与空状态/顶栏文字重叠；
         // 收起时透明，只留小头像+胶囊悬浮。展开层吃掉触摸，避免误点背景。
-        callLayer.setBackgroundColor(callExpanded?0x2EFFFFFF:0x00000000); // v0.6.4 半透明白色覆盖，聊天气泡仍可见（参考图）
+        callLayer.setBackgroundColor(callExpanded?0x1AFFFFFF:0x00000000); // v0.7.1 更透明，背景气泡可见不被盖死
         callLayer.setClickable(false);
         // v0.6.2 单头像：通话展开时隐藏顶栏小头像，只剩放大的同一个头像，不重叠
         if(headerMascot!=null) headerMascot.setVisibility(callExpanded?View.INVISIBLE:View.VISIBLE);
@@ -1180,7 +1180,7 @@ public class MainActivity extends Activity {
             ((View)headerNamePill.getParent()).setVisibility(callExpanded?View.INVISIBLE:View.VISIBLE);
         // v0.6.3 通话参考图：中间大圆头像（白色圆底毛绒半身），只剩一个不重叠
         int screenDp=(int)(getResources().getDisplayMetrics().widthPixels/getResources().getDisplayMetrics().density);
-        int mascotW=callExpanded?Math.min(250,Math.round(screenDp*0.58f)):72, mascotH=mascotW; // v0.6.4 头像约屏宽58%、更靠上
+        int mascotW=callExpanded?Math.min(184,Math.round(screenDp*0.46f)):72, mascotH=mascotW; // v0.7.1 头像缩小居中（约屏宽46%），不遮挡气泡
         LinearLayout center=new LinearLayout(this); center.setOrientation(LinearLayout.VERTICAL);
         center.setGravity(Gravity.CENTER_HORIZONTAL);
         callMascot=makeMascot(mascotW,mascotH,false);
@@ -1210,12 +1210,12 @@ public class MainActivity extends Activity {
         callStatus.setGravity(Gravity.CENTER);
         pill.addView(callStatus,lp(-1,-2,2));
         LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-2,-2);
-        pp.gravity=Gravity.CENTER_HORIZONTAL; pp.topMargin=dp(callExpanded?-30:6); // v0.6.4 胶囊与头像底部重叠相连
+        pp.gravity=Gravity.CENTER_HORIZONTAL; pp.topMargin=dp(callExpanded?-24:6); // v0.6.4 胶囊与头像底部重叠相连
         pill.setTranslationZ(dp(8));
         center.addView(pill,pp);
         FrameLayout.LayoutParams centerLp=new FrameLayout.LayoutParams(-1,-2);
         centerLp.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
-        centerLp.topMargin=dp(callExpanded?26:14);
+        centerLp.topMargin=dp(callExpanded?48:14);
         callLayer.addView(center,centerLp);
         // 右侧竖排白色胶囊：红色挂断 / 静音切换 / 展开收起
         LinearLayout side=new LinearLayout(this); side.setOrientation(LinearLayout.VERTICAL);
@@ -1233,7 +1233,7 @@ public class MainActivity extends Activity {
             }));
         FrameLayout.LayoutParams sideLp=new FrameLayout.LayoutParams(-2,-2);
         sideLp.gravity=Gravity.TOP|Gravity.END;
-        sideLp.topMargin=dp(callExpanded?26:14); sideLp.rightMargin=dp(10);
+        sideLp.topMargin=dp(callExpanded?48:14); sideLp.rightMargin=dp(10);
         callLayer.addView(side,sideLp);
         setMascotState("说话中".equals(callStateText)?XiaobaiView.State.TALKING
             :("努力工作中".equals(callStateText))
@@ -1464,6 +1464,8 @@ public class MainActivity extends Activity {
                 q.offer(sentence);
             }
         }
+        /** v0.7.1 本机预置回应语：听完先立即应一句（不走大模型），与工作并行播放，结果随后汇报。 */
+        void ack(String s){ if(s!=null && !s.isEmpty()) q.offer(s); }
         void finish(String full){
             done=true;
             String rest=full!=null && full.startsWith(spoken.toString())
@@ -1473,6 +1475,23 @@ public class MainActivity extends Activity {
             try{ th.join(120000); }catch(InterruptedException ignored){}
         }
         void abandon(){ done=true; q.offer(""); }
+    }
+    /** v0.7.1 通话回应语本机预置分类（纯本地规则，不走大模型）：办事类先应一句；
+     *  时间/计算/闲聊等本机秒答或直接回复的不加，避免拖慢。 */
+    static String callAckFor(String text){
+        if(text==null) return null;
+        String s=text.trim();
+        if(s.isEmpty()) return null;
+        if(s.contains("天气")) return "好嘞，我这就查天气。";
+        if(s.matches(".*(新闻|搜索|查一下|查查|查一查|搜一下|联网).*")) return "好嘞，我这就查。";
+        if(s.matches(".*(提醒|闹钟|记一下|记笔记|记住|目标|生日).*")) return "好嘞，我这就办。";
+        if(s.matches(".*(打开|淘宝|京东|微信|美团|支付宝|抖音|快手|小红书|微博).*")) return "好嘞，我这就打开。";
+        if(s.matches(".*(几点|时间|几号|星期|日期).*")) return null; // 本机秒答
+        if(s.matches("[0-9+\\-*/().×÷= ]+") || s.matches(".*(算一下|计算|等于多少).*")) return null;
+        if(s.length()<=8 && s.matches(".*(你好|谢谢|再见|拜拜|笑话|你是谁|在吗).*")) return null;
+        if(s.length()>=10 || s.matches(".*(为什么|怎么|如何|帮我|写|做|分析|推荐|介绍).*"))
+            return "好嘞，我想想，马上回你。";
+        return null;
     }
     void vadTurn(byte[] wav){
         if(vadBusy || !callActive || callMuted) return;
@@ -1491,6 +1510,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(()->setMascotState(XiaobaiView.State.THINKING));
                 String display="";
                 EarlySpeaker early=new EarlySpeaker(epoch);
+                early.ack(callAckFor(text)); // 先应一句，再工作（并行播放不阻塞）
                 try{
                     earlySpeakSink=early::accept;
                     String out=agentLoop(c,null,null,()->epoch!=callEpoch || !callActive,false,epoch);
@@ -1541,6 +1561,7 @@ public class MainActivity extends Activity {
             try{
                 String display;
                 EarlySpeaker early=new EarlySpeaker(epoch); // v0.7.0 系统识别通话也逐句早播
+                early.ack(callAckFor(text)); // v0.7.1 先应一句再工作
                 try{
                     earlySpeakSink=early::accept;
                     String out=agentLoop(c,null,null,()->epoch!=callEpoch || !callActive,false,epoch);

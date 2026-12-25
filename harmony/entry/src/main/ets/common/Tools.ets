@@ -52,13 +52,26 @@ export function calcExpr(expr: string): string {
 async function weather(city: string): Promise<string> {
   const name: string = city.length > 0 ? city : '章丘';
   try {
-    const geoRaw: string = await httpGet(
-      `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=1&language=zh`);
-    const geo: ESObject = JSON.parse(geoRaw) as ESObject;
-    const results: ESObject[] = (geo['results'] ?? []) as ESObject[];
-    if (results.length === 0) { return `没找到「${name}」这个地方，换个城市名试试？`; }
-    const lat: number = results[0]['latitude'] as number;
-    const lon: number = results[0]['longitude'] as number;
+    // v0.7.1 选城校验：同查「城市/城市市」，市级名+人口优先（海口≠云南海口镇）
+    let best: ESObject | null = null; let bestScore: number = -1;
+    const queries: string[] = (name.endsWith('市') || name.endsWith('区')) ? [name] : [name, name + '市'];
+    for (const q of queries) {
+      const geoRaw: string = await httpGet(
+        `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=10&language=zh`);
+      const geo: ESObject = JSON.parse(geoRaw) as ESObject;
+      const results: ESObject[] = (geo['results'] ?? []) as ESObject[];
+      for (const r of results) {
+        const rn: string = r['name'] as string;
+        if (rn !== name && rn !== name + '市') { continue; }
+        let score: number = Math.log10(((r['population'] as number) ?? 0) + 1);
+        if (rn === name + '市') { score += 100; }
+        if ((r['country'] as string) === '中国') { score += 10; }
+        if (score > bestScore) { bestScore = score; best = r; }
+      }
+    }
+    if (best === null) { return `没找到「${name}」这个地方，换个城市名试试？`; }
+    const lat: number = best['latitude'] as number;
+    const lon: number = best['longitude'] as number;
     const raw: string = await httpGet(
       `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
       '&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m' +
@@ -71,7 +84,7 @@ async function weather(city: string): Promise<string> {
     const text: string = `${name}现在 ${cur['temperature_2m']}°C，湿度 ${cur['relative_humidity_2m']}%，` +
       `风速 ${cur['wind_speed_10m']} km/h；今天最高 ${maxArr[0]}°C、最低 ${minArr[0]}°C。`;
     // v0.6.9 天气缓存：30 分钟内再问同城，本机小脑直接答，不联网
-    await store.setWeatherCache(name, `${Date.now()}|${text}`);
+    await store.setWeatherCache(name + '|v2', `${Date.now()}|${text}`);
     return text;
   } catch (e) {
     return '天气没查成，可能是网络不稳，稍后再让我查一次。';
@@ -99,8 +112,8 @@ export async function runTool(name: string, argsJson: string, openLink: OpenLink
     case 'time': {
       const now: Date = new Date();
       const weekdays: string[] = ['日', '一', '二', '三', '四', '五', '六'];
-      return `现在是 ${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日 ` +
-        `${now.getHours()}:${now.getMinutes() < 10 ? '0' : ''}${now.getMinutes()}，星期${weekdays[now.getDay()]}。`;
+      return `现在是${now.getMonth() + 1}月${now.getDate()}日星期${weekdays[now.getDay()]} ` +
+        `${now.getHours()}点${now.getMinutes() < 10 ? '0' : ''}${now.getMinutes()}分。`; // v0.7.1 一句
     }
     case 'calc': return calcExpr(arg('expr'));
     case 'weather': return weather(arg('city'));
@@ -139,6 +152,24 @@ export async function runTool(name: string, argsJson: string, openLink: OpenLink
     }
     default: return '这个事我暂时还不会做。';
   }
+}
+/**
+ * v0.7.1 通话回应语本机预置（纯本地规则，不走大模型）：办事先应一句再工作，
+ * 时间/计算/闲聊秒答不加。空串表示直接回复即可。
+ */
+export function callAckFor(text: string): string {
+  const s: string = text.trim();
+  if (s.length === 0) { return ''; }
+  if (s.indexOf('天气') >= 0) { return '好嘞，我这就查天气。'; }
+  if (/新闻|搜索|查一下|查查|搜一下|联网/.test(s)) { return '好嘞，我这就查。'; }
+  if (/提醒|闹钟|记一下|记笔记|记住|目标|生日/.test(s)) { return '好嘞，我这就办。'; }
+  if (/打开|淘宝|京东|微信|美团|支付宝|抖音|快手|小红书|微博/.test(s)) { return '好嘞，我这就打开。'; }
+  if (/几点|时间|几号|星期|日期|算一下|计算|等于多少/.test(s)) { return ''; }
+  if (s.length <= 8 && /你好|谢谢|再见|拜拜|笑话|你是谁|在吗/.test(s)) { return ''; }
+  if (s.length >= 10 || /为什么|怎么|如何|帮我|写|做|分析|推荐|介绍/.test(s)) {
+    return '好嘞，我想想，马上回你。';
+  }
+  return '';
 }
 export function toolStepLabel(name: string): string {
   switch (name) {
@@ -417,7 +448,7 @@ function lbWeatherCache(compact: string): string {
     if (m) { city = m[1]; }
   }
   if (city.length === 0) { return ''; }
-  const raw: string = store.weatherCache(city);
+  const raw: string = store.weatherCache(city + '|v2'); // v0.7.1
   const idx: number = raw.indexOf('|');
   if (idx < 0) { return ''; }
   const age: number = Date.now() - parseFloat(raw.substring(0, idx));

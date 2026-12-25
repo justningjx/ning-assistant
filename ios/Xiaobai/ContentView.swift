@@ -284,6 +284,8 @@ struct ChatView: View {
         busy = true
         status = ""
         streamingText = ""
+        // v0.7.1 通话先应一句（本机预置不走大模型）再工作，结果随后汇报
+        if inCall, let ack = LocalBrain.callAck(text) { voice.speakQueued(ack) }
         Task { @MainActor in
             var history = store.messages
             var final = ""
@@ -376,9 +378,9 @@ struct CallView: View {
         // v0.6.3 通话参考图：中间大圆头像（白色圆底半身）+下方名字状态胶囊，
         // 右侧竖排白色胶囊（红色挂断/麦克风/展开收起），背景气泡可见
         ZStack(alignment: .topTrailing) {
-            Color.white.opacity(expanded ? 0.18 : 0) // v0.6.4 半透明覆盖，气泡可见
-            VStack(spacing: expanded ? -30 : 8) { // v0.6.4 胶囊与头像底部重叠相连
-                MascotView(size: expanded ? min(UIScreen.main.bounds.width * 0.58, 250) : 72, working: false, whiteCircle: true) // 白色圆底无耳机无笔记本，约屏宽58%
+            Color.white.opacity(expanded ? 0.10 : 0) // v0.6.4 半透明覆盖，气泡可见
+            VStack(spacing: expanded ? -24 : 8) { // v0.6.4 胶囊与头像底部重叠相连
+                MascotView(size: expanded ? min(UIScreen.main.bounds.width * 0.46, 184) : 72, working: false, whiteCircle: true) // v0.7.1 缩小居中不遮气泡
                     .shadow(color: .black.opacity(0.10), radius: 8, y: 3)
                 VStack(spacing: 2) {
                     Text("小白").font(.title3.bold())
@@ -389,7 +391,7 @@ struct CallView: View {
                 .shadow(color: .black.opacity(0.10), radius: 5, y: 2)
             }
             .frame(maxWidth: .infinity)
-            .padding(.top, expanded ? 26 : 16)
+            .padding(.top, expanded ? 48 : 16)
             VStack(spacing: 30) {
                 Button(action: onHangup) {
                     Image(systemName: "phone.down.fill").foregroundColor(.red).font(.title3)
@@ -409,7 +411,7 @@ struct CallView: View {
             .padding(.horizontal, 16).padding(.vertical, 20)
             .background(Color.white).clipShape(Capsule())
             .shadow(color: .black.opacity(0.10), radius: 5, y: 2)
-            .padding(.top, expanded ? 26 : 16).padding(.trailing, 10)
+            .padding(.top, expanded ? 48 : 16).padding(.trailing, 10)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }

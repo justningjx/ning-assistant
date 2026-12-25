@@ -241,6 +241,9 @@ public class LocalBrain {
     // ---------- 时间日期 ----------
     static String dateTime(String s){
         Calendar c=Calendar.getInstance();
+        // v0.7.1 问时间只答一句短句（此前长日期+秒数换行成三行，像重复）
+        if(s.matches(".*(几点|现在.*时间|今天.*(几号|星期|日期)|什么日期).*") && !s.contains("提醒"))
+            return "现在是"+new SimpleDateFormat("H点mm分，M月d日EEEE",Locale.CHINA).format(c.getTime())+"。";
         if(s.matches(".*(明天|后天).*(几号|星期|日期).*") || s.matches("^(明天|后天)(是)?(几号|星期几).*")){
             c.add(Calendar.DAY_OF_YEAR,s.contains("后天")?2:1);
             return (s.contains("后天")?"后天":"明天")+"是"

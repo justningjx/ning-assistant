@@ -42,17 +42,35 @@ def _code_text(code):
     if code>=95: return "雷阵雨"
     return f"天气代码{code}"
 
+def _pick_place(city):
+    # v0.7.1 选城校验：同查「城市/城市市」，市级名+人口优先（海口≠云南海口镇）
+    import math
+    best, best_score = None, -1
+    queries = [city] if city.endswith(("市", "区")) else [city, city + "市"]
+    for q in queries:
+        geo = _get_json("https://geocoding-api.open-meteo.com/v1/search?count=10&language=zh&name="
+                        + urllib.parse.quote(q))
+        for r in geo.get("results") or []:
+            if r.get("name") not in (city, city + "市"):
+                continue
+            score = math.log10((r.get("population") or 0) + 1)
+            if r.get("name") == city + "市":
+                score += 100
+            if r.get("country") == "中国":
+                score += 10
+            if score > best_score:
+                best, best_score = r, score
+    if best is None:
+        raise ValueError(f"没找到城市：{city}")
+    return best
+
 def _weather_open_meteo(city):
-    geo = _get_json("https://geocoding-api.open-meteo.com/v1/search?count=1&language=zh&name="
-                    + urllib.parse.quote(city))
-    results = geo.get("results") or []
-    if not results: raise ValueError(f"没找到城市：{city}")
-    place = results[0]
+    place = _pick_place(city)
     fc = _get_json("https://api.open-meteo.com/v1/forecast?current=temperature_2m,relative_humidity_2m,"
                    "weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,weather_code"
                    f"&timezone=Asia%2FShanghai&forecast_days=3&latitude={place['latitude']}&longitude={place['longitude']}")
     cur, daily = fc["current"], fc["daily"]
-    lines = [f"{place.get('name',city)}现在 {cur['temperature_2m']}°C，{_code_text(cur['weather_code'])}，"
+    lines = [f"{city}现在 {cur['temperature_2m']}°C，{_code_text(cur['weather_code'])}，"
              f"湿度 {cur['relative_humidity_2m']}%，风速 {cur['wind_speed_10m']} km/h。未来三天："]
     for i, d in enumerate(daily["time"]):
         lines.append(f"{d} {_code_text(daily['weather_code'][i])} "
@@ -63,7 +81,7 @@ def execute(name, args, memory=None):
     try:
         if name=="time":
             now = datetime.now()
-            return now.strftime("%Y年%m月%d日 %H:%M:%S") + " 星期" + "一二三四五六日"[now.weekday()]
+            return f"{now.month}月{now.day}日星期" + "一二三四五六日"[now.weekday()] + f" {now.hour}点{now.minute:02d}分"  # v0.7.1 一句
         if name=="calc":
             return f"{args.get('expr','')} = {calc(str(args.get('expr','')))}"
         if name=="weather":
@@ -120,7 +138,7 @@ def _weather_wttr(city):
 _WEATHER_CACHE = {}   # city -> (ts, text)，v0.6.9 天气缓存 30 分钟本机直答
 def cached_weather(city, ttl=1800):
     import time as _time
-    hit = _WEATHER_CACHE.get((city or "章丘").strip() or "章丘")
+    hit = _WEATHER_CACHE.get(((city or "章丘").strip() or "章丘") + "|v2")  # v0.7.1
     if hit and _time.time() - hit[0] < ttl:
         return hit[1], int((_time.time() - hit[0]) // 60)
     return None
@@ -138,7 +156,7 @@ def weather(city):
         except Exception:
             return f"天气查询失败（{city}）：网络可能不通，稍后再试。"
     import time as _time
-    _WEATHER_CACHE[city] = (_time.time(), text)
+    _WEATHER_CACHE[city + "|v2"] = (_time.time(), text)
     return text
 
 def _clean_html(s):

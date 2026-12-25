@@ -402,7 +402,7 @@ public class Tools {
         try{
             switch(call.name){
                 case "time":
-                    return new SimpleDateFormat("yyyy年M月d日 EEEE HH:mm:ss", Locale.CHINA).format(new Date());
+                    return new SimpleDateFormat("M月d日EEEE H点mm分", Locale.CHINA).format(new Date()); // v0.7.1 一句短答
                 case "calc": {
                     String expr=JsonText.str(call.args,"expr",JsonText.str(call.args,"expression"));
                     double v = new Calc(expr).eval();
@@ -491,23 +491,44 @@ public class Tools {
     private static final java.util.Map<String,Object[]> WEATHER_CACHE=new java.util.HashMap<>();
     static String weather(String city){
         if(city==null||city.trim().isEmpty()) city="章丘";
-        Object[] hit=WEATHER_CACHE.get(city.trim());
+        String key=city.trim()+"|v2"; // v0.7.1 缓存换版，旧串城结果不复用
+        Object[] hit=WEATHER_CACHE.get(key);
         if(hit!=null && System.currentTimeMillis()-(Long)hit[0]<30*60_000L)
-            return (String)hit[1]; // v0.6.9 天气缓存30分钟，重复问秒答
+            return (String)hit[1];
         try{ String r=weatherOpenMeteo(city.trim());
-            WEATHER_CACHE.put(city.trim(),new Object[]{System.currentTimeMillis(),r}); return r; }
+            WEATHER_CACHE.put(key,new Object[]{System.currentTimeMillis(),r}); return r; }
         catch(Exception e){
             try{ String r=weatherWttr(city.trim());
-                WEATHER_CACHE.put(city.trim(),new Object[]{System.currentTimeMillis(),r}); return r; }
+                WEATHER_CACHE.put(key,new Object[]{System.currentTimeMillis(),r}); return r; }
             catch(Exception e2){ return "天气查询失败（"+city+"）：网络可能不通，稍后再试。"; }
         }
     }
+    /** v0.7.1 选城校验：同名地名很多（海口首条是云南镇，11°C串城）。
+     *  同时查「城市」和「城市市」，按市级名/人口选真正的市。 */
+    static JSONObject pickPlace(String city) throws Exception {
+        JSONObject best=null; double bestScore=-1;
+        String[] queries=city.endsWith("市")||city.endsWith("区")?new String[]{city}
+            :new String[]{city,city+"市"};
+        for(String q:queries){
+            String geo=get("https://geocoding-api.open-meteo.com/v1/search?count=10&language=zh&name="
+                +URLEncoder.encode(q,"UTF-8"));
+            JSONArray results=new JSONObject(geo).optJSONArray("results");
+            if(results==null) continue;
+            for(int i=0;i<results.length();i++){
+                JSONObject r=results.getJSONObject(i);
+                String name=JsonText.str(r,"name");
+                if(!name.equals(city) && !name.equals(city+"市")) continue;
+                double score=Math.log10(r.optLong("population",0)+1);
+                if(name.equals(city+"市")) score+=100; // 市级优先于同名镇村
+                if("中国".equals(JsonText.str(r,"country"))) score+=10;
+                if(score>bestScore){ bestScore=score; best=r; }
+            }
+        }
+        if(best==null) throw new Exception("没找到城市："+city);
+        return best;
+    }
     static String weatherOpenMeteo(String city) throws Exception {
-        String geo = get("https://geocoding-api.open-meteo.com/v1/search?count=1&language=zh&name="
-            + URLEncoder.encode(city,"UTF-8"));
-        JSONArray results = new JSONObject(geo).optJSONArray("results");
-        if(results==null || results.length()==0) throw new Exception("没找到城市："+city);
-        JSONObject place = results.getJSONObject(0);
+        JSONObject place = pickPlace(city);
         String fc = get("https://api.open-meteo.com/v1/forecast?current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m"
             +"&daily=temperature_2m_max,temperature_2m_min,weather_code&timezone=Asia%2FShanghai&forecast_days=3"
             +"&latitude="+place.getDouble("latitude")+"&longitude="+place.getDouble("longitude"));
@@ -515,7 +536,7 @@ public class Tools {
         JSONObject cur = root.getJSONObject("current");
         JSONObject daily = root.getJSONObject("daily");
         StringBuilder sb=new StringBuilder();
-        sb.append(JsonText.str(place,"name")).append("现在 ").append(cur.optDouble("temperature_2m")).append("°C，")
+        sb.append(city).append("现在 ") // 显示用户问的城市名.append(cur.optDouble("temperature_2m")).append("°C，")
           .append(codeText(cur.optInt("weather_code"))).append("，湿度 ").append(cur.optInt("relative_humidity_2m"))
           .append("%，风速 ").append(cur.optDouble("wind_speed_10m")).append(" km/h。未来三天：");
         JSONArray dates=daily.getJSONArray("time"), max=daily.getJSONArray("temperature_2m_max"),

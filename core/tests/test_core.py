@@ -757,7 +757,7 @@ class TestLocalBrainBirthdayAndCache(unittest.TestCase):
             # 无缓存时天气走云端（返回 None），有新鲜缓存本机直答
             toolmod._WEATHER_CACHE.clear()
             self.assertIsNone(self.reply("章丘天气怎么样", memory=m, now=self.now))
-            toolmod._WEATHER_CACHE["章丘"] = (_time.time(), "章丘现在晴，5度。")
+            toolmod._WEATHER_CACHE["章丘|v2"] = (_time.time(), "章丘现在晴，5度。")
             self.assertIn("刚查过", self.reply("章丘天气怎么样", memory=m, now=self.now))
             toolmod._WEATHER_CACHE.clear()
             # 记忆搜索本机
@@ -769,3 +769,26 @@ class TestLocalBrainBirthdayAndCache(unittest.TestCase):
             self.assertIn("起床", r)
             r = self.reply("明天早上7点叫我起床", memory=m, now=self.now)
             self.assertIn("提醒你起床", r)
+
+class TestV071Fixes(unittest.TestCase):
+    def test_call_ack_local_preset(self):
+        from ning.local_brain import call_ack
+        self.assertEqual(call_ack("海口的天气怎么样"), "好嘞，我这就查天气。")
+        self.assertEqual(call_ack("帮我查一下新闻"), "好嘞，我这就查。")
+        self.assertIsNone(call_ack("现在几点"))
+        self.assertIsNone(call_ack("你好"))
+    def test_pick_place_haikou_is_hainan_city(self):
+        # 海口首条地理编码是云南同名镇，必须选海南海口市
+        def fake(url):
+            if "%E5%B8%82" in url:  # 海口市
+                return {"results": [{"name": "海口市", "country": "中国",
+                                     "population": 3001600,
+                                     "latitude": 20.03, "longitude": 110.35}]}
+            return {"results": [{"name": "海口", "country": "中国",
+                                 "population": 112644,
+                                 "latitude": 24.78, "longitude": 102.58}]}
+        with mock.patch.object(toolmod, "_get_json", side_effect=fake):
+            place = toolmod._pick_place("海口")
+        self.assertEqual(place["name"], "海口市")
+        self.assertAlmostEqual(place["latitude"], 20.03)
+

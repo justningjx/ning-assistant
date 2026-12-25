@@ -137,7 +137,7 @@ enum Tools {
         case "time":
             let f = DateFormatter()
             f.locale = Locale(identifier: "zh_CN")
-            f.dateFormat = "yyyy年M月d日 EEEE HH:mm:ss"
+            f.dateFormat = "M月d日EEEE H点mm分" // v0.7.1 一句短答
             return "现在是\(f.string(from: Date()))"
         case "weather":
             return await weather(city: call.args["city"] ?? "章丘", store: store)
@@ -191,11 +191,24 @@ enum Tools {
 
     private static func weather(city: String, store: Store) async -> String {
         // Open-Meteo 地理编码 + 预报，免 Key
-        let q = city.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? city
-        guard let geoURL = URL(string: "https://geocoding-api.open-meteo.com/v1/search?name=\(q)&count=1&language=zh"),
-              let (geoData, _) = try? await URLSession.shared.data(from: geoURL),
-              let geo = try? JSONSerialization.jsonObject(with: geoData) as? [String: Any],
-              let results = geo["results"] as? [[String: Any]], let first = results.first,
+        // v0.7.1 选城校验：同查「城市/城市市」，市级名+人口优先（海口≠云南海口镇）
+        var best: [String: Any]? = nil; var bestScore = -1.0
+        for query in (city.hasSuffix("市") || city.hasSuffix("区") ? [city] : [city, city + "市"]) {
+            let q = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
+            guard let geoURL = URL(string: "https://geocoding-api.open-meteo.com/v1/search?name=\(q)&count=10&language=zh"),
+                  let (geoData, _) = try? await URLSession.shared.data(from: geoURL),
+                  let geo = try? JSONSerialization.jsonObject(with: geoData) as? [String: Any],
+                  let results = geo["results"] as? [[String: Any]] else { continue }
+            for r in results {
+                let name = r["name"] as? String ?? ""
+                guard name == city || name == city + "市" else { continue }
+                var score = log10(Double((r["population"] as? NSNumber)?.intValue ?? 0) + 1)
+                if name == city + "市" { score += 100 }
+                if (r["country"] as? String) == "中国" { score += 10 }
+                if score > bestScore { bestScore = score; best = r }
+            }
+        }
+        guard let first = best,
               let lat = first["latitude"] as? Double, let lon = first["longitude"] as? Double
         else { return "没查到\(city)的天气，换个城市名试试。" }
         let url = "https://api.open-meteo.com/v1/forecast?latitude=\(lat)&longitude=\(lon)"
@@ -230,7 +243,7 @@ enum Tools {
         let text = "\(city)现在\(desc)，\(temp)度，湿度\(hum)%\(range)。"
         // v0.6.9 天气缓存：30 分钟内再问同城，本机小脑直接答，不联网
         await MainActor.run {
-            store.weatherCache[city] = "\(Int(Date().timeIntervalSince1970))|\(text)"
+            store.weatherCache[city + "|v2"] = "\(Int(Date().timeIntervalSince1970))|\(text)"
         }
         return text
     }
@@ -528,6 +541,23 @@ enum LocalBrain {
         return nil
     }
 
+    /// v0.7.1 通话回应语本机预置（纯本地规则，不走大模型）：办事先应一句，
+    /// 时间/计算/闲聊秒答不加。返回 nil 表示直接回复即可。
+    static func callAck(_ text: String) -> String? {
+        let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.isEmpty { return nil }
+        if s.contains("天气") { return "好嘞，我这就查天气。" }
+        if ["新闻","搜索","查一下","查查","搜一下","联网"].contains(where: { s.contains($0) }) { return "好嘞，我这就查。" }
+        if ["提醒","闹钟","记一下","记笔记","记住","目标","生日"].contains(where: { s.contains($0) }) { return "好嘞，我这就办。" }
+        if ["打开","淘宝","京东","微信","美团","支付宝","抖音","快手","小红书","微博"].contains(where: { s.contains($0) }) { return "好嘞，我这就打开。" }
+        if ["几点","时间","几号","星期","日期","算一下","计算","等于多少"].contains(where: { s.contains($0) }) { return nil }
+        if s.count <= 8 && ["你好","谢谢","再见","拜拜","笑话","你是谁","在吗"].contains(where: { s.contains($0) }) { return nil }
+        if s.count >= 10 || ["为什么","怎么","如何","帮我","写","做","分析","推荐","介绍"].contains(where: { s.contains($0) }) {
+            return "好嘞，我想想，马上回你。"
+        }
+        return nil
+    }
+
     // MARK: - 天气缓存（30 分钟内本机直答，过期走云端工具刷新）
     private static func weatherCacheReply(_ compact: String, store: Store, now: Date) -> String? {
         var city: String? = nil
@@ -536,7 +566,7 @@ enum LocalBrain {
         } else if let m = match("([\\u4e00-\\u9fa5]{2,6})(?:的)?天气(?:怎么样|如何)?", compact) {
             city = m[1]
         }
-        guard let c = city, let raw = store.weatherCache[c] else { return nil }
+        guard let c = city, let raw = store.weatherCache[c + "|v2"] else { return nil } // v0.7.1
         let parts = raw.split(separator: "|", maxSplits: 1).map(String.init)
         guard parts.count == 2, let ts = Double(parts[0]) else { return nil }
         let age = now.timeIntervalSince1970 - ts
