@@ -41,3 +41,33 @@ class TestMemory(unittest.TestCase):
             m.remember("city","章丘"); self.assertEqual(m.recall("city"), "章丘")
 
 if __name__ == "__main__": unittest.main()
+
+from ning.agent import run_agent, parse_options, parse_tool, strip_protocol
+from ning import tools as toolmod
+from ning.briefing import generate_briefing
+
+class TestAgentV2(unittest.TestCase):
+    def test_options_protocol(self):
+        self.assertEqual(parse_options("选一个\n[[OPTIONS: 甲 | 乙]]"), ["甲","乙"])
+        self.assertEqual(strip_protocol("你好\n[[OPTIONS: 甲]]"), "你好")
+    def test_tool_protocol_and_calc(self):
+        name,args = parse_tool('[[TOOL: calc {"expr":"123*456"}]]')
+        self.assertEqual(name,"calc")
+        self.assertEqual(toolmod.execute(name,args), "123*456 = 56088")
+    def test_agent_tool_loop_mock(self):
+        with tempfile.TemporaryDirectory() as d:
+            m=Memory(os.path.join(d,"m.db"))
+            r=run_agent(mock_partner("小宁"),"现在几点",memory=m)
+            self.assertIn("time",r["tools_used"])
+            self.assertTrue(r["reply"])
+    def test_remember_and_goals(self):
+        with tempfile.TemporaryDirectory() as d:
+            m=Memory(os.path.join(d,"m.db"))
+            r=run_agent(mock_partner("小宁"),"记住我喜欢喝茶",memory=m)
+            self.assertIn("我喜欢喝茶",m.facts())
+            gid=m.add_goal("学摄影"); m.goal_progress(gid,"拍了3张")
+            self.assertEqual(m.goals()[0]["title"],"学摄影")
+            self.assertIn("拍了3张",m.goals()[0]["notes"])
+    def test_briefing_mock(self):
+        out=generate_briefing(mock_partner("小宁"),city="不存在的城市xyz")
+        self.assertTrue(out)

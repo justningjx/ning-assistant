@@ -1,6 +1,8 @@
-"""Ning Assistant —— 多伙伴 AI 助手核心。"""
+"""Ning Assistant —— 多伙伴 AI 助手核心（高仿 Muse/Ning 体验，原创实现）。"""
 from .partners import Partner, PartnerStore, default_partners
 from .providers import PROVIDERS, ChatClient
 from .collaborate import collaborate, roundtable
 from .memory import Memory
-__version__ = "0.1.0"
+from .agent import run_agent, parse_options, parse_tool, strip_protocol
+from .briefing import generate_briefing
+__version__ = "0.2.0"

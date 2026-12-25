@@ -1,6 +1,6 @@
 """免费大模型服务商配置（全部 OpenAI 兼容接口）。"""
 from __future__ import annotations
-import json, os, urllib.request, urllib.error
+import json, os, re, urllib.request, urllib.error
 from dataclasses import dataclass, field
 
 @dataclass
@@ -45,7 +45,23 @@ class ChatClient:
     def chat(self, messages):
         if self.provider.id == "mock":
             last = messages[-1]["content"] if messages else ""
-            return f"（演示回复）已收到：{last[:80]}。配置真实免费 Key 后即可获得智能回答。"
+            if "【工具结果】" in last:
+                result = last.split("【工具结果】",1)[1].strip()
+                return f"查到了：{result}\n\n（演示模式）配置免费 Key 后即可获得智能回答。\n[[OPTIONS: 再查一个 | 换个话题]]"
+            if "晨间简报" in last:
+                return "🌅 晨间简报（演示）\n🌤 天气：见上方数据。\n📰 关注领域：建议关注今日 AI 与教育动态（演示模式，非实时新闻）。\n🎯 今日建议：先完成目标里最小的一步。"
+            if any(k in last for k in ("几点","时间","日期")):
+                return '[[TOOL: time {}]]'
+            m = re.search(r"[0-9]+\s*[-+*/x×]\s*[0-9]+", last)
+            if m:
+                expr = re.sub(r"[^0-9+\-*/(). ]","",last).strip()
+                return '[[TOOL: calc {"expr":"%s"}]]' % expr
+            if "天气" in last:
+                m = re.search(r"(北京|上海|广州|深圳|济南|章丘|杭州|成都|西安|武汉)", last)
+                return '[[TOOL: weather {"city":"%s"}]]' % (m.group(1) if m else "北京")
+            return (f"（演示回复）已收到：{last[:80]}。试试问「现在几点」「123*456」「章丘天气」，"
+                    "或说「记住我喜欢喝茶」。配置真实免费 Key 后即可获得智能回答。"
+                    "\n[[OPTIONS: 现在几点 | 章丘天气怎么样]]")
         if self.provider.needs_key and not self.api_key:
             raise RuntimeError(f"缺少 {self.provider.name} 的 API Key，请到 {self.provider.key_url} 免费申请后填入设置。")
         body = json.dumps({"model": self.model, "messages": messages}).encode()
