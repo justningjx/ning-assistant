@@ -47,6 +47,8 @@ public class XiaobaiView extends FrameLayout {
     private final MeshImageView img;
     private final MeshImageView workImg; // 工作状态：小圆圈戴耳机抱电脑（同一形象）
     private final View workBg; // 工作状态灰色小圆背景（像 Ning 顶栏工作态）
+    private final View ningBg; // v0.7.7 顶栏浅灰圆背景（照 Ning：圆圈固定不动，只有小白动）
+    private boolean ningStyle = false; // v0.7.7 顶栏比例照 Ning：全身占圆高约92%、圆宽约68%
     private float workMix = 0f; // 0=闲时全身 1=工作圆圈，平滑过渡
     private final View ring;
     private final TextView badge;
@@ -97,6 +99,14 @@ public class XiaobaiView extends FrameLayout {
         LayoutParams rp = new LayoutParams(-1, -1);
         rp.leftMargin = dp(2); rp.rightMargin = dp(2); rp.topMargin = dp(2); rp.bottomMargin = dp(2);
         addView(ring, rp);
+        ningBg = new View(c);
+        android.graphics.drawable.GradientDrawable nbg = new android.graphics.drawable.GradientDrawable();
+        nbg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        nbg.setColor(0xFFF2F2F3); // Ning 顶栏同款浅灰圆底
+        ningBg.setBackground(nbg);
+        ningBg.setVisibility(GONE);
+        LayoutParams nbp = new LayoutParams(-1, -1); nbp.gravity = Gravity.CENTER;
+        addView(ningBg, nbp);
         img = new MeshImageView(c);
         img.setImageBitmap(fullBmp);
         img.setCrop(false);
@@ -173,6 +183,27 @@ public class XiaobaiView extends FrameLayout {
         setElevation(white ? dp(6) : 0);
     }
     public void setDraggable(boolean d) { draggable = d; }
+    /** v0.7.7 顶栏照 Ning 比例/背景：浅灰圆底固定，全身小白占圆高约92%、圆宽约68%，脚露在胶囊上方；样子不变只改占位比例。 */
+    public void setNingStyle(boolean on) {
+        ningStyle = on;
+        ningBg.setVisibility(on ? VISIBLE : GONE);
+        requestLayout();
+    }
+    @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+        super.onSizeChanged(w, h, ow, oh);
+        if (!ningStyle || w == 0 || h == 0) return;
+        int d = Math.min(w, h);
+        LayoutParams nbp = (LayoutParams) ningBg.getLayoutParams();
+        nbp.width = d; nbp.height = d; nbp.gravity = Gravity.CENTER;
+        ningBg.setLayoutParams(nbp);
+        // 形象内缩到 Ning 占位：宽约圆的68%、高约圆的92%（原图等比不拉变形）
+        int mx = Math.round((w - d * 0.68f) / 2f), my = Math.round((h - d * 0.92f) / 2f);
+        for (View v : new View[]{img, workImg}) {
+            LayoutParams lp = (LayoutParams) v.getLayoutParams();
+            lp.leftMargin = mx; lp.rightMargin = mx; lp.topMargin = my; lp.bottomMargin = my;
+            v.setLayoutParams(lp);
+        }
+    }
     /** 头像模式：圆圈底 + 圆形裁切，真实形象半身图。 */
     public void setCircleAvatar(boolean circle) {
         circleAvatar = circle;
@@ -431,7 +462,7 @@ public class XiaobaiView extends FrameLayout {
         img.setTranslationX(curTx); img.setTranslationY(curTy);
         img.setScaleX(curSx * (2f - pokeScale > 1.12f ? 1.12f : 2f - pokeScale));
         img.setScaleY(curSy * pokeScale);
-        float pop = circleAvatar ? 0.92f + 0.08f * workMix : 0.98f + 0.14f * workMix; // 顶栏工作小圆更醒目，轻轻放大落位
+        float pop = ningStyle ? 1.0f : circleAvatar ? 0.92f + 0.08f * workMix : 0.98f + 0.14f * workMix; // v0.7.7 顶栏工作态同圆同比例不放大溢出 // 顶栏工作小圆更醒目，轻轻放大落位
         workImg.setPivotX(W / 2f); workImg.setPivotY(H * 0.92f);
         workImg.setRotation(curRot);
         workImg.setTranslationX(curTx); workImg.setTranslationY(curTy + (state == State.THINKING ? (float) Math.abs(Math.sin(t * 10.5)) * H * 0.006f : 0)); // 打字身体轻 bob

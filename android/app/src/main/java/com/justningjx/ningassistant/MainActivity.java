@@ -639,29 +639,30 @@ public class MainActivity extends Activity {
         LinearLayout center=new LinearLayout(this); center.setOrientation(LinearLayout.VERTICAL);
         center.setGravity(Gravity.CENTER_HORIZONTAL);
         headerBaseName=isMain?"小白":conv.title;
-        headerMascot=makeMascot(52,64,false); // 全身图 assets/xiaobai.png，不做圆形裁切
+        headerMascot=makeMascot(84,84,false); // v0.7.7 照 Ning：浅灰圆底+全身占圆高约92%，与下方胶囊比例一致（除身体颜色外同款）
+        headerMascot.setNingStyle(true);
         // v0.7.6 点小白头像出活动菜单页（长按仍进语音通话）
         headerMascot.setListener(new XiaobaiView.Listener(){
             public void onPoke(String phrase){ showActivity(); }
             public void onLongPress(){ if(!callActive) showVoiceCall(); }
         });
         headerMascot.setContentDescription("小白活动");
-        LinearLayout.LayoutParams hmp=new LinearLayout.LayoutParams(dp(52),dp(64));
+        LinearLayout.LayoutParams hmp=new LinearLayout.LayoutParams(dp(84),dp(84));
         hmp.gravity=Gravity.CENTER_HORIZONTAL;
         center.addView(headerMascot,hmp);
         LinearLayout pill=new LinearLayout(this); pill.setOrientation(LinearLayout.VERTICAL);
         pill.setGravity(Gravity.CENTER_HORIZONTAL);
-        pill.setBackground(round(dark?CARD:0xFFFFFFFF,24));
+        pill.setBackground(round(dark?CARD:0xFFFFFFFF,28)); // v0.7.7 胶囊照 Ning 更窄更圆
         pill.setElevation(dp(4));
-        pill.setPadding(dp(26),dp(5),dp(26),dp(7));
-        TextView namePill=tv(headerBaseName,16,TEXT,true);
+        pill.setPadding(dp(15),dp(7),dp(15),dp(9));
+        TextView namePill=tv(headerBaseName,17,TEXT,true);
         headerNamePill=namePill;
         namePill.setGravity(Gravity.CENTER);
         namePill.setSingleLine(true);
         namePill.setEllipsize(android.text.TextUtils.TruncateAt.END);
         namePill.setMaxWidth(dp(160));
         pill.addView(namePill);
-        TextView statusPill=tv("",12,SUB,false);
+        TextView statusPill=tv("",13,SUB,false);
         headerStatusPill=statusPill;
         statusPill.setGravity(Gravity.CENTER);
         statusPill.setSingleLine(true);
@@ -669,7 +670,7 @@ public class MainActivity extends Activity {
         pill.addView(statusPill,lp(-2,-2,1));
         pill.setClickable(true); pill.setOnClickListener(v->showActivity());
         LinearLayout.LayoutParams pillLp=new LinearLayout.LayoutParams(-2,-2);
-        pillLp.gravity=Gravity.CENTER_HORIZONTAL; pillLp.topMargin=dp(-10);
+        pillLp.gravity=Gravity.CENTER_HORIZONTAL; pillLp.topMargin=dp(-2); // v0.7.7 胶囊只轻压圆底2dp，脚完整露在胶囊上方像 Ning
         center.addView(pill,pillLp);
         header.addView(center,new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout rightPill=new LinearLayout(this); rightPill.setGravity(Gravity.CENTER_VERTICAL);

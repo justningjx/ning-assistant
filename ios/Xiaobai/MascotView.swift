@@ -17,7 +17,7 @@ struct MascotView: View {
             let t = ctx.date.timeIntervalSince(start)
             content(t: t)
         }
-        .frame(width: size, height: fullBody ? size * 1.22 : size)
+        .frame(width: size, height: size) // v0.7.7 fullBody=顶栏照 Ning：方形圆底占位
     }
 
     private func smoother(_ x: Double) -> Double {
@@ -76,15 +76,15 @@ struct MascotView: View {
         let armSwing = sin(t * 1.9 + 0.9) * 2.2 + sin(t * 3.4 + 1.0) * (talking ? 4.5 : 0.7) // v0.7.6 说话胳膊手势明显 // 手势次级律动，胳膊独立不黏肚子 // v0.7.2 小幅绕肩摆，不黏肚子不拉变形
         return ZStack {
           Group {
-            if !fullBody {
-                Circle().fill(whiteCircle ? Color.white : Color(red: 0.91, green: 0.91, blue: 0.92))
-                    .frame(width: size, height: size)
-            }
+            // v0.7.7 背景照 Ning：顶栏浅灰圆底固定不动，只有小白动
+            Circle().fill(fullBody ? Color(red: 0.949, green: 0.949, blue: 0.953)
+                                   : whiteCircle ? Color.white : Color(red: 0.91, green: 0.91, blue: 0.92))
+                .frame(width: size, height: size)
             mascotImage
                 .resizable()
                 .scaledToFit()
-                .frame(width: fullBody ? size : size * 1.05,
-                       height: fullBody ? size * 1.22 : size * 1.05)
+                .frame(width: fullBody ? size * 0.68 : size * 1.05, // v0.7.7 全身占圆宽约68%、圆高约92%像 Ning
+                       height: fullBody ? size * 0.92 : size * 1.05)
                 .offset(x: tx, y: ty + (fullBody ? 0 : size * 0.06))
                 .rotationEffect(.degrees(rot), anchor: UnitPoint(x: 0.5, y: 0.92))
                 .scaleEffect(x: 1, y: sy, anchor: UnitPoint(x: 0.5, y: 0.92))
@@ -115,7 +115,7 @@ struct MascotView: View {
           }
           workingImage
             .resizable().scaledToFit()
-            .frame(width: size * 1.04, height: size * 1.04)
+            .frame(width: fullBody ? size * 0.92 : size * 1.04, height: fullBody ? size * 0.92 : size * 1.04)
             .offset(x: tx, y: ty)
             .rotationEffect(.degrees(rot), anchor: UnitPoint(x: 0.5, y: 0.92))
             .frame(width: size, height: size)
@@ -123,14 +123,14 @@ struct MascotView: View {
             .opacity(working ? 1 : 0)
         }
         .animation(.easeInOut(duration: 0.35), value: working)
-        .frame(width: size, height: fullBody ? size * 1.22 : size)
+        .frame(width: size, height: size)
         .clipShape(fullBody ? AnyShape(Rectangle()) : AnyShape(Circle()))
     }
 
     /// 从真图裁一层切片（归一化区域），静止时与原图严丝合缝。
     private func patch(x: Double, y: Double, w: Double, h: Double) -> some View {
-        let fw = fullBody ? size : size * 1.05
-        let fh = fullBody ? size * 1.22 : size * 1.05
+        let fw = fullBody ? size * 0.68 : size * 1.05 // v0.7.7 切片与全身同占位比例
+        let fh = fullBody ? size * 0.92 : size * 1.05
         return mascotImage
             .resizable()
             .scaledToFit()

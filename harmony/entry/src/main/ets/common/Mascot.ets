@@ -35,8 +35,8 @@ export struct Mascot {
 
   // 真图切片层：容器裁出归一化区域，内图与原图对齐，静止严丝合缝
   @Builder patch(x: number, y: number, w: number, h: number, rotDeg: number, scaleY: number, anchorX: string, anchorY: string) {
-    const fw = this.fullBody ? this.size : this.size * 1.05;
-    const fh = this.fullBody ? this.size * 1.22 : this.size * 1.05;
+    const fw = this.fullBody ? this.size * 0.68 : this.size * 1.05; // v0.7.7 全身占圆宽约68%
+    const fh = this.fullBody ? this.size * 0.92 : this.size * 1.05; // 占圆高约92%像 Ning
     Stack({ alignContent: Alignment.TopStart }) {
       Image($r('app.media.mascot'))
         .width(fw).height(fh)
@@ -45,7 +45,7 @@ export struct Mascot {
     }
     .width(fw * w).height(fh * h)
     .clip(true)
-    .offset({ x: x * fw - (this.size - fw) / 2, y: y * fh - ((this.fullBody ? this.size * 1.22 : this.size) - fh) / 2 })
+    .offset({ x: x * fw + (this.fullBody ? (this.size - fw) / 2 : -(this.size - fw) / 2), y: y * fh + (this.fullBody ? (this.size - fh) / 2 : -(this.size - fh) / 2) }) // v0.7.7 切片居中对齐全身占位
     .opacity(1 - this.workMix)
     .rotate({ angle: rotDeg, centerX: anchorX, centerY: anchorY })
     .scale({ x: 1, y: scaleY, centerX: anchorX, centerY: anchorY })
@@ -92,13 +92,13 @@ export struct Mascot {
     const mouth = this.talking ? 0.15 + 0.85 * Math.abs(Math.sin(t * 9.3 + Math.sin(t * 3.1) * 1.6)) : 0.08; // v0.7.6 说话嘴巴明显张合
     const armSwing = Math.sin(t * 1.9 + 0.9) * 2.2 + Math.sin(t * 3.4 + 1.0) * (this.talking ? 4.5 : 0.7); // v0.7.6 说话胳膊手势明显 // 手势次级律动 // v0.7.2 小幅绕肩摆，不黏肚子
     Stack({ alignContent: Alignment.TopStart }) {
-      if (!this.fullBody) {
-        Circle().width(this.size).height(this.size)
-          .fill(this.whiteCircle ? '#FFFFFF' : '#E8E9EB')
-      }
+      // v0.7.7 背景照 Ning：顶栏浅灰圆底固定不动，只有小白动
+      Circle().width(this.size).height(this.size)
+        .fill(this.fullBody ? '#F2F2F3' : this.whiteCircle ? '#FFFFFF' : '#E8E9EB')
       Image($r('app.media.mascot'))
-        .width(this.fullBody ? this.size : this.size * 1.05)
-        .height(this.fullBody ? this.size * 1.22 : this.size * 1.05)
+        .width(this.fullBody ? this.size * 0.68 : this.size * 1.05)
+        .height(this.fullBody ? this.size * 0.92 : this.size * 1.05)
+        .margin({ left: this.fullBody ? this.size * 0.16 : 0, top: this.fullBody ? this.size * 0.04 : 0 })
         .objectFit(ImageFit.Contain)
         .opacity(1 - this.workMix)
         .offset({ x: tx, y: ty + (this.fullBody ? 0 : this.size * 0.06) })
@@ -110,7 +110,8 @@ export struct Mascot {
       }
       // 工作状态：小圆圈戴耳机抱电脑打字（同一形象只加道具），平滑淡入
       Image($r('app.media.mascot_working'))
-        .width(this.size).height(this.size)
+        .width(this.fullBody ? this.size * 0.92 : this.size).height(this.fullBody ? this.size * 0.92 : this.size)
+        .margin({ left: this.fullBody ? this.size * 0.04 : 0, top: this.fullBody ? this.size * 0.04 : 0 })
         .objectFit(ImageFit.Contain)
         .borderRadius(this.size / 2)
         .opacity(this.workMix)
@@ -123,7 +124,7 @@ export struct Mascot {
       this.patch(0.0, this.fullBody ? 0.44 : 0.58, 0.17, 0.34, armSwing, 1, '85%', '5%')
       this.patch(0.83, this.fullBody ? 0.44 : 0.58, 0.17, 0.34, -armSwing, 1, '15%', '5%')
     }
-    .width(this.size).height(this.fullBody ? this.size * 1.22 : this.size)
+    .width(this.size).height(this.size) // v0.7.7 fullBody=顶栏方形圆底占位照 Ning
     .clip(!this.fullBody)
     .borderRadius(this.fullBody ? 0 : this.size / 2)
   }

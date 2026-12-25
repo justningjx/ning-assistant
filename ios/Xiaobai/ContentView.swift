@@ -160,8 +160,8 @@ struct ChatView: View {
                 .frame(width: 46, height: 46)
                 .background(Color.gray.opacity(0.10)).clipShape(Circle())
             Spacer()
-            VStack(spacing: -10) {
-                MascotView(size: 48, working: busy, fullBody: true, talking: voice.speaking)
+            VStack(spacing: -2) { // v0.7.7 胶囊只轻压圆底，脚完整露在上方像 Ning
+                MascotView(size: 84, working: busy, fullBody: true, talking: voice.speaking) // v0.7.7 比例/背景照 Ning，除身体颜色外同款
                 VStack(spacing: 1) {
                     Text("小白").font(.headline)
                     if let st = headerStatus {
@@ -169,7 +169,7 @@ struct ChatView: View {
                             .foregroundColor(st == "需要批准" ? .blue : .secondary)
                     }
                 }
-                .padding(.horizontal, 26).padding(.vertical, 6)
+                .padding(.horizontal, 15).padding(.vertical, 8) // v0.7.7 胶囊照 Ning 更窄更圆
                 .background(Color.white).clipShape(Capsule())
                 .shadow(color: .black.opacity(0.08), radius: 4, y: 2)
             }

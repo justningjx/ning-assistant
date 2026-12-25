@@ -239,7 +239,7 @@ struct Index {
       // v0.6.3 顶栏中央（Muse 参考图）：全身站立吉祥物+下方白色胶囊名字/状态行
       if (!this.callOn || !this.callExpanded) {
         Column() {
-          Mascot({ size: 48, working: this.busy, fullBody: true })
+          Mascot({ size: 84, working: this.busy, fullBody: true }) // v0.7.7 比例/背景照 Ning，除身体颜色外同款
           Column() {
             Text('小白').fontSize(16).fontWeight(FontWeight.Bold).fontColor('#111111')
             if (this.busy) {
@@ -247,10 +247,10 @@ struct Index {
                 .fontSize(12).fontColor('#777777')
             }
           }
-          .padding({ left: 26, right: 26, top: 5, bottom: 7 })
-          .backgroundColor('#FFFFFF').borderRadius(24)
+          .padding({ left: 15, right: 15, top: 7, bottom: 9 }) // v0.7.7 胶囊照 Ning 更窄更圆
+          .backgroundColor('#FFFFFF').borderRadius(28)
           .shadow({ radius: 10, color: '#18000000', offsetY: 2 })
-          .margin({ top: -10 })
+          .margin({ top: -2 }) // v0.7.7 胶囊只轻压圆底，脚完整露在上方
         }.alignItems(HorizontalAlign.Center)
         .onClick(() => { this.tab = 3; }) // v0.7.6 点小白头像出活动菜单页
       }
