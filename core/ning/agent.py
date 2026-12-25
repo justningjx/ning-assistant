@@ -366,7 +366,7 @@ def system_prompt(assistant, memory=None, conversation_id=MAIN):
         conv = memory.conversation(conversation_id)
         if conv and conv["kind"] == "side":
             base += f"\n\n【当前是侧聊「{conv['title']}」，围绕这个主题聊】"
-        facts = memory.facts()
+        facts = memory.facts()[-10:]   # v0.6.9 短提示：只带最近 10 条记忆，首字更快
         if facts:
             base += ("\n\n【你记住的关于用户的事】聊到相关话题时自然地提起一句，"
                      "像朋友记得一样；不要逐条复述，也不要说「根据我的记忆」。\n"
@@ -375,26 +375,35 @@ def system_prompt(assistant, memory=None, conversation_id=MAIN):
 
 
 def run_agent(assistant, user_text, api_keys=None, memory=None,
-              conversation_id=MAIN, max_steps=4, on_tool=None):
-    """一轮对话：处理「记住…」直存、工具循环，返回 {reply, options, tools_used}。"""
-    text = user_text.strip()
-    if text.startswith("记住"):
-        fact = re.sub(r"^[：:，,\s]+", "", text[2:])
-        if fact and memory:
-            memory.remember_fact(fact)
-            return {"reply": f"好，记下了：{fact}。以后聊到这事，我会想起来的。",
-                    "options": [], "tools_used": ["remember"]}
+              conversation_id=MAIN, max_steps=4, on_tool=None, on_delta=None):
+    """一轮对话：本机小脑快答优先（v0.6.9），匹配不上走云端工具循环。
+
+    返回 {reply, options, tools_used}。本机命中时 tools_used=["local_brain"]，
+    对话照常入历史，云端后续能接上下文。
+    """
+    from .local_brain import try_local_reply
+    local = try_local_reply(user_text, memory=memory)
+    if local:
+        if memory:
+            memory.add(conversation_id, "user", user_text)
+            memory.add(conversation_id, "assistant", local)
+        return {"reply": local, "options": [], "tools_used": ["local_brain"]}
     history = []
     if memory:
         history = memory.history(conversation_id)
         memory.add(conversation_id, "user", user_text)
-    history = history + [{"role": "user", "content": user_text}]
+    history = (history + [{"role": "user", "content": user_text}])[-12:]  # 历史截断提速
     tools_used = []
     for step in range(max_steps):
         msgs = [{"role": "system",
                  "content": system_prompt(assistant, memory, conversation_id)}
                 ] + history
-        out = assistant.client(api_keys).chat(msgs)
+        client = assistant.client(api_keys)
+        # v0.6.9 流式优先：有 on_delta 就逐字回调，首字不用等整段生成完
+        if on_delta is not None and hasattr(client, "chat_stream"):
+            out = client.chat_stream(msgs, on_delta)
+        else:
+            out = client.chat(msgs)
         call = parse_tool(out)
         if not call:
             if looks_like_tool_call(out) and step < max_steps - 1:

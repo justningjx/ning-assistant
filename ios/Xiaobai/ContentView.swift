@@ -123,6 +123,15 @@ struct ChatView: View {
                 // v0.6.3 通话层叠在聊天上，背景气泡可见
                 if inCall { CallView(voice: voice, busy: $busy) { endCall() } }
             }
+            .onAppear {
+                // v0.6.9 生日当天主动问候 / 提前一天提醒（本机判断，每天一次）
+                if let greet = LocalBrain.todayBirthdayGreeting(store: store) {
+                    store.messages.append(Message(role: "assistant", text: greet))
+                    store.saveMessages()
+                }
+                // 云端预热：提前建好 DNS/TLS 连接，首字更快
+                Task { await ChatClient.prewarm(store: store) }
+            }
             .onChange(of: voice.speaking) { speaking in
                 // 通话中：小白说完自动接着听
                 if inCall && !speaking && !busy {
@@ -246,18 +255,30 @@ struct ChatView: View {
         guard !text.isEmpty, !busy else { return }
         store.messages.append(Message(role: "user", text: text))
         options = []
-        // 「记住……」直接存，不用等模型
-        if text.hasPrefix("记住") {
-            let fact = String(text.dropFirst(2))
-                .trimmingCharacters(in: CharacterSet(charactersIn: "：:，, "))
-            if !fact.isEmpty {
-                store.memories.append(fact)
-                let reply = "好，记下了：\(fact)。以后聊到这事，我会想起来的。"
+        // v0.6.9 按需权限的本机命令：同步生日（读联系人/日历）/ 看今天日程
+        if LocalBrain.isBirthdaySyncCommand(text) || LocalBrain.isTodayScheduleCommand(text) {
+            store.saveMessages()
+            busy = true
+            status = "正在读取本机数据"
+            Task { @MainActor in
+                let reply = LocalBrain.isBirthdaySyncCommand(text)
+                    ? await LocalBrain.syncBirthdays(store: store)
+                    : await LocalBrain.todaySchedule()
                 store.messages.append(Message(role: "assistant", text: reply))
                 store.saveMessages()
+                busy = false
+                status = ""
                 if inCall { voice.speak(reply) }
-                return
             }
+            return
+        }
+        // v0.6.9 本机小脑：短句明确意图本地直答（问候/时间/计算/换算/
+        // 提醒/笔记/记忆/目标），匹配不上返回 nil 走云端，防误答。
+        if let local = LocalBrain.reply(to: text, store: store) {
+            store.messages.append(Message(role: "assistant", text: local))
+            store.saveMessages()
+            if inCall { voice.speak(local) }
+            return
         }
         store.saveMessages()
         busy = true
@@ -539,7 +560,7 @@ struct SettingsView: View {
                     }
                 }
                 Section("关于") {
-                    LabeledContent("版本", value: "0.6.4 iOS")
+                    LabeledContent("版本", value: "0.6.9 iOS")
                     Text("小白是开源免费的 AI 助手，Key 只存在你手机的钥匙串里，不经过任何服务器。")
                         .font(.caption).foregroundColor(.secondary)
                 }

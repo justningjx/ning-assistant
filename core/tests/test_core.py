@@ -124,7 +124,7 @@ class TestAgent(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             m = Memory(os.path.join(d, "m.db"))
             r = run_agent(mock_assistant(), "现在几点", memory=m)
-            self.assertIn("time", r["tools_used"])
+            self.assertEqual(r["tools_used"], ["local_brain"])  # v0.6.9 本机直答
             self.assertTrue(r["reply"])
             self.assertEqual(len(m.history(MAIN)), 2)
 
@@ -134,7 +134,7 @@ class TestAgent(unittest.TestCase):
             cid = m.create_side_chat("摄影练习")
             r = run_agent(mock_assistant(), "123*456", memory=m,
                           conversation_id=cid)
-            self.assertIn("calc", r["tools_used"])
+            self.assertEqual(r["tools_used"], ["local_brain"])  # v0.6.9 本机直答
             self.assertIn("56088", r["reply"])
             self.assertEqual(m.history(MAIN), [])
             self.assertEqual(len(m.history(cid)), 2)
@@ -144,7 +144,7 @@ class TestAgent(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             m = Memory(os.path.join(d, "m.db"))
             r = run_agent(mock_assistant(), "记住我喜欢喝茶", memory=m)
-            self.assertEqual(r["tools_used"], ["remember"])
+            self.assertEqual(r["tools_used"], ["local_brain"])  # v0.6.9 本机直答
             self.assertIn("我喜欢喝茶", m.facts())
             self.assertIn("我喜欢喝茶", system_prompt(mock_assistant(), m))
 
@@ -557,7 +557,7 @@ class TestChatPersonality(unittest.TestCase):
     """v0.6.0：像朋友聊天的人格、自然演示回复、工具不泄漏。"""
     def test_version_unified(self):
         import ning
-        self.assertEqual(ning.__version__, "0.6.2")
+        self.assertEqual(ning.__version__, "0.6.9")
 
     def test_system_prompt_friend_personality(self):
         sp = system_prompt(mock_assistant())
@@ -593,12 +593,12 @@ class TestChatPersonality(unittest.TestCase):
             self.assertIn(expect, out, text)
             self.assertNotIn("演示回复", out, text)
             self.assertNotIn("演示模式", out, text)
-        # 打招呼/问能力带选项示例，且选项能被解析、回复正文不含协议
+        # v0.6.9 打招呼走本机小脑直答（不绕云端、无选项），正文不含协议
         r = run_agent(mock_assistant(), "你好")
-        self.assertIn("你好呀", r["reply"])
+        self.assertIn("小白", r["reply"])
+        self.assertEqual(r["tools_used"], ["local_brain"])
         self.assertNotIn("演示", r["reply"])
         self.assertNotIn("[[", r["reply"])
-        self.assertTrue(r["options"])
 
     def test_mock_tool_result_and_briefing_natural(self):
         client = ChatClient("mock", "demo")
@@ -616,7 +616,7 @@ class TestChatPersonality(unittest.TestCase):
 
     def test_agent_tool_reply_never_leaks_protocol(self):
         r = run_agent(mock_assistant(), "123*456")
-        self.assertIn("calc", r["tools_used"])
+        self.assertEqual(r["tools_used"], ["local_brain"])  # v0.6.9 本机直答
         self.assertIn("56088", r["reply"])
         for leak in ("[[TOOL", "[[OPTIONS", "calc", "null", "演示"):
             self.assertNotIn(leak, r["reply"], leak)
@@ -634,3 +634,138 @@ class TestChatPersonality(unittest.TestCase):
         self.assertIn("章丘今天小雨", out)
         self.assertNotIn("系统", strip_protocol("【系统】你刚才输出的是工具语法"))
         self.assertEqual(strip_protocol("工具结果：123*456 = 56088"), "123*456 = 56088")
+
+
+class TestLocalBrain(unittest.TestCase):
+    """v0.6.9 本机小脑：短句明确意图直答，复杂/含糊返回 None 走云端。"""
+    def setUp(self):
+        from datetime import datetime
+        from ning.local_brain import try_local_reply
+        self.reply = try_local_reply
+        self.now = datetime(2026, 12, 25, 17, 30)   # 周五
+
+    def test_greeting_and_identity(self):
+        self.assertIn("小白", self.reply("你好", now=self.now))
+        self.assertIn("晚上好", self.reply("晚上好", now=self.now))
+        self.assertIn("在呢", self.reply("在吗？", now=self.now))
+        self.assertIn("不客气", self.reply("谢谢", now=self.now))
+        self.assertIn("小白", self.reply("你是谁", now=self.now))
+        self.assertIn("查天气", self.reply("你能干什么", now=self.now))
+
+    def test_time_and_date(self):
+        self.assertIn("17点30分", self.reply("现在几点", now=self.now))
+        self.assertIn("12月25日", self.reply("今天几号", now=self.now))
+        self.assertIn("星期五", self.reply("今天星期几", now=self.now))
+        self.assertIn("星期六", self.reply("明天星期几", now=self.now))
+        self.assertIn("12月27日", self.reply("后天几号", now=self.now))
+
+    def test_calc(self):
+        self.assertIn("56088", self.reply("123*456", now=self.now))
+        self.assertIn("56088", self.reply("算一下123乘以456", now=self.now))
+        self.assertIn("= 14", self.reply("(3+4)*2等于多少", now=self.now))
+        self.assertIn("是30", self.reply("200的百分之15是多少", now=self.now))
+        self.assertIn("是144", self.reply("12的平方", now=self.now))
+        self.assertIn("除数不能是 0", self.reply("10/0", now=self.now))
+
+    def test_unit_convert(self):
+        self.assertIn("5000米", self.reply("5公里等于多少米", now=self.now))
+        self.assertIn("50公斤", self.reply("100斤是多少公斤", now=self.now))
+        self.assertIn("500克", self.reply("一斤等于多少克", now=self.now))
+        self.assertIn("212华氏度", self.reply("100摄氏度是多少华氏度", now=self.now))
+        self.assertIn("120分钟", self.reply("2小时等于多少分钟", now=self.now))
+        self.assertIsNone(self.reply("5公里等于多少公斤", now=self.now))  # 跨类不接
+
+    def test_reminder_note_memory_goal(self):
+        with tempfile.TemporaryDirectory() as d:
+            m = Memory(os.path.join(d, "m.db"))
+            r = self.reply("10分钟后提醒我喝水", memory=m, now=self.now)
+            self.assertIn("喝水", r)
+            self.assertEqual(len(m.reminders()), 1)
+            r = self.reply("提醒我明天早上8点开会", memory=m, now=self.now)
+            self.assertIn("开会", r)
+            self.assertIn("喝水", self.reply("我的提醒", memory=m, now=self.now))
+            self.assertIn("记到笔记", self.reply("记一下买牛奶", memory=m, now=self.now))
+            self.assertIn("买牛奶", self.reply("我的笔记", memory=m, now=self.now))
+            self.reply("记住我喜欢摄影", memory=m, now=self.now)
+            self.assertIn("我喜欢摄影", self.reply("你记得什么", memory=m, now=self.now))
+            self.assertIn("目标记下了", self.reply("新建目标：学会摄影", memory=m, now=self.now))
+            self.assertIn("学会摄影", self.reply("我的目标", memory=m, now=self.now))
+            # 无存储时不答应存东西，交云端
+            self.assertIsNone(self.reply("记住我喜欢茶", now=self.now))
+            self.assertIsNone(self.reply("10分钟后提醒我喝水", now=self.now))
+
+    def test_no_false_positive_goes_cloud(self):
+        for text in ("你好，帮我写一首关于秋天的诗", "为什么天空是蓝色的",
+                     "章丘天气怎么样", "帮我分析一下这只股票",
+                     "记住我刚才说的话了吗", "2026-12-25", "13800138000",
+                     "我今天心情不太好，工作上遇到了很多烦心事，想跟你聊聊",
+                     "提醒我开会", "3加", "你觉得我该不该辞职"):
+            self.assertIsNone(self.reply(text, now=self.now), text)
+
+    def test_run_agent_local_bypasses_cloud_and_records_history(self):
+        with tempfile.TemporaryDirectory() as d:
+            m = Memory(os.path.join(d, "m.db"))
+            r = run_agent(mock_assistant(), "你好", memory=m)
+            self.assertEqual(r["tools_used"], ["local_brain"])
+            self.assertEqual(len(m.history(MAIN)), 2)
+
+
+class TestLocalBrainBirthdayAndCache(unittest.TestCase):
+    """v0.6.9 补充：生日问候/提前提醒、天气缓存、记忆搜索、闹钟、日历联系人导入。"""
+    def setUp(self):
+        from datetime import datetime
+        from ning.local_brain import try_local_reply, birthday_greeting
+        self.reply = try_local_reply
+        self.greet = birthday_greeting
+        self.now = datetime(2026, 12, 25, 9, 0)
+
+    def test_birthday_remember_query_and_greeting(self):
+        with tempfile.TemporaryDirectory() as d:
+            m = Memory(os.path.join(d, "m.db"))
+            r = self.reply("记住我的生日是12月25日", memory=m, now=self.now)
+            self.assertIn("当天我会主动向你问候", r)
+            self.assertIn("12月25日", self.reply("我的生日是什么时候", memory=m, now=self.now))
+            self.reply("记住妈妈的生日是12月26日", memory=m, now=self.now)
+            self.assertIn("妈妈", self.reply("明天谁过生日", memory=m, now=self.now))
+            self.assertIn("生日快乐", self.reply("今天谁过生日", memory=m, now=self.now))
+            self.assertIn("妈妈", self.reply("最近谁过生日", memory=m, now=self.now))
+            # 主动问候：今天自己生日 + 明天妈妈生日，每天只说一次
+            g = self.greet(m, now=self.now)
+            self.assertIn("生日快乐", g)
+            self.assertIn("明天是妈妈的生日", g)
+            self.assertIsNone(self.greet(m, now=self.now))
+
+    def test_import_ics_vcf(self):
+        from ning.local_brain import import_birthdays_ics, import_birthdays_vcf
+        with tempfile.TemporaryDirectory() as d:
+            m = Memory(os.path.join(d, "m.db"))
+            ics = ("BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:爸爸的生日\n"
+                   "DTSTART;VALUE=DATE:19600305\nEND:VEVENT\n"
+                   "BEGIN:VEVENT\nSUMMARY:开会\nDTSTART:20261225T090000\n"
+                   "END:VEVENT\nEND:VCALENDAR")
+            self.assertEqual(import_birthdays_ics(ics, m), 1)
+            vcf = ("BEGIN:VCARD\nFN:小明\nBDAY:1995-06-15\nEND:VCARD\n"
+                   "BEGIN:VCARD\nFN:无生日\nEND:VCARD")
+            self.assertEqual(import_birthdays_vcf(vcf, m), 1)
+            names = {b["name"] for b in m.birthdays()}
+            self.assertEqual(names, {"爸爸", "小明"})
+
+    def test_weather_cache_memory_search_alarm(self):
+        import time as _time
+        with tempfile.TemporaryDirectory() as d:
+            m = Memory(os.path.join(d, "m.db"))
+            # 无缓存时天气走云端（返回 None），有新鲜缓存本机直答
+            toolmod._WEATHER_CACHE.clear()
+            self.assertIsNone(self.reply("章丘天气怎么样", memory=m, now=self.now))
+            toolmod._WEATHER_CACHE["章丘"] = (_time.time(), "章丘现在晴，5度。")
+            self.assertIn("刚查过", self.reply("章丘天气怎么样", memory=m, now=self.now))
+            toolmod._WEATHER_CACHE.clear()
+            # 记忆搜索本机
+            self.reply("记住我喜欢摄影", memory=m, now=self.now)
+            self.assertIn("摄影", self.reply("搜一下记忆里关于摄影", memory=m, now=self.now))
+            self.assertIn("没找到", self.reply("我记过关于钓鱼的吗", memory=m, now=self.now))
+            # 闹钟本机
+            r = self.reply("定个闹钟明天早上7点", memory=m, now=self.now)
+            self.assertIn("起床", r)
+            r = self.reply("明天早上7点叫我起床", memory=m, now=self.now)
+            self.assertIn("提醒你起床", r)

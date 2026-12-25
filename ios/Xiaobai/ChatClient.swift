@@ -8,7 +8,7 @@ enum ChatClient {
         f.dateFormat = "yyyy年M月d日 EEEE HH:mm"
         var memory = ""
         if !store.memories.isEmpty {
-            memory = "\n你记住的关于用户的事（聊到相关话题时自然提起，不要逐条复述）：" + store.memories.suffix(20).joined(separator: "；")
+            memory = "\n你记住的关于用户的事（聊到相关话题时自然提起，不要逐条复述）：" + store.memories.suffix(10).joined(separator: "；")
         }
         return """
         你是小白，用户的个人 AI 助手，也是能聊天的朋友，住在用户手机里。用户在山东章丘。
@@ -48,7 +48,7 @@ enum ChatClient {
                 let text = (error as? ClientError)?.errorDescription ?? ""
                 let retryable = text.contains("限流") || text.contains("服务器") || text.contains("网络")
                 if attempt == 0 && retryable {
-                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    try? await Task.sleep(nanoseconds: 800_000_000)
                     continue
                 }
                 throw error
@@ -73,7 +73,7 @@ enum ChatClient {
         guard let url = URL(string: store.baseURL + "/chat/completions") else {
             throw ClientError.message("服务地址不对，去设置里检查一下。")
         }
-        var req = URLRequest(url: url, timeoutInterval: 120)
+        var req = URLRequest(url: url, timeoutInterval: 60)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if store.provider.needsKey {
@@ -84,10 +84,15 @@ enum ChatClient {
             req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         }
         var msgs: [[String: String]] = [["role": "system", "content": systemPrompt(store: store)]]
-        for m in history.suffix(30) {
+        for m in history.suffix(12) {  // v0.6.9 历史截断，首字更快
             msgs.append(["role": m.role, "content": m.text])
         }
-        let body: [String: Any] = ["model": store.model, "messages": msgs, "stream": true]
+        var body: [String: Any] = ["model": store.model, "messages": msgs,
+                                   "stream": true, "max_tokens": 900, "temperature": 0.7]
+        // 智谱/硅基流动关思考拖尾，首字明显更快
+        if ["zhipu", "siliconflow"].contains(store.providerId) {
+            body["enable_thinking"] = false
+        }
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (bytes, response) = try await URLSession.shared.bytes(for: req)
@@ -169,6 +174,18 @@ enum ChatClient {
         case 500...599: return "服务器那边出问题了，不是你的问题。过一会儿再发一次就行。"
         default: return "这次没接上（\(status)）。先重新发一次，还不行就去设置里点「测试连接」看看。"
         }
+    }
+
+    /// 预热：打开聊天时先探一下服务商地址，DNS/TLS 连接提前建好。
+    static func prewarm(store: Store) async {
+        guard store.providerId != "mock",
+              let url = URL(string: store.baseURL + "/models") else { return }
+        var req = URLRequest(url: url, timeoutInterval: 8)
+        req.httpMethod = "GET"
+        if store.provider.needsKey && !store.currentKey.isEmpty {
+            req.setValue("Bearer \(store.currentKey)", forHTTPHeaderField: "Authorization")
+        }
+        _ = try? await URLSession.shared.data(for: req)
     }
 
     /// 测试连接：发一句最短的话。

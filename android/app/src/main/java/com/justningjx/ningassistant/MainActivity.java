@@ -281,6 +281,7 @@ public class MainActivity extends Activity {
                 != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         ttsOn = store.prefs.getBoolean("tts_on",false);
+        Birthdays.check(this); Birthdays.scheduleDaily(this); ChatClient.warmUp(store); // 生日本机检查：当天问候/提前一天提醒
         speaker = new VoiceSpeaker(this, store); // 云端 CosyVoice 优先，系统朗读兜底
         FrameLayout root=new FrameLayout(this); root.setBackgroundColor(BG);
         appRoot=root;
@@ -1041,7 +1042,7 @@ public class MainActivity extends Activity {
         if(image==null && !c.messages.isEmpty()){
             String[] last=c.messages.get(c.messages.size()-1);
             if(last[0].equals("user")){
-                String direct=Tools.directAnswer(this,store,last[1]);
+                String direct=LocalBrain.answer(this,store,last[1]); // v0.6.9 本机小脑毫秒直答
                 if(direct!=null){
                     c.messages.add(new String[]{"assistant",direct});
                     store.upsertConversation(c);
@@ -2394,6 +2395,7 @@ public class MainActivity extends Activity {
         col.addView(usage,lp(-1,-2,4));
         settingsGroup(col,new String[][]{
             {"gear","模型配置","model","小白的大脑：服务商 / 模型 / Key / 测试连接"},
+            {"star","本机小脑","localbrain","简单问题本机秒答，不走云端；可选端侧小模型说明"},
         });
         settingsGroup(col,new String[][]{
             {"plug","连接器","connectors","微信、淘宝、京东、美团、支付宝等 10 个平台"},
@@ -2429,7 +2431,7 @@ public class MainActivity extends Activity {
         settingsGroup(col,new String[][]{
             {"logout","退出","logout","清除连接器会话与 Key，回到演示模式"},
         });
-        col.addView(tv("小白 v0.6.3 · 大脑是你自选的免费大模型",12,SUB,false),lp(-1,-2,10));
+        col.addView(tv("小白 v0.6.9 · 简单问题本机秒答，复杂问题走自选免费大模型",12,SUB,false),lp(-1,-2,10));
         setPage("settings",settingsShell("设置",col,true));
     }
     LinearLayout subCol(String desc){
@@ -3003,6 +3005,27 @@ public class MainActivity extends Activity {
                 });
                 col.addView(go,lp(-1,-2,14));
                 break; }
+                        case "localbrain": {
+                title="本机小脑"; col=subCol("");
+                LinearLayout card=subCard(col);
+                card.addView(tv("简单问题，本机秒答",16,TEXT,true),lp(-1,-2,4));
+                card.addView(tv("v0.6.9 内置本机小脑：闲聊问候、时间日期星期、算数（含中文数字）、单位换算、提醒/笔记/记忆/目标、常见常识、简单翻译，都在这台手机上直接回答，毫秒级、不走云端、没网也能答。复杂问题才去请云端免费大模型。",14,SUB,false),lp(-1,-2,8));
+                card.addView(tv("试试这样说",16,TEXT,true),lp(-1,-2,14));
+                card.addView(tv("「现在几点」「明天星期几」「三加五」「100公里等于多少米」「30分钟后提醒我喝水」「记笔记：买葱」「讲个笑话」",14,SUB,false),lp(-1,-2,8));
+                card.addView(tv("生日提醒（全本机）",16,TEXT,true),lp(-1,-2,14));
+                card.addView(tv("跟小白说「我的生日是X月X日」，当天我主动问候；说「记住妈妈生日是X月X日」，我提前一天提醒。也可以授权我读手机日历和联系人生日，自动提前一天提醒——只在本机读，不上传。",14,SUB,false),lp(-1,-2,8));
+                Button authB=btn("授权读日历和联系人生日",PRIMARY,ON_PRIMARY);
+                authB.setOnClickListener(v->{
+                    java.util.List<String> need=new java.util.ArrayList<>();
+                    if(checkSelfPermission(Manifest.permission.READ_CALENDAR)!=PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.READ_CALENDAR);
+                    if(checkSelfPermission(Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.READ_CONTACTS);
+                    if(need.isEmpty()) toast("已经授权啦，我每天帮你盯着生日");
+                    else requestPermissions(need.toArray(new String[0]),9);
+                });
+                col.addView(authB,lp(-1,-2,14));
+                card.addView(tv("可选端侧小模型（评估中）",16,TEXT,true),lp(-1,-2,14));
+                card.addView(tv("真·端侧模型如 Qwen2.5-0.5B 量化版约 350-500MB，塞进安装包太大了。方案是以后做成可选下载：愿意装的人点一下下载到手机本地离线用，不装的人安装包还是小小一个。现在先用本机小脑，速度最快。",14,SUB,false),lp(-1,-2,8));
+                break; }
             case "help": {
                 title="帮助与支持"; col=subCol("");
                 LinearLayout card=subCard(col);
@@ -3207,7 +3230,7 @@ public class MainActivity extends Activity {
             ed.apply(); toast("API 配置已保存（仅存本地）");
         });
         col.addView(saveApi,lp(-1,-2,16));
-        col.addView(tv("关于：小白 v0.6.3。单个助手，界面与 Muse 一致（主聊天/动态/点子/目标/小白互联功能，更多：资源库/连接器/创建空间，旁聊），"
+        col.addView(tv("关于：小白 v0.6.9。本机小脑内置：闲聊/时间/计算/换算/提醒笔记等简单问题在本机毫秒直答不走云端，复杂问题再走免费大模型。单个助手，界面与 Muse 一致（主聊天/动态/点子/目标/小白互联功能，更多：资源库/连接器/创建空间，旁聊），"
             +"连接器直连微信/淘宝/京东/美团/支付宝/小红书/抖音/快手/微博/汽水音乐。"
             +"体验与架构为原创高仿实现，大脑是你自选的免费大模型。没填 Key 时把模型改成「演示模式」可先体验全部流程。",13,SUB,false),lp(-1,-2,16));
         setPage("settings",settingsShell("模型配置",col,false));

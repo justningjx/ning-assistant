@@ -4,6 +4,7 @@ import { CONNECTORS, ConnectorService } from '../common/Connectors';
 import { store } from '../common/Store';
 import { chatClient, ChatMessage, ChatResult } from '../common/ChatClient';
 import { speaker, recognizeOnce } from '../common/Voice';
+import { todayBirthdayGreeting } from '../common/Tools';
 import { Mascot } from '../common/Mascot';
 import { guardOutput } from '../common/JsonText';
 
@@ -45,6 +46,15 @@ struct Index {
     this.model = store.model();
     this.refreshKeyTail();
     this.voiceReady = await speaker.init();
+    // v0.6.9 生日当天主动问候 / 提前一天提醒（本机判断，每天一次）
+    const greet: string = await todayBirthdayGreeting();
+    if (greet.length > 0) {
+      this.messages = this.messages.concat([
+        { role: 'assistant', content: greet, options: [] }]);
+    }
+    // 云端预热：提前建好 DNS/TLS 连接，首字更快
+    chatClient.prewarm(this.provider(), store.baseOverride(this.providerId),
+      store.apiKey(this.providerId));
     if (this.messages.length === 0) {
       this.messages = [{
         role: 'assistant',
@@ -93,7 +103,8 @@ struct Index {
       store.baseOverride(this.providerId), history,
       (url: string, bundle: string) => this.openLink(url, bundle),
       (label: string) => { this.stepLabel = label; },
-      (partial: string) => { this.streaming = guardOutput(partial); this.scrollBottom(); });
+      (partial: string) => { this.streaming = guardOutput(partial); this.scrollBottom(); },
+      getContext(this) as common.UIAbilityContext);
     this.busy = false;
     this.streaming = '';
     this.stepLabel = '';
@@ -417,7 +428,7 @@ struct Index {
         }
         .width('92%').padding(16).backgroundColor('#ECECEC').borderRadius(22)
         .alignItems(HorizontalAlign.Start).margin({ top: 14 })
-        Text('小白鸿蒙版 v0.6.4（源码）· 大脑是你自选的免费模型')
+        Text('小白鸿蒙版 v0.6.9（源码）· 大脑是你自选的免费模型')
           .fontSize(12).fontColor('#AAAAAA').margin({ top: 18, bottom: 24 })
       }.width('100%').alignItems(HorizontalAlign.Center)
     }.layoutWeight(1).width('100%')

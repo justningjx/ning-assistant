@@ -24,6 +24,11 @@ class Memory:
         CREATE TABLE IF NOT EXISTS fact_list(id TEXT PRIMARY KEY, text TEXT, ts REAL);
         CREATE TABLE IF NOT EXISTS goals(id TEXT PRIMARY KEY, title TEXT, notes TEXT, done INTEGER, ts REAL);
         CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, text TEXT, ts REAL);
+        CREATE TABLE IF NOT EXISTS reminders(
+            id INTEGER PRIMARY KEY, text TEXT, due REAL, ts REAL);
+        CREATE TABLE IF NOT EXISTS birthdays(
+            name TEXT, month INTEGER, day INTEGER, source TEXT,
+            PRIMARY KEY(name, month, day));
         CREATE TABLE IF NOT EXISTS spaces(
             id TEXT PRIMARY KEY, name TEXT, description TEXT, ts REAL);
         CREATE TABLE IF NOT EXISTS resources(
@@ -184,6 +189,31 @@ class Memory:
 
     def notes(self):
         return [r[0] for r in self.db.execute("SELECT text FROM notes ORDER BY id")]
+
+    # ---------- 提醒（本机小脑 v0.6.9：先存本机，Python 版不自己弹窗） ----------
+    def add_reminder(self, text, due_ts):
+        self.db.execute("INSERT INTO reminders(text,due,ts) VALUES(?,?,?)",
+                        (text, float(due_ts), time.time()))
+        self.db.commit()
+
+    def reminders(self, upcoming_only=True):
+        rows = self.db.execute(
+            "SELECT text,due FROM reminders ORDER BY due").fetchall()
+        now = time.time()
+        return [{"text": t, "due": d} for t, d in rows
+                if not upcoming_only or d > now - 60]
+
+    # ---------- 生日（本机小脑 v0.6.9：当天问候、提前一天提醒） ----------
+    def save_birthday(self, name, month, day, source="manual"):
+        self.db.execute("INSERT OR REPLACE INTO birthdays VALUES(?,?,?,?)",
+                        (name, int(month), int(day), source))
+        self.db.commit()
+
+    def birthdays(self):
+        return [{"name": n, "month": m, "day": d, "source": s}
+                for n, m, d, s in self.db.execute(
+                    "SELECT name,month,day,source FROM birthdays"
+                    " ORDER BY month,day,name")]
 
     # ---------- 空间与资源 ----------
     def create_space(self, name, description=""):

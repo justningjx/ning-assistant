@@ -6,6 +6,9 @@ import { common } from '@kit.AbilityKit';
  * 说明：API Key 目前与配置同存 preferences（应用私有沙箱，其它应用读不到）；
  * 后续可迁移到 Asset Store Kit（@kit.AssetStoreKit）做硬件级加密存储，接口已隔离在此文件。
  */
+export interface ReminderItem { text: string; due: number; }
+export interface BirthdayItem { name: string; month: number; day: number; source: string; }
+
 export class Store {
   private pref: preferences.Preferences | null = null;
   async init(context: common.UIAbilityContext): Promise<void> {
@@ -51,6 +54,54 @@ export class Store {
     const list: string[] = this.notes();
     list.push(text);
     await this.putString('notes', JSON.stringify(list));
+  }
+  // v0.6.9 本机小脑：目标 / 提醒 / 生日 / 天气缓存，全部只存本机
+  goals(): string[] {
+    try { return JSON.parse(this.getString('goals', '[]')) as string[]; } catch (e) { return []; }
+  }
+  async addGoal(title: string): Promise<void> {
+    const list: string[] = this.goals();
+    if (list.indexOf(title) < 0) { list.push(title); }
+    await this.putString('goals', JSON.stringify(list));
+  }
+  reminders(): ReminderItem[] {
+    try { return JSON.parse(this.getString('reminders', '[]')) as ReminderItem[]; }
+    catch (e) { return []; }
+  }
+  async addReminder(text: string, due: number): Promise<void> {
+    const list: ReminderItem[] = this.reminders()
+      .filter((r: ReminderItem) => !(r.text === text && r.due === due));
+    list.push({ text: text, due: due });
+    await this.putString('reminders', JSON.stringify(list));
+  }
+  birthdays(): BirthdayItem[] {
+    try { return JSON.parse(this.getString('birthdays', '[]')) as BirthdayItem[]; }
+    catch (e) { return []; }
+  }
+  async saveBirthday(b: BirthdayItem): Promise<void> {
+    const list: BirthdayItem[] = this.birthdays().filter((x: BirthdayItem) =>
+      !(x.name === b.name && x.month === b.month && x.day === b.day));
+    list.push(b);
+    await this.putString('birthdays', JSON.stringify(list));
+  }
+  weatherCache(city: string): string {
+    try {
+      const map: Record<string, string> =
+        JSON.parse(this.getString('weather_cache', '{}')) as Record<string, string>;
+      return map[city] ?? '';
+    } catch (e) { return ''; }
+  }
+  async setWeatherCache(city: string, value: string): Promise<void> {
+    let map: Record<string, string> = {};
+    try {
+      map = JSON.parse(this.getString('weather_cache', '{}')) as Record<string, string>;
+    } catch (e) { map = {}; }
+    map[city] = value;
+    await this.putString('weather_cache', JSON.stringify(map));
+  }
+  lastBirthdayGreet(): string { return this.getString('last_birthday_greet', ''); }
+  async setLastBirthdayGreet(stamp: string): Promise<void> {
+    await this.putString('last_birthday_greet', stamp);
   }
 }
 export const store: Store = new Store();

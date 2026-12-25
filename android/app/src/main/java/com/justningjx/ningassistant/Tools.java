@@ -488,11 +488,17 @@ public class Tools {
         return sb.toString();
     }
     /** 天气：Open-Meteo（免 Key）优先，失败/查无城市时 wttr.in 兜底。 */
+    private static final java.util.Map<String,Object[]> WEATHER_CACHE=new java.util.HashMap<>();
     static String weather(String city){
         if(city==null||city.trim().isEmpty()) city="章丘";
-        try{ return weatherOpenMeteo(city.trim()); }
+        Object[] hit=WEATHER_CACHE.get(city.trim());
+        if(hit!=null && System.currentTimeMillis()-(Long)hit[0]<30*60_000L)
+            return (String)hit[1]; // v0.6.9 天气缓存30分钟，重复问秒答
+        try{ String r=weatherOpenMeteo(city.trim());
+            WEATHER_CACHE.put(city.trim(),new Object[]{System.currentTimeMillis(),r}); return r; }
         catch(Exception e){
-            try{ return weatherWttr(city.trim()); }
+            try{ String r=weatherWttr(city.trim());
+                WEATHER_CACHE.put(city.trim(),new Object[]{System.currentTimeMillis(),r}); return r; }
             catch(Exception e2){ return "天气查询失败（"+city+"）：网络可能不通，稍后再试。"; }
         }
     }

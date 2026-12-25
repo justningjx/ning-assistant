@@ -3,7 +3,7 @@ import ast, json, operator, re, urllib.parse, urllib.request
 from datetime import datetime
 
 def fetch_text(url, limit=3000):
-    req = urllib.request.Request(url, headers={"User-Agent":"ning-assistant/0.6.2"})
+    req = urllib.request.Request(url, headers={"User-Agent":"ning-assistant/0.6.9"})
     html = urllib.request.urlopen(req, timeout=30).read().decode(errors="ignore")
     text = re.sub(r"<(script|style)[^>]*>.*?</\1>","",html,flags=re.S|re.I)
     text = re.sub(r"<[^>]+>"," ",text)
@@ -27,7 +27,7 @@ def calc(expr):
     return int(v) if float(v).is_integer() else v
 
 def _get_json(url):
-    req = urllib.request.Request(url, headers={"User-Agent":"ning-assistant/0.6.2"})
+    req = urllib.request.Request(url, headers={"User-Agent":"ning-assistant/0.6.9"})
     return json.loads(urllib.request.urlopen(req, timeout=30).read().decode())
 
 def _code_text(code):
@@ -97,7 +97,11 @@ def execute(name, args, memory=None):
             if memory: memory.add_goal(args.get("title",""))
             return "已创建目标：" + args.get("title","")
         if name=="remind":
-            return f"（Python 版提醒需配合系统定时；已记录：{args.get('minutes')} 分钟后 {args.get('text','')}）"
+            import time as _time
+            mins = float(args.get('minutes') or 0)
+            if memory and mins > 0:
+                memory.add_reminder(args.get('text',''), _time.time() + mins * 60)
+            return f"（Python 版提醒已存本机、不会自己弹窗；已记录：{args.get('minutes')} 分钟后 {args.get('text','')}）"
         return f"未知工具：{name}"
     except Exception as e:
         return f"工具执行失败（{name}）：{e}"
@@ -113,15 +117,29 @@ def _weather_wttr(city):
         lines.append(f"{d.get('date')} {d.get('mintempC')}~{d.get('maxtempC')}°C")
     return "\n".join(lines)
 
+_WEATHER_CACHE = {}   # city -> (ts, text)，v0.6.9 天气缓存 30 分钟本机直答
+def cached_weather(city, ttl=1800):
+    import time as _time
+    hit = _WEATHER_CACHE.get((city or "章丘").strip() or "章丘")
+    if hit and _time.time() - hit[0] < ttl:
+        return hit[1], int((_time.time() - hit[0]) // 60)
+    return None
+
 def weather(city):
     city = (city or "章丘").strip() or "章丘"
+    hit = cached_weather(city)
+    if hit:
+        return hit[0]
     try:
-        return _weather_open_meteo(city)
+        text = _weather_open_meteo(city)
     except Exception:
         try:
-            return _weather_wttr(city)
+            text = _weather_wttr(city)
         except Exception:
             return f"天气查询失败（{city}）：网络可能不通，稍后再试。"
+    import time as _time
+    _WEATHER_CACHE[city] = (_time.time(), text)
+    return text
 
 def _clean_html(s):
     s = re.sub(r"<[^>]+>", " ", s or "")
@@ -161,7 +179,7 @@ def search(query):
     for url in ("https://html.duckduckgo.com/html/?q=" + urllib.parse.quote(query),
                 "https://cn.bing.com/search?q=" + urllib.parse.quote(query)):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 xiaobai/0.6.2"})
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 xiaobai/0.6.9"})
             html = urllib.request.urlopen(req, timeout=30).read().decode(errors="ignore")
             r = _parse_search_html(html)
             if r:

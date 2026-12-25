@@ -23,4 +23,8 @@ def generate_briefing(assistant, api_keys=None,
                 "（没有实时新闻源时给出今日值得关注的方向，并注明是建议关注、非实时新闻）；"
                 "结合目标给一句今日建议。不要编造新闻和数据。")
     out = assistant.client(api_keys).chat([{"role": "user", "content": prompt}])
-    return strip_protocol(out)
+    text = strip_protocol(out)
+    # v0.6.9 生日主动问候/提前一天提醒（本机判断，每天一次）放在简报最前面
+    from .local_brain import birthday_greeting
+    greet = birthday_greeting(memory)
+    return (greet + "\n\n" + text) if greet else text

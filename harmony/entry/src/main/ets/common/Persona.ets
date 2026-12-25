@@ -39,7 +39,7 @@ export function systemPrompt(memoryFacts: string[]): string {
     '[[OPTIONS: 选项一 | 选项二]]，选项写成用户会说的话、短一点。闲聊和已办完的事不要硬加选项。';
   if (memoryFacts.length > 0) {
     base += '\n\n【你记住的关于用户的事】聊到相关话题时自然地提起一句，像朋友记得一样；' +
-      '不要逐条复述，也不要说「根据我的记忆」。\n' + memoryFacts.map((f: string) => `- ${f}`).join('\n');
+      '不要逐条复述，也不要说「根据我的记忆」。\n' + memoryFacts.slice(-10).map((f: string) => `- ${f}`).join('\n');
   }
   return base;
 }

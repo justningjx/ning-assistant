@@ -15,6 +15,14 @@ final class Store: ObservableObject {
     @Published var customBase: String { didSet { defaults.set(customBase, forKey: "customBase") } }
     @Published var messages: [Message] = []
     @Published var memories: [String] { didSet { defaults.set(memories, forKey: "memories") } }
+    // v0.6.9 本机小脑：笔记 / 目标 / 提醒（提醒存 "到期时间戳|内容"）
+    @Published var notes: [String] { didSet { defaults.set(notes, forKey: "notes") } }
+    @Published var goals: [String] { didSet { defaults.set(goals, forKey: "goals") } }
+    @Published var reminders: [String] { didSet { defaults.set(reminders, forKey: "reminders") } }
+    // 生日 "名字|月|日|来源(manual/contact/calendar)"；天气缓存 城市->"时间戳|文本"
+    @Published var birthdays: [String] { didSet { defaults.set(birthdays, forKey: "birthdays") } }
+    @Published var weatherCache: [String: String] { didSet { defaults.set(weatherCache, forKey: "weatherCache") } }
+    @Published var lastBirthdayGreet: String { didSet { defaults.set(lastBirthdayGreet, forKey: "lastBirthdayGreet") } }
     @Published var lastTest: String { didSet { defaults.set(lastTest, forKey: "lastTest") } }
 
     private let defaults = UserDefaults.standard
@@ -24,11 +32,31 @@ final class Store: ObservableObject {
         model = defaults.string(forKey: "model") ?? "glm-4.7-flash"
         customBase = defaults.string(forKey: "customBase") ?? ""
         memories = defaults.stringArray(forKey: "memories") ?? []
+        notes = defaults.stringArray(forKey: "notes") ?? []
+        goals = defaults.stringArray(forKey: "goals") ?? []
+        reminders = defaults.stringArray(forKey: "reminders") ?? []
+        birthdays = defaults.stringArray(forKey: "birthdays") ?? []
+        weatherCache = defaults.dictionary(forKey: "weatherCache") as? [String: String] ?? [:]
+        lastBirthdayGreet = defaults.string(forKey: "lastBirthdayGreet") ?? ""
         lastTest = defaults.string(forKey: "lastTest") ?? "还没测过"
         if let data = defaults.data(forKey: "messages"),
            let decoded = try? JSONDecoder().decode([Message].self, from: data) {
             messages = decoded.map { Message(id: $0.id, role: $0.role, text: TextGuard.clean($0.text)) }
         }
+    }
+
+    func addReminder(text: String, due: Date) {
+        reminders.append("\(Int(due.timeIntervalSince1970))|\(text)")
+    }
+    /// 未到期的提醒（按时间排序），供本机小脑「我的提醒」直答。
+    func upcomingReminders() -> [(due: Date, text: String)] {
+        let now = Date().addingTimeInterval(-60)
+        return reminders.compactMap { raw -> (due: Date, text: String)? in
+            let parts = raw.split(separator: "|", maxSplits: 1).map(String.init)
+            guard parts.count == 2, let ts = Double(parts[0]) else { return nil }
+            let due = Date(timeIntervalSince1970: ts)
+            return due > now ? (due: due, text: parts[1]) : nil
+        }.sorted { $0.due < $1.due }
     }
 
     var provider: Provider { Providers.byId(providerId) }

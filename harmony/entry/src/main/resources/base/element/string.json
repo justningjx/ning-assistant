@@ -2,5 +2,7 @@
   { "name": "app_name", "value": "小白" },
   { "name": "module_desc", "value": "小白个人 AI 助手鸿蒙版" },
   { "name": "EntryAbility_desc", "value": "小白" },
-  { "name": "mic_reason", "value": "语音聊天需要使用麦克风" }
+  { "name": "mic_reason", "value": "语音聊天需要使用麦克风" },
+  { "name": "contacts_reason", "value": "只在你让小白同步生日时读取联系人生日，提前一天提醒你，数据只存本机" },
+  { "name": "calendar_reason", "value": "只在你让小白同步生日或看日程时读取日历，生日提前一天提醒你，数据只存本机" }
 ] }

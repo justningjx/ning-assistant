@@ -1,9 +1,10 @@
 import { http } from '@kit.NetworkKit';
+import { common } from '@kit.AbilityKit';
 import { Provider } from './Providers';
 import { jsonText, guardOutput } from './JsonText';
 import { parseTool, stripToolSyntax, looksLikeToolCall, parseOptions, ToolCall } from './ToolParse';
 import { systemPrompt } from './Persona';
-import { runTool, toolStepLabel, OpenLinkFn } from './Tools';
+import { runTool, toolStepLabel, OpenLinkFn, localBrainReply } from './Tools';
 import { store } from './Store';
 
 export interface ChatMessage { role: string; content: string; }
@@ -19,14 +20,38 @@ export type DeltaFn = (partial: string) => void;
 export class ChatClient {
   private req: http.HttpRequest | null = null;
   private generation: number = 0;
+  private providerId: string = '';
   cancelActive(): void {
     this.generation++;
     if (this.req) { try { this.req.destroy(); } catch (e) { /* 已断开 */ } this.req = null; }
   }
+  /** 预热：打开聊天时先探一下服务商地址，DNS/TLS 连接提前建好，首字更快。 */
+  async prewarm(provider: Provider, baseOverride: string, apiKey: string): Promise<void> {
+    if (provider.id === 'mock') { return; }
+    const base: string = (baseOverride.length > 0 ? baseOverride : provider.base)
+      .replace(/\/$/, '');
+    const req: http.HttpRequest = http.createHttp();
+    try {
+      await req.request(`${base}/models`, {
+        method: http.RequestMethod.GET, connectTimeout: 8000, readTimeout: 8000,
+        header: { 'Authorization': `Bearer ${apiKey}` }
+      });
+    } catch (e) { /* 预热失败忽略，正式请求照常 */ } finally { req.destroy(); }
+  }
   async chat(provider: Provider, model: string, apiKey: string, baseOverride: string,
              history: ChatMessage[], openLink: OpenLinkFn,
-             onStep: StepFn, onDelta: DeltaFn): Promise<ChatResult> {
+             onStep: StepFn, onDelta: DeltaFn,
+             context: common.UIAbilityContext | null = null): Promise<ChatResult> {
     const gen: number = this.generation;
+    this.providerId = provider.id;
+    // v0.6.9 本机小脑：短句明确意图本地直答（问候/时间/计算/换算/提醒/
+    // 笔记/记忆/目标/生日/天气缓存），匹配不上返回空走云端，防误答。
+    const lastMsg: ChatMessage | null =
+      history.length > 0 ? history[history.length - 1] : null;
+    if (lastMsg && lastMsg.role === 'user') {
+      const local: string = await localBrainReply(lastMsg.content, context);
+      if (local.length > 0) { return { reply: local, options: [] }; }
+    }
     if (provider.id === 'mock') {
       return this.demoReply(history, openLink, onStep, onDelta, gen);
     }
@@ -35,8 +60,9 @@ export class ChatClient {
         '或者先切到演示模式体验一下。', options: ['去填 Key', '先用演示模式'] };
     }
     const base: string = (baseOverride.length > 0 ? baseOverride : provider.base).replace(/\/$/, '');
+    // v0.6.9 历史截断 12 条 + 短提示，首字更快
     const msgs: ChatMessage[] = [{ role: 'system', content: systemPrompt(store.memoryFacts()) }]
-      .concat(history);
+      .concat(history.slice(-12));
     for (let step: number = 0; step < 4; step++) {
       onStep(step === 0 ? '正在思考' : '正在整理结果');
       let out: string = '';
@@ -118,13 +144,18 @@ export class ChatClient {
         }
       });
       req.on('dataEnd', () => { finish(full); });
-      const body: string = JSON.stringify({
-        model: model, messages: msgs, stream: true, temperature: 0.7
-      });
+      const payload: ESObject = {
+        model: model, messages: msgs, stream: true, temperature: 0.7, max_tokens: 900
+      };
+      // 智谱/硅基流动关思考拖尾，首字明显更快
+      if (this.providerId === 'zhipu' || this.providerId === 'siliconflow') {
+        payload['enable_thinking'] = false;
+      }
+      const body: string = JSON.stringify(payload);
       req.requestInStream(`${base}/chat/completions`, {
         method: http.RequestMethod.POST,
         header: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
-        extraData: body, connectTimeout: 15000, readTimeout: 60000
+        extraData: body, connectTimeout: 10000, readTimeout: 60000
       }).then((code: number) => {
         if (code >= 400) { fail(new Error(`HTTP ${code}`)); }
       }).catch((err: Error) => { fail(err); });

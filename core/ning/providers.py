@@ -16,7 +16,7 @@ PROVIDERS = {
  "groq": Provider("groq","Groq（免费额度，速度快）",
    "https://api.groq.com/openai/v1",
    ["llama-3.3-70b-versatile","openai/gpt-oss-120b","openai/gpt-oss-20b","llama-3.1-8b-instant","qwen/qwen3-32b"],
-   "GROQ_API_KEY","https://console.groq.com/keys","注册即有免费额度"),
+   "GROQ_API_KEY","https://console.groq.com/keys","注册即有免费额度。速度推荐：极速，适合闲聊"),
  "openrouter": Provider("openrouter","OpenRouter（免费模型）",
    "https://openrouter.ai/api/v1",
    ["meta-llama/llama-3.3-70b-instruct:free","deepseek/deepseek-r1:free","deepseek/deepseek-r1-0528:free","google/gemma-3-27b-it:free","openai/gpt-oss-120b:free","qwen/qwen3-8b:free"],
@@ -24,11 +24,11 @@ PROVIDERS = {
  "siliconflow": Provider("siliconflow","硅基流动 SiliconFlow（免费模型）",
    "https://api.siliconflow.cn/v1",
    ["Qwen/Qwen2.5-7B-Instruct","Qwen/Qwen3-8B","THUDM/glm-4-9b-chat","THUDM/GLM-4-9B-0414","THUDM/GLM-Z1-9B-0414","deepseek-ai/DeepSeek-R1-Distill-Qwen-7B","deepseek-ai/DeepSeek-R1-0528-Qwen3-8B","Qwen/Qwen2.5-Coder-7B-Instruct","internlm/internlm2_5-7b-chat"],
-   "SILICONFLOW_API_KEY","https://cloud.siliconflow.cn/account/ak","小参数模型免费，国内直连"),
+   "SILICONFLOW_API_KEY","https://cloud.siliconflow.cn/account/ak","小参数模型免费，国内直连。速度推荐：Qwen/Qwen2.5-7B-Instruct 首字最快"),
  "zhipu": Provider("zhipu","智谱 BigModel（免费模型·国内直连）",
    "https://open.bigmodel.cn/api/paas/v4",
    ["glm-4.7-flash","glm-4-flash-250414","glm-4.6v-flash"],
-   "ZAI_API_KEY","https://bigmodel.cn/usercenter/proj-mgmt/apikeys","GLM-4.7-Flash 等输入输出均免费，需实名"),
+   "ZAI_API_KEY","https://bigmodel.cn/usercenter/proj-mgmt/apikeys","GLM-4.7-Flash 等输入输出均免费，需实名。速度推荐：国内直连首字快"),
  "modelscope": Provider("modelscope","魔搭 ModelScope（免费额度·国内直连）",
    "https://api-inference.modelscope.cn/v1",
    ["Qwen/Qwen3-8B","Qwen/Qwen3-32B","Qwen/Qwen3-Coder-480B-A35B-Instruct","Qwen/Qwen3-235B-A22B-Thinking-2507"],
@@ -257,7 +257,11 @@ class ChatClient:
                     "[[OPTIONS: 章丘天气怎么样 | 现在几点]]")
         if self.provider.needs_key and not self.api_key:
             raise RuntimeError(f"缺少 {self.provider.name} 的 API Key，请到 {self.provider.key_url} 免费申请后填入设置。")
-        body = json.dumps({"model": self.model, "messages": messages}).encode()
+        payload = {"model": self.model, "messages": messages,
+                   "max_tokens": 900, "temperature": 0.7}
+        if self.provider.id in ("zhipu", "siliconflow"):
+            payload["enable_thinking"] = False   # 关思考拖尾，首字更快
+        body = json.dumps(payload).encode()
         last = None
         for attempt in range(2):  # 瞬时失败（429/5xx/网络/空回复）自动重试一次
             req = urllib.request.Request(self.base_url + "/chat/completions", data=body,
@@ -286,3 +290,54 @@ class ChatClient:
             if attempt == 0:
                 time.sleep(1.2)
         raise last
+
+    def prewarm(self):
+        """预热：提前探一下服务商地址，DNS/TLS 连接先建好，首字更快。失败忽略。"""
+        if self.provider.id == "mock" or not self.base_url:
+            return False
+        try:
+            req = urllib.request.Request(self.base_url + "/models",
+                headers={"Authorization": auth_header(self.api_key)})
+            urllib.request.urlopen(req, timeout=8).read(64)
+            return True
+        except Exception:
+            return False
+
+    def chat_stream(self, messages, on_delta):
+        """流式聊天：逐块回调累计正文（null 安全），返回完整正文。失败抛错由调用方兜底。"""
+        if self.provider.id == "mock":
+            out = self.chat(messages)
+            if on_delta:
+                on_delta(out)
+            return out
+        if self.provider.needs_key and not self.api_key:
+            raise RuntimeError(f"缺少 {self.provider.name} 的 API Key，请到 {self.provider.key_url} 免费申请后填入设置。")
+        payload = {"model": self.model, "messages": messages, "stream": True,
+                   "max_tokens": 900, "temperature": 0.7}
+        if self.provider.id in ("zhipu", "siliconflow"):
+            payload["enable_thinking"] = False
+        req = urllib.request.Request(self.base_url + "/chat/completions",
+            data=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json",
+                     "Authorization": auth_header(self.api_key)})
+        full = ""
+        with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            for raw in r:
+                line = raw.decode(errors="ignore").strip()
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    choices = json.loads(data).get("choices") or []
+                except Exception:
+                    continue
+                if not choices:
+                    continue
+                piece = json_text(choices[0].get("delta") or {}, "content")
+                if piece:
+                    full += piece
+                    if on_delta:
+                        on_delta(clean_null_spam(full))
+        return clean_null_spam(full).strip()
