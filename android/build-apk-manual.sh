@@ -1,4 +1,5 @@
 set -e
+set -o pipefail
 export JAVA_HOME=$HOME/workspace/tools/jdk
 export PATH=$JAVA_HOME/bin:$PATH
 SDK=$HOME/workspace/tools/android-sdk
@@ -9,11 +10,15 @@ $BT/aapt2 compile --dir $APP/src/main/res -o $OUT/res.zip
 sed 's#<manifest #<manifest package="com.justningjx.ningassistant" #' $APP/src/main/AndroidManifest.xml > $OUT/AndroidManifest.xml
 $BT/aapt2 link -o $OUT/unsigned.apk -I $SDK/platforms/android-34/android.jar \
   --manifest $OUT/AndroidManifest.xml --java $OUT/gen -A $APP/src/main/assets \
-  --min-sdk-version 26 --target-sdk-version 34 --version-code 34 --version-name 0.7.9 \
+  --min-sdk-version 26 --target-sdk-version 34 --version-code 35 --version-name 0.7.10 \
   $OUT/res.zip
 find $APP/src/main/java $OUT/gen -name "*.java" > $OUT/sources.txt
 javac -encoding UTF-8 -source 8 -target 8 -classpath $SDK/platforms/android-34/android.jar \
-  -d $OUT/classes @$OUT/sources.txt 2>&1 | grep -v "bootstrap\|warning" || true
+  -d $OUT/classes @$OUT/sources.txt
+# v0.7.10 防闪退校验：主入口类必须编译出来，否则立即失败，绝不打包残缺 dex
+test -f $OUT/classes/com/justningjx/ningassistant/MainActivity.class || { echo "FATAL: MainActivity.class missing"; exit 1; }
+test -f $OUT/classes/com/justningjx/ningassistant/XiaobaiView.class || { echo "FATAL: XiaobaiView.class missing"; exit 1; }
+echo "classes: $(find $OUT/classes -name '*.class' | wc -l)"
 $BT/d8 --lib $SDK/platforms/android-34/android.jar --min-api 26 --output $OUT/dex \
   $(find $OUT/classes -name "*.class")
 cd $OUT/dex && zip -q $OUT/unsigned.apk classes.dex
@@ -32,6 +37,11 @@ mkdir -p $HOME/workspace/your_files
 $BT/apksigner sign --ks $OUT/debug.keystore --ks-pass pass:android --key-pass pass:android \
   --out $HOME/workspace/your_files/ning-assistant.apk $OUT/aligned.apk
 $BT/apksigner verify --print-certs $HOME/workspace/your_files/ning-assistant.apk | head -3
+# v0.7.10 包内校验：dex 里必须有 MainActivity（v0.7.9 残缺包就是缺它才闪退）
+mkdir -p $OUT/check && cd $OUT/check && unzip -o -q $HOME/workspace/your_files/ning-assistant.apk classes.dex
+$BT/dexdump classes.dex > dex.txt
+grep -q "Class descriptor  : 'Lcom/justningjx/ningassistant/MainActivity;'" dex.txt || { echo "FATAL: MainActivity not in dex"; exit 1; }
+echo "dex classes: $(grep -c 'Class descriptor' dex.txt)  dex bytes: $(stat -c%s classes.dex)"
 $BT/aapt dump badging $HOME/workspace/your_files/ning-assistant.apk | head -5
 ls -lh $HOME/workspace/your_files/ning-assistant.apk
 echo APK_DONE

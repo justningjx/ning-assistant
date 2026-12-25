@@ -235,15 +235,6 @@ public class XiaobaiView extends FrameLayout {
         updateBadge();
     }
     private void updateBadge() {
-        // v0.7.9 有生命感：随机冲量小动作带预备-过冲-回稳，永不完全静止；转身/俯仰/髋部反摆
-        if (t>nextImpulseAt){impulseStart=t;impulseDur=0.9+rnd.nextDouble()*0.9;impulseDir=rnd.nextBoolean()?1:-1;nextImpulseAt=t+1.6+rnd.nextDouble()*2.8;}
-        double ip=(t-impulseStart)/impulseDur; double imp=ip>=0&&ip<1?Math.sin(ip*Math.PI*2.2)*Math.sin(ip*Math.PI):0;
-        float yawT=(float)(Math.sin(t*0.53+seed)*0.55+Math.sin(t*1.31)*0.22+imp*impulseDir*0.7+(state==State.TALKING?Math.sin(t*1.63)*0.45:state==State.LISTENING?0.35:state==State.THINKING?-0.3:0));
-        float[] yv={yawVel}; yawCur=spring(yawCur,yawT,yv,dt,26,7.5); yawVel=yv[0];
-        pitchCur=approach(pitchCur,(float)(Math.sin(t*0.71+1)*0.35+(state==State.THINKING?0.55:state==State.LISTENING?-0.2:0)+imp*0.25),dt,5);
-        hipCur=approach(hipCur,(float)(-Math.sin(t*0.83+0.55)*0.8-imp*impulseDir*0.5),dt,6);
-        img.yaw=yawCur; img.pitch=pitchCur; img.hip=hipCur; img.belly=(float)br; img.alive=(float)imp;
-        rot+=(float)(imp*impulseDir*2.2); tx+=(float)(imp*impulseDir*W*0.012); ty-=(float)(Math.abs(imp)*H*0.010);
         switch (state) {
             case SLEEPY: badge.setTextSize(12); badge.setTextColor(0xFFB0B0B6); badge.setText("\u263E"); badge.setVisibility(VISIBLE); break;
             case HAPPY: badge.setTextSize(15); badge.setTextColor(0xFFF28BA8); badge.setText("♥"); badge.setVisibility(VISIBLE); break;
@@ -391,6 +382,15 @@ public class XiaobaiView extends FrameLayout {
                 break;
             }
         }
+        // v0.7.9 有生命感：随机冲量小动作带预备-过冲-回稳，永不完全静止；转身/俯仰/髋部反摆
+        if (t>nextImpulseAt){impulseStart=t;impulseDur=0.9+rnd.nextDouble()*0.9;impulseDir=rnd.nextBoolean()?1:-1;nextImpulseAt=t+1.6+rnd.nextDouble()*2.8;}
+        double ip=(t-impulseStart)/impulseDur; double imp=ip>=0&&ip<1?Math.sin(ip*Math.PI*2.2)*Math.sin(ip*Math.PI):0;
+        float yawT=(float)(Math.sin(t*0.53+seed)*0.55+Math.sin(t*1.31)*0.22+imp*impulseDir*0.7+(state==State.TALKING?Math.sin(t*1.63)*0.45:state==State.LISTENING?0.35:state==State.THINKING?-0.3:0));
+        float[] yv={yawVel}; yawCur=spring(yawCur,yawT,yv,dt,26,7.5); yawVel=yv[0];
+        pitchCur=approach(pitchCur,(float)(Math.sin(t*0.71+1)*0.35+(state==State.THINKING?0.55:state==State.LISTENING?-0.2:0)+imp*0.25),dt,5);
+        hipCur=approach(hipCur,(float)(-Math.sin(t*0.83+0.55)*0.8-imp*impulseDir*0.5),dt,6);
+        img.yaw=yawCur; img.pitch=pitchCur; img.hip=hipCur; img.belly=(float)br; img.alive=(float)imp;
+        rot+=(float)(imp*impulseDir*2.2); tx+=(float)(imp*impulseDir*W*0.012); ty-=(float)(Math.abs(imp)*H*0.010);
         // ---- 切片分层动作（真图网格形变，静止恒等=原图）----
         if (t > nextBlinkAt) { blinkStart = t; blinkDur = state == State.SLEEPY ? 0.5 : 0.19 + rnd.nextDouble() * 0.09;
             doubleBlink = rnd.nextDouble() < 0.18; nextBlinkAt = t + (state == State.TALKING ? 1.6 : 2.2) + rnd.nextDouble() * 3.4; }
@@ -520,6 +520,7 @@ public class XiaobaiView extends FrameLayout {
         @Override protected void onDraw(android.graphics.Canvas canvas) {
             if (bmp == null) return;
             float vw = getWidth(), vh = getHeight();
+            if (vw <= 0 || vh <= 0) return;
             float bw = bmp.getWidth(), bh = bmp.getHeight();
             float scale = crop ? Math.max(vw / bw, vh / bh) : Math.min(vw / bw, vh / bh);
             float dw = bw * scale, dh = bh * scale;
@@ -637,7 +638,7 @@ public class XiaobaiView extends FrameLayout {
             android.graphics.Paint lp=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
             lp.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_ATOP));
             float hx=ox+dw*(0.5f+yaw*0.18f);
-            lp.setShader(new android.graphics.RadialGradient(hx,oy+dh*0.32f,dw*0.66f,
+            lp.setShader(new android.graphics.RadialGradient(hx,oy+dh*0.32f,Math.max(1f,dw*0.66f),
                 new int[]{0x22FFFFFF,0x00000000,0x1C000000},new float[]{0f,0.52f,1f},android.graphics.Shader.TileMode.CLAMP));
             canvas.drawRect(ox,oy,ox+dw,oy+dh,lp);
             canvas.restoreToCount(save);
