@@ -11,6 +11,13 @@ import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.BitmapShader;
+import android.graphics.Shader;
+import android.graphics.Matrix;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -1389,6 +1396,36 @@ public class MainActivity extends Activity {
     }
 
     // ================= 连接器（直连 10 平台） =================
+
+    // 连接器真实 App 图标（assets/connectors/<id>.png，商标归各平台所有，仅作识别）
+    final java.util.Map<String,Bitmap> connectorIconCache=new java.util.HashMap<>();
+    ImageView connectorIconView(Connectors.Service svc,int sizeDp){
+        ImageView iv=new ImageView(this);
+        iv.setScaleType(ImageView.ScaleType.FIT_XY);
+        iv.setContentDescription(svc.name);
+        Bitmap bmp=connectorIconCache.get(svc.id);
+        if(bmp==null){
+            try{
+                InputStream is=getAssets().open("connectors/"+svc.id+".png");
+                Bitmap raw=BitmapFactory.decodeStream(is); is.close();
+                if(raw!=null){
+                    int sz=256; float r=sz*0.22f;
+                    bmp=Bitmap.createBitmap(sz,sz,Bitmap.Config.ARGB_8888);
+                    Canvas c=new Canvas(bmp); Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+                    BitmapShader shader=new BitmapShader(raw,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP);
+                    Matrix m=new Matrix(); m.setScale((float)sz/raw.getWidth(),(float)sz/raw.getHeight());
+                    shader.setLocalMatrix(m); paint.setShader(shader);
+                    Path path=new Path(); path.addRoundRect(new RectF(0,0,sz,sz),r,r,Path.Direction.CW);
+                    c.drawPath(path,paint);
+                    connectorIconCache.put(svc.id,bmp);
+                }
+            }catch(Exception ignored){}
+        }
+        if(bmp!=null) iv.setImageBitmap(bmp);
+        else iv.setBackground(circle(CARD2));
+        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp),dp(sizeDp)));
+        return iv;
+    }
     void showConnectors(){
         LinearLayout col=new LinearLayout(this);
         col.addView(tv("连接器",25,TEXT,true));
@@ -1399,10 +1436,7 @@ public class MainActivity extends Activity {
             LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
             card.setBackground(round(CARD,18)); card.setPadding(dp(16),dp(14),dp(16),dp(14));
             LinearLayout head=new LinearLayout(this); head.setGravity(Gravity.CENTER_VERTICAL);
-            TextView initial=tv(svc.name.substring(0,1),16,TEXT,true);
-            initial.setGravity(Gravity.CENTER);
-            initial.setBackground(circle(CARD2));
-            head.addView(initial,new LinearLayout.LayoutParams(dp(40),dp(40)));
+            head.addView(connectorIconView(svc,44));
             TextView svcName=tv(svc.name,18,TEXT,true);
             LinearLayout.LayoutParams snp=new LinearLayout.LayoutParams(0,-2,1); snp.leftMargin=dp(12);
             head.addView(svcName,snp);
@@ -1461,8 +1495,10 @@ public class MainActivity extends Activity {
         Button back=btn("← 连接器",CARD,TEXT); back.setTextSize(13);
         back.setOnClickListener(v->showConnectors());
         bar.addView(back);
+        LinearLayout.LayoutParams cip=new LinearLayout.LayoutParams(dp(28),dp(28)); cip.leftMargin=dp(10);
+        ImageView cicon=connectorIconView(svc,28); cicon.setLayoutParams(cip); bar.addView(cicon);
         TextView title=tv(svc.name,16,TEXT,true);
-        LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(0,-2,1); tp.leftMargin=dp(10);
+        LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(0,-2,1); tp.leftMargin=dp(8);
         bar.addView(title,tp);
         Button app=btn("打开 App",CARD,TEXT); app.setTextSize(13);
         app.setOnClickListener(v->openNativeApp(svc));
@@ -1962,7 +1998,11 @@ public class MainActivity extends Activity {
                 LinearLayout card=subCard(col);
                 for(String name:new String[]{"淘宝","京东","美团","支付宝"}){
                     Connectors.Service svc=Connectors.byName(name);
-                    card.addView(tv(name+"："+(svc!=null&&store.connectorConnected(svc.id)?"已连接":"未连接"),15,TEXT,false),lp(-1,-2,8));
+                    LinearLayout wrow=new LinearLayout(this); wrow.setGravity(Gravity.CENTER_VERTICAL);
+                    if(svc!=null) wrow.addView(connectorIconView(svc,30));
+                    TextView wtv=tv(name+"："+(svc!=null&&store.connectorConnected(svc.id)?"已连接":"未连接"),15,TEXT,false);
+                    LinearLayout.LayoutParams wlp=new LinearLayout.LayoutParams(0,-2,1); wlp.leftMargin=dp(10);
+                    wrow.addView(wtv,wlp); card.addView(wrow,lp(-1,-2,10));
                 }
                 Button go=btn("去连接器",PRIMARY,ON_PRIMARY);
                 go.setOnClickListener(v->showConnectors());
