@@ -23,6 +23,7 @@ struct ChatView: View {
     @State private var streamingText = ""
     @State private var options: [String] = []
     @State private var inCall = false
+    @State private var showActivity = false // v0.7.6 点头像出活动页
 
     // 气泡配色（对齐 Muse 截图）：用户浅蓝右、小白浅灰左，大圆角
     static let userBubble = Color(red: 0.85, green: 0.92, blue: 1.00)
@@ -119,6 +120,10 @@ struct ChatView: View {
                 inputBar
             }
             .navigationBarHidden(true)
+            .sheet(isPresented: $showActivity) {
+                ActivityView(busy: busy, status: status)
+                    .environmentObject(store)
+            }
             .overlay {
                 // v0.6.3 通话层叠在聊天上，背景气泡可见
                 if inCall { CallView(voice: voice, busy: $busy) { endCall() } }
@@ -156,7 +161,7 @@ struct ChatView: View {
                 .background(Color.gray.opacity(0.10)).clipShape(Circle())
             Spacer()
             VStack(spacing: -10) {
-                MascotView(size: 48, working: busy, fullBody: true)
+                MascotView(size: 48, working: busy, fullBody: true, talking: voice.speaking)
                 VStack(spacing: 1) {
                     Text("小白").font(.headline)
                     if let st = headerStatus {
@@ -168,6 +173,8 @@ struct ChatView: View {
                 .background(Color.white).clipShape(Capsule())
                 .shadow(color: .black.opacity(0.08), radius: 4, y: 2)
             }
+            .contentShape(Rectangle())
+            .onTapGesture { showActivity = true } // v0.7.6 点小白头像出活动菜单页
             Spacer()
             HStack(spacing: 4) {
                 Button { startCall() } label: {
@@ -360,6 +367,85 @@ struct TypingDots: View {
     }
 }
 
+
+// MARK: - 活动页（v0.7.6 照 Ning 截图：点头像出活动菜单）
+struct ActivityView: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    var busy: Bool
+    var status: String
+    private var tasks: [String] {
+        Array(store.messages.filter { $0.role == "user" }.map { $0.text }.reversed().prefix(20))
+    }
+    private var timeText: String {
+        let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN"); f.dateFormat = "ah:mm"
+        return f.string(from: Date()).replacingOccurrences(of: "AM", with: "上午")
+            .replacingOccurrences(of: "PM", with: "下午")
+    }
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                HStack {
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark").foregroundColor(.primary)
+                            .frame(width: 52, height: 52)
+                            .overlay(Circle().stroke(Color.gray.opacity(0.25)))
+                    }
+                    Spacer()
+                    ShareLink(item: "小白：不用注册、不用登录的免费 AI 助手 https://justningjx.github.io/ning-assistant/") {
+                        Image(systemName: "square.and.arrow.up").foregroundColor(.primary)
+                            .frame(width: 52, height: 52)
+                            .overlay(Circle().stroke(Color.gray.opacity(0.25)))
+                    }
+                }
+                ZStack(alignment: .bottomTrailing) {
+                    MascotView(size: 118, working: busy)
+                    Image(systemName: "pencil").font(.caption)
+                        .frame(width: 32, height: 32).background(Color.white).clipShape(Circle())
+                        .overlay(Circle().stroke(Color.gray.opacity(0.25)))
+                        .offset(x: -6, y: -2)
+                }.padding(.top, 2)
+                Text("小白").font(.system(size: 28, weight: .bold)).padding(.top, 10)
+                Text(busy ? "努力工作中" : "在线陪你").foregroundColor(.secondary).padding(.top, 2)
+                HStack(spacing: 0) {
+                    ForEach(Array(["list.bullet", "checkmark.shield", "desktopcomputer", "clock", "touchid"].enumerated()), id: \.offset) { i, icon in
+                        Image(systemName: icon).font(.system(size: 22))
+                            .frame(maxWidth: .infinity).frame(height: 56)
+                            .background(i == 0 ? Color.gray.opacity(0.12) : Color.clear)
+                            .clipShape(RoundedRectangle(cornerRadius: 28))
+                    }
+                }
+                .padding(6)
+                .overlay(RoundedRectangle(cornerRadius: 36).stroke(Color.gray.opacity(0.25)))
+                .padding(.top, 22)
+                HStack { Text("今天").font(.title3.bold()); Spacer() }.padding(.top, 26)
+                if tasks.isEmpty && !busy {
+                    HStack { Text("今天还没有任务。跟小白说一句话，这里就会记下它在忙什么。")
+                        .foregroundColor(.secondary); Spacer() }.padding(.top, 12)
+                }
+                ForEach(Array(tasks.enumerated()), id: \.offset) { i, title in
+                    HStack(alignment: .top, spacing: 14) {
+                        if busy && i == 0 {
+                            ProgressView().frame(width: 48, height: 48)
+                        } else {
+                            Image(systemName: "circle.hexagongrid.fill").foregroundColor(.white)
+                                .frame(width: 48, height: 48)
+                                .background(Color(red: 0.49, green: 0.49, blue: 0.59)).clipShape(Circle())
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(title).font(.headline).lineLimit(1)
+                            Text(busy && i == 0 ? (status.isEmpty ? "正在思考" : status) : "已完成")
+                                .foregroundColor(.secondary).font(.subheadline).lineLimit(2)
+                            Text(timeText).foregroundColor(.secondary).font(.footnote)
+                        }
+                        Spacer()
+                    }.padding(.top, 20)
+                }
+            }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 32)
+        }
+    }
+}
+
 // MARK: - 通话状态（大头像 + 状态胶囊，不显示转写）
 struct CallView: View {
     @ObservedObject var voice: Voice
@@ -380,7 +466,7 @@ struct CallView: View {
         ZStack(alignment: .topTrailing) {
             Color.white.opacity(expanded ? 0.10 : 0) // v0.6.4 半透明覆盖，气泡可见
             VStack(spacing: expanded ? -24 : 8) { // v0.6.4 胶囊与头像底部重叠相连
-                MascotView(size: expanded ? min(UIScreen.main.bounds.width * 0.46, 184) : 72, working: false, whiteCircle: true) // v0.7.1 缩小居中不遮气泡
+                MascotView(size: expanded ? min(UIScreen.main.bounds.width * 0.46, 184) : 72, working: false, whiteCircle: true, talking: voice.speaking) // v0.7.1 缩小居中不遮气泡
                     .shadow(color: .black.opacity(0.10), radius: 8, y: 3)
                 VStack(spacing: 2) {
                     Text("小白").font(.title3.bold())
@@ -403,8 +489,8 @@ struct CallView: View {
                     Image(systemName: muted ? "mic.slash" : "mic").foregroundColor(.primary).font(.system(size: 30))
                 }
                 Button { withAnimation { expanded.toggle() } } label: {
-                    Image(systemName: expanded ? "arrow.down.right.and.arrow.up.left"
-                                               : "arrow.up.left.and.arrow.down.right")
+                    Image(systemName: expanded ? "arrow.down.left.and.arrow.up.right"
+                                               : "arrow.up.right.and.arrow.down.left") // v0.7.6 照Ning右上/左下对角
                         .foregroundColor(.primary).font(.system(size: 28, weight: .semibold))
                 }
             }

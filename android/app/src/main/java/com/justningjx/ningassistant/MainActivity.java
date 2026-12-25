@@ -101,6 +101,7 @@ public class MainActivity extends Activity {
     volatile int cancelEpoch=0;
     int activeTasks=0, taskSeq=0;
     String taskTitleText="", taskStepText="";
+    String curActivityId=null, pendingActivityTitle=""; // v0.7.6 活动页记录
     final java.util.Set<Thread> taskThreads=Collections.synchronizedSet(new java.util.HashSet<Thread>());
     // 声音设置卡：试听选择与当前启用分开
     String previewVoiceId=null, currentVoiceId=null;
@@ -212,7 +213,14 @@ public class MainActivity extends Activity {
     /** 点小白互动：不出字，直接语音说话（受「声音和虚拟形象」里开关控制）。 */
     void speakPhrase(String phrase){
         if(!store.prefs.getBoolean("mascot_voice",true)) return;
-        if(speaker!=null) speaker.speakAsync(phrase,null); // 云端语音优先，华为机也能出声
+        if(speaker!=null){ // v0.7.6 聊天说话也嘴巴张合摇头晃脑，说完恢复
+            setMascotState(XiaobaiView.State.TALKING);
+            speaker.speakAsync(phrase,new VoiceSpeaker.Listener(){
+                public void onSpeakingStart(){ runOnUiThread(()->setMascotState(XiaobaiView.State.TALKING)); }
+                public void onSpeakingDone(boolean spoke){ runOnUiThread(()->setMascotState(XiaobaiView.State.IDLE)); }
+                public void onError(String msg){ runOnUiThread(()->setMascotState(XiaobaiView.State.IDLE)); }
+            });
+        }
     }
     /** 底部五页签（与截图一致）：主聊天 / 动态 / 点子 / 目标 / 互联。 */
     View bottomTabs(String active){
@@ -268,6 +276,7 @@ public class MainActivity extends Activity {
             case "settings": showSettings(); break;
             case "search": showSearch(); break;
             case "gift": showGift(); break;
+            case "activity": showActivity(); break;
             default: conv=store.conversation("main"); showChat();
         }
     }
@@ -549,16 +558,20 @@ public class MainActivity extends Activity {
     int beginTask(String title,String step){
         activeTasks++; taskSeq++;
         taskTitleText=title; taskStepText=step;
+        String at=("小白".equals(title) && !pendingActivityTitle.isEmpty())?pendingActivityTitle:title;
+        curActivityId=store.addActivity(at,step); // v0.7.6 活动页：记一条任务
         refreshTaskCard();
         return cancelEpoch;
     }
     void updateTask(int epoch,String title,String step){
         if(epoch!=cancelEpoch || activeTasks<=0) return;
         taskTitleText=title; taskStepText=step;
+        store.updateActivity(curActivityId,step,false);
         refreshTaskCard();
     }
     void endTask(int epoch){
         if(epoch!=cancelEpoch) return; // 已被「停止」统一复位
+        store.updateActivity(curActivityId,"已完成",true); curActivityId=null;
         if(activeTasks>0) activeTasks--;
         if(activeTasks==0){ taskTitleText=""; taskStepText=""; }
         refreshTaskCard();
@@ -578,6 +591,7 @@ public class MainActivity extends Activity {
         if(speaker!=null) speaker.stop();
         stopPreview();
         activeTasks=0; taskTitleText=""; taskStepText="";
+        store.updateActivity(curActivityId,"已停止",true); curActivityId=null;
         refreshTaskCard();
         setWorkStatus(null);
         setMascotState(XiaobaiView.State.IDLE);
@@ -598,10 +612,10 @@ public class MainActivity extends Activity {
         final int epoch=beginTask("语音朗读",step);
         final boolean[] ended={false};
         Runnable finish=()->runOnUiThread(()->{
-            if(!ended[0]){ ended[0]=true; endTask(epoch); }
+            if(!ended[0]){ ended[0]=true; endTask(epoch); setMascotState(XiaobaiView.State.IDLE); }
         });
         speaker.speakAsync(text,new VoiceSpeaker.Listener(){
-            public void onSpeakingStart(){ runOnUiThread(()->updateTask(epoch,"语音朗读",step)); }
+            public void onSpeakingStart(){ runOnUiThread(()->{ updateTask(epoch,"语音朗读",step); setMascotState(XiaobaiView.State.TALKING); }); }
             public void onSpeakingDone(boolean spoke){ finish.run(); }
             public void onError(String msg){ finish.run(); }
         });
@@ -626,6 +640,12 @@ public class MainActivity extends Activity {
         center.setGravity(Gravity.CENTER_HORIZONTAL);
         headerBaseName=isMain?"小白":conv.title;
         headerMascot=makeMascot(52,64,false); // 全身图 assets/xiaobai.png，不做圆形裁切
+        // v0.7.6 点小白头像出活动菜单页（长按仍进语音通话）
+        headerMascot.setListener(new XiaobaiView.Listener(){
+            public void onPoke(String phrase){ showActivity(); }
+            public void onLongPress(){ if(!callActive) showVoiceCall(); }
+        });
+        headerMascot.setContentDescription("小白活动");
         LinearLayout.LayoutParams hmp=new LinearLayout.LayoutParams(dp(52),dp(64));
         hmp.gravity=Gravity.CENTER_HORIZONTAL;
         center.addView(headerMascot,hmp);
@@ -647,6 +667,7 @@ public class MainActivity extends Activity {
         statusPill.setSingleLine(true);
         statusPill.setVisibility(View.GONE);
         pill.addView(statusPill,lp(-2,-2,1));
+        pill.setClickable(true); pill.setOnClickListener(v->showActivity());
         LinearLayout.LayoutParams pillLp=new LinearLayout.LayoutParams(-2,-2);
         pillLp.gravity=Gravity.CENTER_HORIZONTAL; pillLp.topMargin=dp(-10);
         center.addView(pill,pillLp);
@@ -985,6 +1006,7 @@ public class MainActivity extends Activity {
         setMascotState(XiaobaiView.State.THINKING);
         setWorkStatus("正在思考");
         final ReplyHolder holder=addTypingBubble();
+        pendingActivityTitle=text.trim().length()>24?text.trim().substring(0,24)+"…":text.trim();
         final int epoch=beginTask("小白","正在思考");
         Thread worker=new Thread(()->{
             try{
@@ -1678,6 +1700,154 @@ public class MainActivity extends Activity {
     }
 
     // ================= 今日惊喜（顶栏礼物） =================
+
+    // ================= 活动页（v0.7.6 照 Ning 截图：点头像出活动菜单） =================
+    String fmtActivityTime(long ts){
+        java.util.Calendar c=java.util.Calendar.getInstance(); c.setTimeInMillis(ts);
+        int h=c.get(java.util.Calendar.HOUR_OF_DAY);
+        String ap=h<6?"凌晨":h<12?"上午":h<18?"下午":"晚上";
+        int h12=h%12; if(h12==0) h12=12;
+        return ap+h12+":"+String.format(Locale.CHINA,"%02d",c.get(java.util.Calendar.MINUTE));
+    }
+    String activityDayLabel(long ts){
+        java.util.Calendar now=java.util.Calendar.getInstance();
+        java.util.Calendar c=java.util.Calendar.getInstance(); c.setTimeInMillis(ts);
+        if(now.get(java.util.Calendar.YEAR)==c.get(java.util.Calendar.YEAR)
+            && now.get(java.util.Calendar.DAY_OF_YEAR)==c.get(java.util.Calendar.DAY_OF_YEAR)) return "今天";
+        now.add(java.util.Calendar.DAY_OF_YEAR,-1);
+        if(now.get(java.util.Calendar.YEAR)==c.get(java.util.Calendar.YEAR)
+            && now.get(java.util.Calendar.DAY_OF_YEAR)==c.get(java.util.Calendar.DAY_OF_YEAR)) return "昨天";
+        return new SimpleDateFormat("M月d日",Locale.CHINA).format(new Date(ts));
+    }
+    void showActivity(){
+        LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BG);
+        // 顶栏：左 X 关闭 / 右分享（照截图）
+        LinearLayout bar=new LinearLayout(this); bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(16),dp(12),dp(16),dp(0));
+        FrameLayout close=circleIconBtn("close",BG,52,22);
+        GradientDrawable closeBg=circle(BG); closeBg.setStroke(Math.max(1,dp(1)),LINE);
+        close.setBackground(closeBg);
+        close.setContentDescription("关闭");
+        close.setOnClickListener(v->navigate("chat"));
+        bar.addView(close);
+        bar.addView(new View(this),new LinearLayout.LayoutParams(0,-2,1));
+        FrameLayout share=circleIconBtn("share",BG,52,22);
+        GradientDrawable shareBg=circle(BG); shareBg.setStroke(Math.max(1,dp(1)),LINE);
+        share.setBackground(shareBg);
+        share.setContentDescription("分享小白");
+        share.setOnClickListener(v->{
+            Intent it=new Intent(Intent.ACTION_SEND); it.setType("text/plain");
+            it.putExtra(Intent.EXTRA_TEXT,"小白：不用注册、不用登录的免费 AI 助手 https://justningjx.github.io/ning-assistant/");
+            startActivity(Intent.createChooser(it,"分享小白"));
+        });
+        bar.addView(share);
+        root.addView(bar);
+        ScrollView scroll=new ScrollView(this);
+        LinearLayout col=new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(20),dp(2),dp(20),dp(32));
+        scroll.addView(col);
+        // 顶部头像（灰圆工作态照截图）+ 编辑小徽章 / 名字 / 状态
+        FrameLayout avatarWrap=new FrameLayout(this);
+        XiaobaiView avatar=makeMascot(118,118,false);
+        avatar.setCircleAvatar(true);
+        avatar.setState(activeTasks>0?XiaobaiView.State.THINKING:XiaobaiView.State.IDLE);
+        avatar.setListener(new XiaobaiView.Listener(){
+            public void onPoke(String phrase){ speakPhrase(phrase); }
+            public void onLongPress(){ if(!callActive) showVoiceCall(); }
+        });
+        FrameLayout.LayoutParams avp=new FrameLayout.LayoutParams(dp(118),dp(118));
+        avp.gravity=Gravity.CENTER_HORIZONTAL;
+        avatarWrap.addView(avatar,avp);
+        FrameLayout pencil=new FrameLayout(this);
+        GradientDrawable penBg=circle(dark?CARD:0xFFFFFFFF);
+        penBg.setStroke(Math.max(1,dp(1)),LINE);
+        pencil.setBackground(penBg); pencil.setElevation(dp(2));
+        Icons penIcon=icon("pencil",15,TEXT,false);
+        FrameLayout.LayoutParams penIp=new FrameLayout.LayoutParams(dp(15),dp(15));
+        penIp.gravity=Gravity.CENTER; pencil.addView(penIcon,penIp);
+        FrameLayout.LayoutParams penLp=new FrameLayout.LayoutParams(dp(32),dp(32));
+        penLp.gravity=Gravity.CENTER_HORIZONTAL|Gravity.BOTTOM;
+        penLp.leftMargin=dp(86); penLp.bottomMargin=dp(2);
+        pencil.setClickable(true); pencil.setContentDescription("编辑");
+        pencil.setOnClickListener(v->navigate("settings"));
+        avatarWrap.addView(pencil,penLp);
+        col.addView(avatarWrap,lp(-1,-2,0));
+        TextView name=tv("小白",28,TEXT,true); name.setGravity(Gravity.CENTER);
+        col.addView(name,lp(-1,-2,10));
+        TextView status=tv(activeTasks>0?"努力工作中":(taskStepText.isEmpty()?"在线陪你":taskStepText),16,SUB,false);
+        status.setGravity(Gravity.CENTER);
+        col.addView(status,lp(-1,-2,2));
+        // 胶囊图标栏（照截图五图标，第一项选中浅灰）
+        LinearLayout capsule=new LinearLayout(this); capsule.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable capBg=round(BG,36); capBg.setStroke(Math.max(1,dp(1)),LINE);
+        capsule.setBackground(capBg);
+        capsule.setPadding(dp(6),dp(6),dp(6),dp(6));
+        String[][] capIcons={{"list","活动","activity"},{"shield","安全与批准","settings"},
+            {"monitor","互联","connect"},{"clock","目标与提醒","goals"},{"fingerprint","隐私与锁","settings"}};
+        for(int i=0;i<capIcons.length;i++){
+            FrameLayout item=new FrameLayout(this);
+            if(i==0) item.setBackground(round(CARD2,28));
+            Icons ic=icon(capIcons[i][0],26,TEXT,false);
+            FrameLayout.LayoutParams icp=new FrameLayout.LayoutParams(dp(26),dp(26));
+            icp.gravity=Gravity.CENTER; item.addView(ic,icp);
+            item.setClickable(true); item.setContentDescription(capIcons[i][1]);
+            final String dest=capIcons[i][2];
+            item.setOnClickListener(v->{ if(!dest.equals("activity")) navigate(dest); });
+            capsule.addView(item,new LinearLayout.LayoutParams(0,dp(56),1));
+        }
+        col.addView(capsule,lp(-1,-2,22));
+        // 今天任务列表（时间照截图「下午6:57」）
+        List<Store.ActivityItem> items=store.activities();
+        if(items.isEmpty()){
+            col.addView(tv("今天",20,TEXT,true),lp(-1,-2,26));
+            TextView empty=tv("今天还没有任务。跟小白说一句话，这里就会记下它在忙什么。",15,SUB,false);
+            empty.setLineSpacing(dp(4),1f);
+            col.addView(empty,lp(-1,-2,12));
+        } else {
+            String lastDay="";
+            for(Store.ActivityItem a:items){
+                String day=activityDayLabel(a.ts);
+                if(!day.equals(lastDay)){
+                    lastDay=day;
+                    col.addView(tv(day,20,TEXT,true),lp(-1,-2,26));
+                }
+                LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.TOP);
+                FrameLayout left=new FrameLayout(this);
+                if(a.done){
+                    left.setBackground(circle(0xFF7C7C96)); // 照截图紫灰圆
+                    Icons doneIcon=icon("connect",24,0xFFFFFFFF,true);
+                    FrameLayout.LayoutParams dip=new FrameLayout.LayoutParams(dp(24),dp(24));
+                    dip.gravity=Gravity.CENTER; left.addView(doneIcon,dip);
+                } else {
+                    ProgressBar spin=new ProgressBar(this);
+                    FrameLayout.LayoutParams spp=new FrameLayout.LayoutParams(dp(30),dp(30));
+                    spp.gravity=Gravity.CENTER; left.addView(spin,spp);
+                }
+                row.addView(left,new LinearLayout.LayoutParams(dp(48),dp(48)));
+                LinearLayout texts=new LinearLayout(this); texts.setOrientation(LinearLayout.VERTICAL);
+                TextView title=tv(a.title.isEmpty()?"小白的任务":a.title,18,TEXT,true);
+                title.setSingleLine(true);
+                title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                texts.addView(title);
+                if(!a.step.isEmpty()){
+                    TextView sub=tv(a.step,15,SUB,false);
+                    sub.setMaxLines(2);
+                    sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    texts.addView(sub,lp(-1,-2,2));
+                }
+                texts.addView(tv(fmtActivityTime(a.ts),14,SUB,false),lp(-1,-2,3));
+                LinearLayout.LayoutParams txp=new LinearLayout.LayoutParams(0,-2,1);
+                txp.leftMargin=dp(14);
+                row.addView(texts,txp);
+                col.addView(row,lp(-1,-2,20));
+            }
+        }
+        root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        root.addView(bottomTabs("chat"));
+        setPage("activity",root);
+    }
+
     void showGift(){
         LinearLayout col=new LinearLayout(this);
         LinearLayout head=new LinearLayout(this); head.setGravity(Gravity.CENTER);

@@ -152,13 +152,15 @@ public class Icons extends View {
             case "plus":
                 line(c, 12, 5.5f, 12, 18.5f); line(c, 5.5f, 12, 18.5f, 12);
                 break;
-            case "mic":
-                rrect(c, 9.2f, 3.5f, 14.8f, 14.5f, 2.8f, filled);
+            case "mic": { // v0.7.6 照Ning：窄胶囊麦头 + U形托 + 短杆
+                stroke.setStrokeWidth(Math.max(1.8f, u(2.0f)));
+                rrect(c, 9.4f, 2.8f, 14.6f, 13.8f, 2.6f, filled);
                 Path arc = new Path();
-                arc.addArc(new RectF(u(6), u(9), u(18), u(19)), 0, 180);
+                arc.addArc(new RectF(u(5.6f), u(7.5f), u(18.4f), u(19.5f)), 0, 180);
                 path(c, arc, false);
-                line(c, 12, 19, 12, 21.5f);
+                line(c, 12, 19.5f, 12, 21.8f);
                 break;
+            }
             case "send":
                 circle(c, 12, 12, 9, true);
                 int old = stroke.getColor(); stroke.setColor(0xFFFFFFFF);
@@ -334,40 +336,81 @@ public class Icons extends View {
                 line(c, 12, 12, 20, 4);
                 line(c, 16.5f, 7.5f, 19.5f, 10.5f);
                 break;
-            case "hangup": { // 红色挂断：横置听筒弧 + 两端
-                stroke.setStrokeWidth(Math.max(2.2f, u(3.2f)));
-                Path harc = new Path();
-                harc.addArc(new RectF(u(3.5f), u(5), u(20.5f), u(21)), 195, 150);
-                path(c, harc, false);
-                circle(c, 4.3f, 10.6f, 2.3f, true);
-                circle(c, 19.7f, 10.6f, 2.3f, true);
+            case "hangup": { // v0.7.6 照Ning：红色实心电话听筒（横置），不是弧线
+                Path hp = new Path();
+                // 听筒主体：上凸弧带 + 两端耳机块下垂，整体实心填充
+                hp.moveTo(u(3.2f), u(10.2f));
+                hp.quadTo(u(3.2f), u(7.6f), u(6.2f), u(7.0f));
+                hp.quadTo(u(12), u(5.4f), u(17.8f), u(7.0f));
+                hp.quadTo(u(20.8f), u(7.6f), u(20.8f), u(10.2f));
+                hp.lineTo(u(20.8f), u(13.4f));
+                hp.quadTo(u(20.8f), u(15.2f), u(19.0f), u(15.2f));
+                hp.lineTo(u(16.6f), u(15.2f));
+                hp.quadTo(u(15.2f), u(15.2f), u(15.0f), u(13.8f));
+                hp.quadTo(u(12), u(12.6f), u(9.0f), u(13.8f));
+                hp.quadTo(u(8.8f), u(15.2f), u(7.4f), u(15.2f));
+                hp.lineTo(u(5.0f), u(15.2f));
+                hp.quadTo(u(3.2f), u(15.2f), u(3.2f), u(13.4f));
+                hp.close();
+                path(c, hp, true);
                 break;
             }
-            case "micOff": // 麦克风 + 斜杠（静音）
-                rrect(c, 9.2f, 3.5f, 14.8f, 14.5f, 2.8f, false);
+            case "micOff": { // v0.7.6 同mic形状 + 斜杠（静音）
+                stroke.setStrokeWidth(Math.max(1.8f, u(2.0f)));
+                rrect(c, 9.4f, 2.8f, 14.6f, 13.8f, 2.6f, false);
                 Path marc = new Path();
-                marc.addArc(new RectF(u(6), u(9), u(18), u(19)), 0, 180);
+                marc.addArc(new RectF(u(5.6f), u(7.5f), u(18.4f), u(19.5f)), 0, 180);
                 path(c, marc, false);
-                line(c, 12, 19, 12, 21.5f);
+                line(c, 12, 19.5f, 12, 21.8f);
                 line(c, 4, 4, 20, 20);
                 break;
-            case "expand": // 对角向外展开
-                line(c, 13.5f, 10.5f, 19.5f, 4.5f);
-                path(c, poly(14.5f, 4.5f, 19.5f, 4.5f, 19.5f, 9.5f), false);
-                line(c, 10.5f, 13.5f, 4.5f, 19.5f);
-                path(c, poly(9.5f, 19.5f, 4.5f, 19.5f, 4.5f, 14.5f), false);
+            }
+            case "expand": { // v0.7.6 照Ning：右上↗ + 左下↙ 向外展开
+                stroke.setStrokeWidth(Math.max(2.0f, u(2.2f)));
+                line(c, 13.8f, 10.2f, 19.6f, 4.4f);
+                path(c, poly(14.2f, 4.4f, 19.6f, 4.4f, 19.6f, 9.8f), false);
+                line(c, 10.2f, 13.8f, 4.4f, 19.6f);
+                path(c, poly(9.8f, 19.6f, 4.4f, 19.6f, 4.4f, 14.2f), false);
                 break;
-            case "collapse": // 对角向内收起
-                line(c, 19.5f, 4.5f, 13.5f, 10.5f);
-                path(c, poly(13.5f, 5.5f, 13.5f, 10.5f, 18.5f, 10.5f), false);
-                line(c, 4.5f, 19.5f, 10.5f, 13.5f);
-                path(c, poly(10.5f, 18.5f, 10.5f, 13.5f, 5.5f, 13.5f), false);
+            }
+            case "collapse": { // v0.7.6 照Ning截图：右上箭头指向左下↙ + 左下箭头指向右上↗ 向内收起
+                stroke.setStrokeWidth(Math.max(2.0f, u(2.2f)));
+                line(c, 19.6f, 4.4f, 13.8f, 10.2f);
+                path(c, poly(18.8f, 10.2f, 13.8f, 10.2f, 13.8f, 5.2f), false);
+                line(c, 4.4f, 19.6f, 10.2f, 13.8f);
+                path(c, poly(5.2f, 13.8f, 10.2f, 13.8f, 10.2f, 18.8f), false);
                 break;
+            }
             case "play": // 播放三角
                 path(c, poly(9, 6, 18.5f, 12, 9, 18, 9, 6), true);
                 break;
             case "stop": // 停止方块
                 rrect(c, 7, 7, 17, 17, 2, true);
+                break;
+            case "close": // X 关闭
+                line(c, 6, 6, 18, 18); line(c, 18, 6, 6, 18);
+                break;
+            case "list": // 活动列表：点+线
+                circle(c, 5.5f, 7, 1.1f, true); circle(c, 5.5f, 12, 1.1f, true); circle(c, 5.5f, 17, 1.1f, true);
+                line(c, 10, 7, 20, 7); line(c, 10, 12, 20, 12); line(c, 10, 17, 20, 17);
+                break;
+            case "monitor": // 显示器
+                rrect(c, 3.5f, 5, 20.5f, 16.5f, 2, false);
+                line(c, 9, 20.5f, 15, 20.5f); line(c, 12, 16.5f, 12, 20.5f);
+                break;
+            case "clock": // 时钟
+                circle(c, 12, 12, 8.5f, false);
+                path(c, poly(12, 7.5f, 12, 12, 15.5f, 14), false);
+                break;
+            case "fingerprint": // 指纹：同心弧
+                { Path fp1=new Path(); fp1.addArc(new RectF(u(5),u(4.5f),u(19),u(19.5f)),180,270); path(c,fp1,false);
+                  Path fp2=new Path(); fp2.addArc(new RectF(u(8),u(7.5f),u(16),u(18)),180,300); path(c,fp2,false);
+                  Path fp3=new Path(); fp3.addArc(new RectF(u(10.5f),u(10),u(14.5f),u(16.5f)),180,270); path(c,fp3,false);
+                  line(c, 12, 13.5f, 12, 19); }
+                break;
+            case "pencil": // 编辑铅笔
+                path(c, poly(5, 19, 6.2f, 14.8f, 16.5f, 4.5f, 19.5f, 7.5f, 9.2f, 17.8f, 5, 19), false);
+                line(c, 14.5f, 6.5f, 17.5f, 9.5f);
                 break;
             default:
                 circle(c, 12, 12, 7, false);

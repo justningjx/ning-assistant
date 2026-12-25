@@ -259,11 +259,8 @@ public class XiaobaiView extends FrameLayout {
         ring.setVisibility(working && circleAvatar ? VISIBLE : GONE);
         double t = animate ? (now - startMs) / 1000.0 + seed : 0.6;
         double e = (now - stateSince) / 1000.0;
-        if (working) {
-            float pulse = 1f + (float) (Math.sin(t * 2.6) * 0.025);
-            ring.setScaleX(pulse); ring.setScaleY(pulse);
-            ring.setAlpha(0.5f + (float) (Math.sin(t * 2.6) * 0.22));
-        }
+        // v0.7.6 背后圆圈背景固定不动，只有小白动：圆圈不缩放不脉冲
+        ring.setScaleX(1f); ring.setScaleY(1f); ring.setAlpha(0.55f);
         int W = getWidth(), H = getHeight();
         if (W == 0 || H == 0) return;
         // 说话音量包络平滑衰减
@@ -331,8 +328,11 @@ public class XiaobaiView extends FrameLayout {
                 // 音节包络：互质频率叠加 + 外部语音脉冲，强弱随说话走，不机械等幅
                 double syl = 0.45 + 0.55 * Math.abs(Math.sin(t * 5.1) * 0.6 + Math.sin(t * 8.3 + 1.7) * 0.4);
                 double amp = Math.max(voiceLevel, syl * 0.55);
-                ty -= (float) (amp * H * 0.011);
-                rot += (float) (Math.sin(t * 1.63 + 0.7) * 1.6 + Math.sin(t * 3.9) * amp * 0.8);
+                // v0.7.6 说话摇头晃脑像 Ning：头左右摇+随音节点头+重心跟随，幅度明显但不拉变形
+                ty -= (float) (amp * H * 0.014);
+                ty += (float) (Math.sin(t * 5.1) * amp * H * 0.006); // 随音节轻点头
+                rot += (float) (Math.sin(t * 1.63 + 0.7) * 2.6 + Math.sin(t * 3.9) * amp * 1.3);
+                tx += (float) (Math.sin(t * 1.63 + 0.2) * W * 0.014 * (0.5 + amp));
                 sy += (float) (Math.sin(t * 7.7) * 0.008 * (0.4 + amp));
                 sx -= (float) (Math.sin(t * 7.7) * 0.004 * (0.4 + amp));
                 break;
@@ -375,15 +375,18 @@ public class XiaobaiView extends FrameLayout {
         img.smile = smileCur; img.cheek = smileCur * 0.8f;
         // 嘴型：说话开合与宽窄反相（音节感），音量大张大、停顿合上；闲时微笑弧
         if (state == State.TALKING) {
+            // v0.7.6 嘴巴明显自然张合跟声音同步：语音脉冲驱动为主，音节模拟兜底，
+            // 张大时嘴变窄变圆、合上时变宽微笑，像真人说话（通话+聊天同一套）
             double syl = 0.5 + 0.5 * Math.sin(t * 9.3 + Math.sin(t * 3.1) * 1.6);
-            double open = Math.max(voiceLevel * 1.15, syl * 0.5) * (0.35 + 0.65 * Math.max(voiceLevel, 0.35));
+            double driven = voiceLevel > 0.08 ? Math.min(1, voiceLevel * 1.25) : syl * 0.75;
+            double open = 0.12 + driven * 0.88;
             img.mouth = (float) Math.min(1, open);
-            img.mouthW = (float) (0.55 - open * 0.35 + smileCur * 0.25);
+            img.mouthW = (float) (0.75 - open * 0.55 + smileCur * 0.2);
         } else { img.mouth = state == State.HAPPY ? 0.4f : 0.05f + smileCur * 0.08f; img.mouthW = 0.4f + smileCur * 0.45f; }
         // 胳膊绕肩真旋转（弧度）：常驻微外摆与肚子留间隙，左右反相像真人走路/说话手势，绝不往肚子里挤
         float swing = (float) Math.sin(t * 1.9 + 0.9);
         float targetArmL = 0.065f + swing * 0.05f, targetArmR = -0.065f + swing * 0.05f;
-        if (state == State.TALKING) { targetArmL += (float) Math.sin(t * 3.4) * 0.055f; targetArmR += (float) Math.sin(t * 3.4 + 2.4) * 0.055f; }
+        if (state == State.TALKING) { float ga=0.075f+voiceLevel*0.07f; targetArmL += (float) Math.sin(t * 3.4) * ga + voiceLevel*0.04f; targetArmR += (float) Math.sin(t * 3.4 + 2.4) * ga - voiceLevel*0.04f; } // v0.7.6 说话胳膊手势明显像 Ning，重音抬手
         if (state == State.LISTENING) { targetArmL += 0.02f; targetArmR -= 0.02f; }
         if (gestureKind == 2) { targetArmL += (float) gestureEnv * 0.13f; targetArmR -= (float) gestureEnv * 0.13f; } // 伸懒腰
         if (state == State.HAPPY) { targetArmL = 0.16f + (float) Math.sin(t * 10) * 0.03f; targetArmR = -0.16f - (float) Math.sin(t * 10) * 0.03f; }
@@ -395,7 +398,7 @@ public class XiaobaiView extends FrameLayout {
         double stepPh = state == State.HAPPY ? Math.sin(e * 5.2) : Math.sin(t * 0.83 + 0.55);
         img.legL = (float) Math.max(0, stepPh) * (state == State.HAPPY ? 1f : 0.35f);
         img.legR = (float) Math.max(0, -stepPh) * (state == State.HAPPY ? 1f : 0.35f);
-        float headT = (float) (Math.sin(t * 0.83 + 1.3) * 0.28 + Math.sin(t * 0.31 + seed) * 0.14 + (state == State.LISTENING ? 0.7 : state == State.THINKING ? -0.8 : state == State.TALKING ? Math.sin(t * 1.63) * 0.22 : 0));
+        float headT = (float) (Math.sin(t * 0.83 + 1.3) * 0.28 + Math.sin(t * 0.31 + seed) * 0.14 + (state == State.LISTENING ? 0.7 : state == State.THINKING ? -0.8 : state == State.TALKING ? Math.sin(t * 1.63) * 0.55 + Math.sin(t * 3.9) * voiceLevel * 0.3 : 0));
         float[] hv = {headVel}; headCur = spring(headCur, headT, hv, dt, 30, 8.5); headVel = hv[0]; img.headTilt = headCur;
         img.invalidate();
         // 工作圆圈平滑进出：THINKING 淡入戴耳机抱电脑，闲时淡出恢复全身无道具
@@ -408,8 +411,7 @@ public class XiaobaiView extends FrameLayout {
         if (wbp2.width != circ) { wbp2.width = circ; wbp2.height = circ; workBg.setLayoutParams(wbp2); }
         workBg.setVisibility(workMix > 0.01f ? VISIBLE : GONE);
         workBg.setAlpha(workMix);
-        float wpop = 0.9f + 0.1f * workMix;
-        workBg.setScaleX(wpop); workBg.setScaleY(wpop);
+        workBg.setScaleX(1f); workBg.setScaleY(1f); // v0.7.6 灰圆背景固定不动，只有小白动
         img.setAlpha(1f - workMix);
         workImg.blink = img.blink; workImg.mouth = 0.08f;
         workImg.lookX = -0.25f; workImg.lookY = 0.65f; // 眼睛看屏幕/键盘
@@ -494,7 +496,7 @@ public class XiaobaiView extends FrameLayout {
                         dx += lookX * 0.006 * g; dy += lookY * 0.005 * g;
                     }
                     double gm = gauss(x, y, 0.555, 0.565, 0.05, 0.03); // 嘴巴微动
-                    dy += mouth * 0.006 * gm;
+                    dy += mouth * 0.014 * gm;
                     // 双手打字：左爪/右爪交替上下敲，带一点左右挪
                     double pawL = gauss(x, y, 0.42, 0.93, 0.13, 0.09);
                     double pawR = gauss(x, y, 0.64, 0.82, 0.10, 0.13);
@@ -524,12 +526,12 @@ public class XiaobaiView extends FrameLayout {
                         double ex = sIdx == 0 ? 0.372 : 0.628;
                         double g = gauss(x, y, ex, eyeY, 0.055, 0.045);
                         dy += (eyeY - y) * blink * 0.85 * g;
-                        dx += lookX * 0.006 * g; dy += lookY * 0.0045 * g;
+                        dx += lookX * 0.011 * g; dy += lookY * 0.008 * g; // v0.7.6 眼神移动明显像真人
                     }
                     // 嘴巴：说话张合（下唇下拉）/开心微笑上提两角
                     double gm = gauss(x, y, 0.5, mouthY, 0.07, 0.04);
-                    dy += mouth * 0.009 * gm * (y >= mouthY ? 1 : 0.25);
-                    dx += (x - 0.5) * (mouth * 0.10 + mouthW * 0.06) * gm; // 嘴型宽窄
+                    dy += mouth * 0.024 * gm * (y >= mouthY ? 1 : 0.2); // v0.7.6 下唇+下巴明显下拉，嘴巴张合看得见
+                    dx += (x - 0.5) * (mouthW * 0.16 - mouth * 0.05) * gm; // v0.7.6 嘴型宽窄：张圆变窄、合上变宽
                     dy -= smile * 0.007 * gauss(x, y, 0.455, mouthY, 0.028, 0.025); // 嘴角上提
                     dy -= smile * 0.007 * gauss(x, y, 0.545, mouthY, 0.028, 0.025);
                     dy -= cheek * 0.006 * gauss(x, y, 0.36, mouthY - 0.015, 0.07, 0.04); // 脸颊苹果肌上提

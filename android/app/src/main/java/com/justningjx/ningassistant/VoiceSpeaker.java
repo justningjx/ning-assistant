@@ -60,7 +60,7 @@ public class VoiceSpeaker {
                     pickBestChineseVoice();
                     sysTts.setOnUtteranceProgressListener(new UtteranceProgressListener(){
                         public void onStart(String id){}
-                        public void onRangeStart(String id, int start, int end, int frame){ XiaobaiView.pulseVoice(0.85f); } // 说话律动跟真实语音节奏
+                        public void onRangeStart(String id, int start, int end, int frame){ XiaobaiView.pulseVoice(1.0f); } // 说话律动跟真实语音节奏
                         public void onError(String id){ CountDownLatch l = sysLatch; if(l != null) l.countDown(); }
                         public void onDone(String id){ CountDownLatch l = sysLatch; if(l != null) l.countDown(); }
                     });
@@ -109,6 +109,18 @@ public class VoiceSpeaker {
         }
         final int gen = generation.incrementAndGet();
         speaking = true;
+        // v0.7.6 嘴巴跟声音同步：朗读期间按音节节奏发脉冲（云端播放无 range 回调也同步），
+        // 系统 TTS 的 onRangeStart 脉冲更准、叠加取大；停读即停脉冲，嘴巴合上。
+        Thread mouthSync = new Thread(() -> {
+            java.util.Random r = new java.util.Random();
+            while (gen == generation.get() && speaking) {
+                XiaobaiView.pulseVoice(0.55f + r.nextFloat() * 0.45f);
+                try { Thread.sleep(150 + r.nextInt(130)); } catch (InterruptedException e) { return; }
+                XiaobaiView.pulseVoice(0.12f); // 音节间隙嘴巴收小，像真人停顿
+                try { Thread.sleep(50 + r.nextInt(70)); } catch (InterruptedException e) { return; }
+            }
+        }, "xiaobai-mouth-sync");
+        mouthSync.setDaemon(true); mouthSync.start();
         requestFocus();
         boolean spoke = false;
         String lastError = null;

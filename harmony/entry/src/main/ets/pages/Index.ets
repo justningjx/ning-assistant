@@ -201,7 +201,8 @@ struct Index {
     Stack({ alignContent: Alignment.Top }) {
       Column() {
         this.TopBar()
-        if (this.tab === 0) { this.ChatPage() }
+        if (this.tab === 3) { this.ActivityPage() }
+        else if (this.tab === 0) { this.ChatPage() }
         else if (this.tab === 1) { this.ConnectorsPage() }
         else { this.SettingsPage() }
         this.BottomTabs()
@@ -251,6 +252,7 @@ struct Index {
           .shadow({ radius: 10, color: '#18000000', offsetY: 2 })
           .margin({ top: -10 })
         }.alignItems(HorizontalAlign.Center)
+        .onClick(() => { this.tab = 3; }) // v0.7.6 点小白头像出活动菜单页
       }
       Blank()
       // 右上电话+礼物胶囊
@@ -262,6 +264,65 @@ struct Index {
       .padding(2).backgroundColor('#FFFFFF').borderRadius(24)
       .shadow({ radius: 10, color: '#18000000', offsetY: 2 })
     }.width('100%').padding({ left: 14, right: 14, top: 10, bottom: 6 })
+  }
+
+
+  // v0.7.6 活动页（照 Ning 截图：点头像出活动菜单）
+  @Builder ActivityPage() {
+    Scroll() {
+      Column() {
+        Row() {
+          Button() { Text('✕').fontSize(18).fontColor('#111111') }
+            .width(52).height(52).borderRadius(26).backgroundColor('#FFFFFF')
+            .border({ width: 1, color: '#E8E8EA' })
+            .onClick(() => { this.tab = 0; })
+          Blank()
+          Button() { Text('⇪').fontSize(18).fontColor('#111111') }
+            .width(52).height(52).borderRadius(26).backgroundColor('#FFFFFF')
+            .border({ width: 1, color: '#E8E8EA' })
+        }.width('100%')
+        Mascot({ size: 118, working: this.busy })
+        Text('小白').fontSize(28).fontWeight(FontWeight.Bold).fontColor('#111111').margin({ top: 10 })
+        Text(this.busy ? '努力工作中' : '在线陪你').fontSize(16).fontColor('#8A8A8E').margin({ top: 2 })
+        Row() {
+          Text('☰').fontSize(22).layoutWeight(1).height(56).textAlign(TextAlign.Center)
+            .backgroundColor('#EDEEF0').borderRadius(28)
+          Text('🛡').fontSize(22).layoutWeight(1).height(56).textAlign(TextAlign.Center)
+            .onClick(() => { this.tab = 2; })
+          Text('🖥').fontSize(22).layoutWeight(1).height(56).textAlign(TextAlign.Center)
+            .onClick(() => { this.tab = 1; })
+          Text('🕐').fontSize(22).layoutWeight(1).height(56).textAlign(TextAlign.Center)
+          Text('◎').fontSize(22).layoutWeight(1).height(56).textAlign(TextAlign.Center)
+            .onClick(() => { this.tab = 2; })
+        }.width('100%').padding(6).border({ width: 1, color: '#E8E8EA' }).borderRadius(36)
+        .margin({ top: 22 })
+        Row() { Text('今天').fontSize(20).fontWeight(FontWeight.Bold).fontColor('#111111'); Blank() }
+          .width('100%').margin({ top: 26 })
+        if (this.messages.filter((m: UiMessage) => m.role === 'user').length === 0 && !this.busy) {
+          Row() {
+            Text('今天还没有任务。跟小白说一句话，这里就会记下它在忙什么。')
+              .fontSize(15).fontColor('#8A8A8E')
+            Blank()
+          }.width('100%').margin({ top: 12 })
+        }
+        ForEach(this.messages.filter((m: UiMessage) => m.role === 'user').reverse(),
+          (m: UiMessage) => {
+            Row() {
+              Text(this.busy ? '◌' : '⬢').fontSize(24)
+                .fontColor(this.busy ? '#8A8A8E' : '#FFFFFF')
+                .width(48).height(48).textAlign(TextAlign.Center)
+                .backgroundColor(this.busy ? '#FFFFFF' : '#7C7C96').borderRadius(24)
+              Column() {
+                Text(m.content).fontSize(18).fontWeight(FontWeight.Bold).fontColor('#111111')
+                  .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                Text(this.busy ? (this.stepLabel.length > 0 ? this.stepLabel : '正在思考') : '已完成')
+                  .fontSize(15).fontColor('#8A8A8E').margin({ top: 2 })
+              }.alignItems(HorizontalAlign.Start).margin({ left: 14 })
+              Blank()
+            }.width('100%').margin({ top: 20 }).alignItems(VerticalAlign.Top)
+          }, (m: UiMessage, i: number) => `act-${i}-${m.content.substring(0, 12)}`)
+      }.width('100%').padding({ left: 20, right: 20, top: 12, bottom: 32 })
+    }.layoutWeight(1).width('100%')
   }
 
   @Builder ChatPage() {
@@ -521,7 +582,7 @@ struct Index {
             if (this.muted) { speaker.stop(); this.callState = '已静音'; }
             else { this.callState = '聆听中'; this.listenOnce(); }
           })
-        Text(this.callExpanded ? '⤡' : '⤢').fontSize(28).fontColor('#111111')
+        Text(this.callExpanded ? '↙↗' : '↗↙') // v0.7.6 照Ning右上/左下对角，展开向外收起向内.fontSize(28).fontColor('#111111')
           .onClick(() => { this.callExpanded = !this.callExpanded; })
       }
       .width(68).padding({ top: 24, bottom: 24 })

@@ -7,6 +7,7 @@ export struct Mascot {
   @Prop working: boolean = false;
   @Prop fullBody: boolean = false;
   @Prop whiteCircle: boolean = false;
+  @Prop talking: boolean = false; // v0.7.6 说话嘴巴张合+摇头晃脑+胳膊动
   @State phase: number = 0;
   @State workMix: number = 0; // 0全身 1工作圆圈
   private timer: number = -1;
@@ -78,13 +79,18 @@ export struct Mascot {
         else { rot += dir * (2.4 + Math.sin(t * 9) * 1.3) * env; ty -= this.size * 0.015 * env; }
       }
     }
+    if (this.talking) { // v0.7.6 说话摇头晃脑像 Ning
+      rot += Math.sin(t * 1.63 + 0.7) * 2.6 + Math.sin(t * 3.9) * 0.9;
+      tx += Math.sin(t * 1.63 + 0.2) * this.size * 0.014;
+      ty += Math.sin(t * 5.1) * this.size * 0.006;
+    }
     const blinkCycle = t % 3.7;
     const blinkP = blinkCycle / 0.22;
     const blink2P = (blinkCycle - 0.31) / 0.22;
     const blink = Math.max(blinkP < 1 ? Math.sin(blinkP * Math.PI) : 0,
       this.hash(Math.floor(t / 3.7)) < 0.18 && blink2P > 0 && blink2P < 1 ? Math.sin(blink2P * Math.PI) * 0.9 : 0);
-    const mouth = 0.08;
-    const armSwing = Math.sin(t * 1.9 + 0.9) * 2.2 + Math.sin(t * 3.4 + 1.0) * 0.7; // 手势次级律动 // v0.7.2 小幅绕肩摆，不黏肚子
+    const mouth = this.talking ? 0.15 + 0.85 * Math.abs(Math.sin(t * 9.3 + Math.sin(t * 3.1) * 1.6)) : 0.08; // v0.7.6 说话嘴巴明显张合
+    const armSwing = Math.sin(t * 1.9 + 0.9) * 2.2 + Math.sin(t * 3.4 + 1.0) * (this.talking ? 4.5 : 0.7); // v0.7.6 说话胳膊手势明显 // 手势次级律动 // v0.7.2 小幅绕肩摆，不黏肚子
     Stack({ alignContent: Alignment.TopStart }) {
       if (!this.fullBody) {
         Circle().width(this.size).height(this.size)
@@ -98,6 +104,10 @@ export struct Mascot {
         .offset({ x: tx, y: ty + (this.fullBody ? 0 : this.size * 0.06) })
         .rotate({ angle: rot, centerX: '50%', centerY: '92%' })
         .scale({ x: 1, y: sy, centerX: '50%', centerY: '92%' })
+      // v0.7.6 背后圆圈背景固定不动，只有小白在圆圈里动
+      if (this.working) {
+        Circle().width(this.size).height(this.size).fill('#E8E9EB')
+      }
       // 工作状态：小圆圈戴耳机抱电脑打字（同一形象只加道具），平滑淡入
       Image($r('app.media.mascot_working'))
         .width(this.size).height(this.size)
@@ -106,10 +116,10 @@ export struct Mascot {
         .opacity(this.workMix)
         .offset({ x: tx, y: ty })
         .rotate({ angle: rot, centerX: '50%', centerY: '92%' })
-        .scale({ x: 0.92 + 0.08 * this.workMix, y: 0.92 + 0.08 * this.workMix, centerX: '50%', centerY: '92%' })
+        .scale({ x: 1.04, y: 1.04, centerX: '50%', centerY: '92%' })
       // 眼睛切片眨眼 / 嘴巴切片张合 / 双臂切片摆动（裁自真图）
       this.patch(0.30, this.fullBody ? 0.17 : 0.28, 0.40, 0.11, 0, 1 - blink * 0.8, '50%', '50%')
-      this.patch(0.42, this.fullBody ? 0.235 : 0.38, 0.16, 0.06, 0, 1 + mouth * 0.5, '50%', '30%')
+      this.patch(0.42, this.fullBody ? 0.235 : 0.38, 0.16, 0.06, 0, 1 + mouth * 1.1, '50%', '30%') // v0.7.6 嘴巴张合明显
       this.patch(0.0, this.fullBody ? 0.44 : 0.58, 0.17, 0.34, armSwing, 1, '85%', '5%')
       this.patch(0.83, this.fullBody ? 0.44 : 0.58, 0.17, 0.34, -armSwing, 1, '15%', '5%')
     }

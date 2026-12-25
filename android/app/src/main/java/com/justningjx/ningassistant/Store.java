@@ -89,6 +89,42 @@ public class Store {
     }
     public int usageTotal(){ return prefs.getInt("usage_total",0); }
 
+
+    // ---- 活动记录（点小白头像看的活动页）：任务标题/当前步骤/时间/是否完成，只存本机 ----
+    public static class ActivityItem {
+        public String id, title, step; public long ts; public boolean done;
+        ActivityItem(String id,String t,String st,long ts,boolean d){this.id=id;title=t;step=st;this.ts=ts;done=d;}
+    }
+    public List<ActivityItem> activities(){
+        List<ActivityItem> out=new ArrayList<>();
+        try{ JSONArray a=new JSONArray(prefs.getString("activities","[]"));
+            for(int i=0;i<a.length();i++){ JSONObject o=a.getJSONObject(i);
+                out.add(new ActivityItem(JsonText.str(o,"id"),JsonText.str(o,"title"),
+                    JsonText.str(o,"step"),o.optLong("ts"),o.optBoolean("done"))); }
+        }catch(Exception ignored){}
+        return out;
+    }
+    private void saveActivities(List<ActivityItem> list){
+        try{ JSONArray a=new JSONArray();
+            for(ActivityItem m:list) a.put(new JSONObject().put("id",m.id).put("title",m.title)
+                .put("step",m.step).put("ts",m.ts).put("done",m.done));
+            prefs.edit().putString("activities",a.toString()).apply();
+        }catch(Exception ignored){}
+    }
+    public String addActivity(String title,String step){
+        List<ActivityItem> list=activities();
+        String id=UUID.randomUUID().toString().substring(0,8);
+        list.add(0,new ActivityItem(id,title==null?"":title,step==null?"":step,System.currentTimeMillis(),false));
+        if(list.size()>100) list=new ArrayList<>(list.subList(0,100));
+        saveActivities(list); return id;
+    }
+    public void updateActivity(String id,String step,boolean done){
+        if(id==null) return;
+        List<ActivityItem> list=activities();
+        for(ActivityItem m:list) if(m.id.equals(id)){ if(step!=null) m.step=step; m.done=done; }
+        saveActivities(list);
+    }
+
     // ---- 长期记忆 ----
     public static class MemoryItem {
         public String id, text; public long ts;
