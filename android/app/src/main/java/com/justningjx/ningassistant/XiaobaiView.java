@@ -46,6 +46,7 @@ public class XiaobaiView extends FrameLayout {
 
     private final MeshImageView img;
     private final MeshImageView workImg; // 工作状态：小圆圈戴耳机抱电脑（同一形象）
+    private final View workBg; // 工作状态灰色小圆背景（像 Ning 顶栏工作态）
     private float workMix = 0f; // 0=闲时全身 1=工作圆圈，平滑过渡
     private final View ring;
     private final TextView badge;
@@ -100,7 +101,16 @@ public class XiaobaiView extends FrameLayout {
         img.setImageBitmap(fullBmp);
         img.setCrop(false);
         addView(img, new LayoutParams(-1, -1));
+        workBg = new View(c);
+        android.graphics.drawable.GradientDrawable wbg = new android.graphics.drawable.GradientDrawable();
+        wbg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        wbg.setColor(0xFFE8E9EB); // 灰色圆底
+        workBg.setBackground(wbg);
+        workBg.setAlpha(0f); workBg.setVisibility(GONE);
+        LayoutParams wbp = new LayoutParams(-2, -2); wbp.gravity = Gravity.CENTER;
+        addView(workBg, wbp);
         workImg = new MeshImageView(c);
+        clipCircle(workImg); // 工作图裁成小圆，灰底+戴耳机抱电脑打字
         workImg.setImageBitmap(workBmp);
         workImg.setCrop(false);
         workImg.workingImg = true;
@@ -393,6 +403,13 @@ public class XiaobaiView extends FrameLayout {
         if (workMix < 0.01f) workMix = state == State.THINKING ? workMix : 0f;
         workImg.setVisibility(workMix > 0.01f ? VISIBLE : GONE);
         workImg.setAlpha(workMix);
+        int circ = Math.min(W, H);
+        LayoutParams wbp2 = (LayoutParams) workBg.getLayoutParams();
+        if (wbp2.width != circ) { wbp2.width = circ; wbp2.height = circ; workBg.setLayoutParams(wbp2); }
+        workBg.setVisibility(workMix > 0.01f ? VISIBLE : GONE);
+        workBg.setAlpha(workMix);
+        float wpop = 0.9f + 0.1f * workMix;
+        workBg.setScaleX(wpop); workBg.setScaleY(wpop);
         img.setAlpha(1f - workMix);
         workImg.blink = img.blink; workImg.mouth = 0.08f;
         workImg.lookX = -0.25f; workImg.lookY = 0.65f; // 眼睛看屏幕/键盘
@@ -412,10 +429,10 @@ public class XiaobaiView extends FrameLayout {
         img.setTranslationX(curTx); img.setTranslationY(curTy);
         img.setScaleX(curSx * (2f - pokeScale > 1.12f ? 1.12f : 2f - pokeScale));
         img.setScaleY(curSy * pokeScale);
-        float pop = 0.92f + 0.08f * workMix; // 进工作圆圈轻轻放大落位
+        float pop = circleAvatar ? 0.92f + 0.08f * workMix : 0.98f + 0.14f * workMix; // 顶栏工作小圆更醒目，轻轻放大落位
         workImg.setPivotX(W / 2f); workImg.setPivotY(H * 0.92f);
         workImg.setRotation(curRot);
-        workImg.setTranslationX(curTx); workImg.setTranslationY(curTy);
+        workImg.setTranslationX(curTx); workImg.setTranslationY(curTy + (state == State.THINKING ? (float) Math.abs(Math.sin(t * 10.5)) * H * 0.006f : 0)); // 打字身体轻 bob
         workImg.setScaleX(curSx * pop); workImg.setScaleY(curSy * pop);
     }
     @Override protected void onAttachedToWindow() {
