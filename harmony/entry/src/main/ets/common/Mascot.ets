@@ -1,4 +1,5 @@
-/** 吉祥物小白 v0.6.7：恢复真实毛茸茸全身图（media/mascot.png），样子不变，只让它能动。
+/** 吉祥物小白 v0.6.8：真实毛茸茸全身图样子不变，按状态像真人来回变。
+ *  闲时全身无道具、工作(working)小圆圈戴耳机抱电脑打字；平滑交叉淡入。
  *  v0.6.7 真图切片分层：眼/嘴/胳膊裁自同一张真图灵活活动，绝不手绘，静止拼回原图。 */
 @Component
 export struct Mascot {
@@ -7,10 +8,11 @@ export struct Mascot {
   @Prop fullBody: boolean = false;
   @Prop whiteCircle: boolean = false;
   @State phase: number = 0;
+  @State workMix: number = 0; // 0全身 1工作圆圈
   private timer: number = -1;
 
   aboutToAppear() {
-    this.timer = setInterval(() => { this.phase += 0.033; }, 33);
+    this.timer = setInterval(() => { this.phase += 0.033; const target = this.working ? 1 : 0; this.workMix += (target - this.workMix) * 0.16; if (Math.abs(target - this.workMix) < 0.01) this.workMix = target; }, 33);
   }
   aboutToDisappear() {
     if (this.timer >= 0) clearInterval(this.timer);
@@ -43,6 +45,7 @@ export struct Mascot {
     .width(fw * w).height(fh * h)
     .clip(true)
     .offset({ x: x * fw - (this.size - fw) / 2, y: y * fh - ((this.fullBody ? this.size * 1.22 : this.size) - fh) / 2 })
+    .opacity(1 - this.workMix)
     .rotate({ angle: rotDeg, centerX: anchorX, centerY: anchorY })
     .scale({ x: 1, y: scaleY, centerX: anchorX, centerY: anchorY })
   }
@@ -54,11 +57,10 @@ export struct Mascot {
     let tx = Math.sin(t * 0.83 + 0.55) * this.size * 0.014; // 重心滞后于倾斜
     let ty = -br * this.size * 0.004;
     let sy = 1 + br * 0.014;
-    if (this.working) { // 说话音节包络
-      const syl = 0.45 + 0.55 * Math.abs(Math.sin(t * 5.1) * 0.6 + Math.sin(t * 8.3 + 1.7) * 0.4);
-      ty -= syl * this.size * 0.012;
-      rot += Math.sin(t * 1.63 + 0.7) * 2.4;
-      sy += Math.sin(t * 7.7) * 0.008 * (0.4 + syl);
+    if (this.working) { // 工作打字律动+歪头看屏幕
+      const typeAmp = 0.6 + 0.4 * Math.sin(t * 2.3 + 1.0);
+      ty += Math.abs(Math.sin(t * 10.5)) * this.size * 0.0045 * typeAmp;
+      rot += -2.6 + Math.sin(t * 5.25) * 0.55 * typeAmp;
     } else { // 伪随机小动作
       const cycle = Math.floor(t / 7.0);
       const local = t - cycle * 7.0;
@@ -78,7 +80,7 @@ export struct Mascot {
     }
     const blinkP = (t % 3.7) / 0.22;
     const blink = blinkP < 1 ? Math.sin(blinkP * Math.PI) : 0;
-    const mouth = this.working ? 0.35 + 0.4 * Math.abs(Math.sin(t * 6.1)) : 0.08;
+    const mouth = 0.08;
     const armSwing = Math.sin(t * 1.55 + 0.9) * 4.0;
     Stack({ alignContent: Alignment.TopStart }) {
       if (!this.fullBody) {
@@ -89,9 +91,19 @@ export struct Mascot {
         .width(this.fullBody ? this.size : this.size * 1.05)
         .height(this.fullBody ? this.size * 1.22 : this.size * 1.05)
         .objectFit(ImageFit.Contain)
+        .opacity(1 - this.workMix)
         .offset({ x: tx, y: ty + (this.fullBody ? 0 : this.size * 0.06) })
         .rotate({ angle: rot, centerX: '50%', centerY: '92%' })
         .scale({ x: 1, y: sy, centerX: '50%', centerY: '92%' })
+      // 工作状态：小圆圈戴耳机抱电脑打字（同一形象只加道具），平滑淡入
+      Image($r('app.media.mascot_working'))
+        .width(this.size).height(this.size)
+        .objectFit(ImageFit.Contain)
+        .borderRadius(this.size / 2)
+        .opacity(this.workMix)
+        .offset({ x: tx, y: ty })
+        .rotate({ angle: rot, centerX: '50%', centerY: '92%' })
+        .scale({ x: 0.92 + 0.08 * this.workMix, y: 0.92 + 0.08 * this.workMix, centerX: '50%', centerY: '92%' })
       // 眼睛切片眨眼 / 嘴巴切片张合 / 双臂切片摆动（裁自真图）
       this.patch(0.30, this.fullBody ? 0.17 : 0.28, 0.40, 0.11, 0, 1 - blink * 0.8, '50%', '50%')
       this.patch(0.42, this.fullBody ? 0.235 : 0.38, 0.16, 0.06, 0, 1 + mouth * 0.5, '50%', '30%')

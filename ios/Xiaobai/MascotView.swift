@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// 小白形象 v0.6.7：恢复真实毛茸茸全身图（Resources/mascot.png），样子不变，只让它能动。
+/// 小白形象 v0.6.8：真实毛茸茸全身图样子不变，按状态像真人来回变。
+/// 闲时全身无道具、说话张嘴手势、工作(working)小圆圈戴耳机抱电脑打字、开心蹦跳；平滑交叉淡入。
 /// 动画只做整图变换，样子不变；v0.6.7 动作自然化：非对称呼吸、相位错开、
 /// 伪随机小动作（歪头/小跳/伸懒腰/点头/挥手感）、说话音节包络，缓入缓出不生硬。
 struct MascotView: View {
@@ -36,11 +37,10 @@ struct MascotView: View {
         var tx = sin(t * 0.83 + 0.55) * size * 0.014 // 重心滞后于倾斜
         var ty = -br * size * 0.004
         var sy = 1 + br * 0.014
-        if working { // 说话音节包络：互质频率叠加，强弱不机械
-            let syl = 0.45 + 0.55 * abs(sin(t * 5.1) * 0.6 + sin(t * 8.3 + 1.7) * 0.4)
-            ty -= syl * size * 0.012
-            rot += sin(t * 1.63 + 0.7) * 2.4
-            sy += sin(t * 7.7) * 0.008 * (0.4 + syl)
+        if working { // 工作打字律动：细碎上下+头轻点，不机械等幅
+            let typeAmp = 0.6 + 0.4 * sin(t * 2.3 + 1.0)
+            ty += abs(sin(t * 10.5)) * size * 0.0045 * typeAmp
+            rot += -2.6 + sin(t * 5.25) * 0.55 * typeAmp // 歪头看屏幕
         } else { // 伪随机小动作：每轮时长/种类/方向都不同
             let cycle = floor(t / 7.0)
             let local = t - cycle * 7.0
@@ -62,9 +62,10 @@ struct MascotView: View {
         // 真图切片层参数：眨眼/嘴巴/手臂，全部裁自同一张真图，绝不重绘
         let blinkP = (t.truncatingRemainder(dividingBy: 3.7)) / 0.22
         let blink = blinkP < 1 ? sin(blinkP * .pi) : 0.0
-        let mouth = working ? 0.35 + 0.4 * abs(sin(t * 6.1)) : 0.08
+        let mouth = 0.08 // 说话张嘴由安卓/通话层驱动；iOS working=思考工作，嘴巴安静
         let armSwing = sin(t * 1.55 + 0.9) * 4.0
         return ZStack {
+          Group {
             if !fullBody {
                 Circle().fill(whiteCircle ? Color.white : Color(red: 0.91, green: 0.91, blue: 0.92))
                     .frame(width: size, height: size)
@@ -93,7 +94,19 @@ struct MascotView: View {
             patch(x: 0.80, y: fullBody ? 0.44 : 0.58, w: 0.20, h: 0.36)
                 .rotationEffect(.degrees(-armSwing), anchor: UnitPoint(x: 0.15, y: 0.05))
                 .offset(x: tx, y: ty + (fullBody ? 0 : size * 0.06))
+          }
+          .opacity(working ? 0 : 1)
+          // 工作状态：小圆圈里戴耳机抱电脑打字（同一毛茸茸形象，只加道具）
+          workingImage
+            .resizable().scaledToFit()
+            .frame(width: size, height: size)
+            .clipShape(Circle())
+            .offset(x: tx, y: ty)
+            .rotationEffect(.degrees(rot), anchor: UnitPoint(x: 0.5, y: 0.92))
+            .scaleEffect(working ? 1 : 0.92, anchor: UnitPoint(x: 0.5, y: 0.92))
+            .opacity(working ? 1 : 0)
         }
+        .animation(.easeInOut(duration: 0.35), value: working)
         .frame(width: size, height: fullBody ? size * 1.22 : size)
         .clipShape(fullBody ? AnyShape(Rectangle()) : AnyShape(Circle()))
     }
@@ -112,6 +125,14 @@ struct MascotView: View {
                     .offset(x: fw * (x + w / 2 - 0.5), y: fh * (y + h / 2 - 0.5))
             )
             .frame(width: fw, height: fh)
+    }
+
+    private var workingImage: Image {
+        if let path = Bundle.main.path(forResource: "mascot_working", ofType: "png"),
+           let ui = UIImage(contentsOfFile: path) {
+            return Image(uiImage: ui)
+        }
+        return mascotImage
     }
 
     private var mascotImage: Image {

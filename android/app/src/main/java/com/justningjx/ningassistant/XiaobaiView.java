@@ -14,7 +14,8 @@ import java.io.InputStream;
 import java.util.Random;
 
 /**
- * 小白动态形象 v0.6.7：真实毛茸茸全身图样子绝对不变，只优化动作自然度。
+ * 小白动态形象 v0.6.8：真实毛茸茸全身图样子绝对不变，按状态像真人来回变。
+ * 闲时全身无道具、聆听侧头、说话张嘴手势、思考歪头、工作(THINKING)小圆圈戴耳机抱电脑打字、开心蹦跳；状态平滑交叉淡入。
  * 缓动曲线+姿态平滑衔接（状态切换不跳变）、呼吸/重心/点头相位错开且周期互质、
  * 随机小动作（歪头看/小跳/伸懒腰/点头/挥手感）、说话律动跟语音节奏（onRangeStart 脉冲）。
  * 全身用 assets/xiaobai.png，圆头像/通话用 assets/xiaobai_call.png（同一形象半身），
@@ -34,7 +35,7 @@ public class XiaobaiView extends FrameLayout {
         return v;
     }
 
-    private static Bitmap fullBmp, callBmp;
+    private static Bitmap fullBmp, callBmp, workBmp;
     private static Bitmap load(Context c, String name) {
         try (InputStream in = c.getAssets().open(name)) {
             return BitmapFactory.decodeStream(in);
@@ -42,6 +43,8 @@ public class XiaobaiView extends FrameLayout {
     }
 
     private final MeshImageView img;
+    private final MeshImageView workImg; // 工作状态：小圆圈戴耳机抱电脑（同一形象）
+    private float workMix = 0f; // 0=闲时全身 1=工作圆圈，平滑过渡
     private final View ring;
     private final TextView badge;
     private State state = State.IDLE;
@@ -76,6 +79,7 @@ public class XiaobaiView extends FrameLayout {
         super(c);
         if (fullBmp == null) fullBmp = load(c, "xiaobai.png");
         if (callBmp == null) callBmp = load(c, "xiaobai_call.png");
+        if (workBmp == null) workBmp = load(c, "xiaobai_working.png");
         ring = new View(c);
         android.graphics.drawable.GradientDrawable rd = new android.graphics.drawable.GradientDrawable();
         rd.setShape(android.graphics.drawable.GradientDrawable.OVAL);
@@ -90,6 +94,13 @@ public class XiaobaiView extends FrameLayout {
         img.setImageBitmap(fullBmp);
         img.setCrop(false);
         addView(img, new LayoutParams(-1, -1));
+        workImg = new MeshImageView(c);
+        workImg.setImageBitmap(workBmp);
+        workImg.setCrop(false);
+        workImg.workingImg = true;
+        workImg.setAlpha(0f);
+        workImg.setVisibility(GONE);
+        addView(workImg, new LayoutParams(-1, -1));
         badge = new TextView(c);
         badge.setTextSize(14); badge.setTextColor(0xFF8A8A8E);
         badge.setVisibility(GONE);
@@ -280,9 +291,13 @@ public class XiaobaiView extends FrameLayout {
                 break;
             }
             case THINKING: {
-                rot += -4.2f + (float) (Math.sin(t * 0.62 + 2.0) * 1.6);    // 歪头思考，慢悠悠
+                rot += -2.6f + (float) (Math.sin(t * 0.62 + 2.0) * 1.4);    // 歪头思考
                 tx += (float) (Math.sin(t * 0.53) * W * 0.01);
                 ty += (float) (Math.sin(t * 1.15 + 1.0) * H * 0.005);
+                // 打字律动：双手交替敲键盘的细碎上下 + 头跟着轻点（不机械等幅）
+                double typeAmp = 0.6 + 0.4 * Math.sin(t * 2.3 + 1.0);
+                ty += (float) (Math.abs(Math.sin(t * 10.5)) * H * 0.0045 * typeAmp);
+                rot += (float) (Math.sin(t * 5.25) * 0.55 * typeAmp);
                 break;
             }
             case TALKING: {
@@ -329,6 +344,18 @@ public class XiaobaiView extends FrameLayout {
         img.legR = (float) Math.max(0, -stepPh) * (state == State.HAPPY ? 1f : 0.35f);
         img.headTilt = (float) (Math.sin(t * 0.83 + 1.3) * 0.4 + (state == State.LISTENING ? 0.7 : state == State.THINKING ? -0.8 : 0));
         img.invalidate();
+        // 工作圆圈平滑进出：THINKING 淡入戴耳机抱电脑，闲时淡出恢复全身无道具
+        workMix = approach(workMix, state == State.THINKING && workBmp != null ? 1f : 0f, dt, 5.5);
+        if (workMix < 0.01f) workMix = state == State.THINKING ? workMix : 0f;
+        workImg.setVisibility(workMix > 0.01f ? VISIBLE : GONE);
+        workImg.setAlpha(workMix);
+        img.setAlpha(1f - workMix);
+        workImg.blink = img.blink; workImg.mouth = 0.08f;
+        workImg.lookX = -0.25f; workImg.lookY = 0.65f; // 眼睛看屏幕/键盘
+        workImg.headTilt = img.headTilt * 0.6f;
+        workImg.typing = state == State.THINKING ? (float) (0.65 + 0.35 * Math.sin(t * 2.3 + 1.0)) : 0f;
+        workImg.typingPhase = t * 10.5;
+        workImg.invalidate();
         // 姿态平滑衔接：状态切换/小动作起落都不跳变；位移比旋转稍慢，带跟随感
         curRot = approach(curRot, rot, dt, 7);
         curTx = approach(curTx, tx, dt, 5.5);
@@ -340,6 +367,11 @@ public class XiaobaiView extends FrameLayout {
         img.setTranslationX(curTx); img.setTranslationY(curTy);
         img.setScaleX(curSx * (2f - pokeScale > 1.12f ? 1.12f : 2f - pokeScale));
         img.setScaleY(curSy * pokeScale);
+        float pop = 0.92f + 0.08f * workMix; // 进工作圆圈轻轻放大落位
+        workImg.setPivotX(W / 2f); workImg.setPivotY(H * 0.92f);
+        workImg.setRotation(curRot);
+        workImg.setTranslationX(curTx); workImg.setTranslationY(curTy);
+        workImg.setScaleX(curSx * pop); workImg.setScaleY(curSy * pop);
     }
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
@@ -358,6 +390,7 @@ public class XiaobaiView extends FrameLayout {
         private Bitmap bmp; private boolean crop = false;
         float blink = 0, mouth = 0, lookX = 0, lookY = 0;
         float armL = 0, armR = 0, wave = 0, waveSwing = 0, legL = 0, legR = 0, headTilt = 0;
+        boolean workingImg = false; float typing = 0; double typingPhase = 0;
         private static final int COLS = 26, ROWS = 34;
         private final float[] verts = new float[(COLS + 1) * (ROWS + 1) * 2];
         private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.FILTER_BITMAP_FLAG);
@@ -379,6 +412,33 @@ public class XiaobaiView extends FrameLayout {
             float scale = crop ? Math.max(vw / bw, vh / bh) : Math.min(vw / bw, vh / bh);
             float dw = bw * scale, dh = bh * scale;
             float ox = (vw - dw) / 2f, oy = (vh - dh) / 2f;
+            if (workingImg) { // 工作图：同一毛茸茸小白戴耳机抱电脑，只动眼/嘴/双手打字
+                int j = 0;
+                for (int r = 0; r <= ROWS; r++) for (int c = 0; c <= COLS; c++) {
+                    double x = (double) c / COLS, y = (double) r / ROWS;
+                    double dx = 0, dy = 0;
+                    dx += headTilt * smoothBand(0.62 - y, 0, 0.35) * 0.008; // 头轻歪
+                    for (int sIdx = 0; sIdx < 2; sIdx++) { // 眨眼+看屏幕
+                        double ex = sIdx == 0 ? 0.475 : 0.625;
+                        double g = gauss(x, y, ex, 0.525, 0.045, 0.04);
+                        dy += (0.525 - y) * blink * 0.85 * g;
+                        dx += lookX * 0.006 * g; dy += lookY * 0.005 * g;
+                    }
+                    double gm = gauss(x, y, 0.555, 0.565, 0.05, 0.03); // 嘴巴微动
+                    dy += mouth * 0.006 * gm;
+                    // 双手打字：左爪/右爪交替上下敲，带一点左右挪
+                    double pawL = gauss(x, y, 0.42, 0.93, 0.13, 0.09);
+                    double pawR = gauss(x, y, 0.64, 0.82, 0.10, 0.13);
+                    dy -= Math.max(0, Math.sin(typingPhase)) * 0.014 * typing * pawL;
+                    dy -= Math.max(0, Math.sin(typingPhase + Math.PI)) * 0.012 * typing * pawR;
+                    dx += Math.sin(typingPhase * 0.5) * 0.006 * typing * pawL;
+                    dx += Math.cos(typingPhase * 0.5 + 1.2) * 0.005 * typing * pawR;
+                    verts[j++] = ox + (float) ((x + dx) * dw);
+                    verts[j++] = oy + (float) ((y + dy) * dh);
+                }
+                canvas.drawBitmapMesh(bmp, COLS, ROWS, verts, 0, null, 0, paint);
+                return;
+            }
             // 特征点（归一化）：全身图 / 通话半身图
             double eyeY = crop ? 0.36 : 0.226, mouthY = crop ? 0.42 : 0.267;
             double shoulderY = crop ? 0.62 : 0.47;

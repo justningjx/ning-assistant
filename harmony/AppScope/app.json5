@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.justningjx.ningassistant",
     "vendor": "justningjx",
-    "versionCode": 22,
-    "versionName": "0.6.7",
+    "versionCode": 23,
+    "versionName": "0.6.8",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }
