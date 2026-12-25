@@ -6,13 +6,13 @@
 <style>
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 :root{--ink:#20242e;--sub:#6b7280;--blue:#3b82f6;--pink:#ffb7c9;--cream:#fff7ec}
-body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:linear-gradient(180deg,#fdf3e7 0%,#eef4ff 45%,#fff 100%);overflow-x:hidden}
+body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:#fff;overflow-x:hidden}
 .blob{position:fixed;border-radius:50%;filter:blur(60px);opacity:.55;z-index:0;pointer-events:none}
 .b1{width:340px;height:340px;background:#ffd9a8;top:-90px;left:-90px}.b2{width:300px;height:300px;background:#bcd6ff;top:32%;right:-110px}.b3{width:260px;height:260px;background:#ffd3df;bottom:-80px;left:12%}
 .wrap{position:relative;z-index:1;max-width:1060px;margin:0 auto;padding:0 20px 70px}
 nav{display:flex;justify-content:space-between;align-items:center;padding:20px 2px}
-.logo{font-weight:800;font-size:20px}.logo i{font-style:normal;background:#fff;border-radius:12px;padding:3px 9px;box-shadow:0 4px 16px rgba(0,0,0,.08);margin-right:8px}
-nav a{color:var(--ink);text-decoration:none;font-size:14px;background:rgba(255,255,255,.75);padding:9px 16px;border-radius:99px;backdrop-filter:blur(8px)}
+.logo{font-weight:800;font-size:20px}.logo i{font-style:normal;margin-right:6px}
+nav a{color:var(--ink);text-decoration:none;font-size:14px;padding:9px 16px;border-radius:99px}
 .hero{text-align:center;padding:26px 0 10px}
 .pill{display:inline-block;background:#fff;border:1px solid #f0e2cf;color:#a06a2c;font-size:13px;font-weight:700;padding:7px 15px;border-radius:99px;box-shadow:0 6px 20px rgba(180,120,40,.12)}
 h1{font-size:clamp(38px,8vw,68px);line-height:1.12;letter-spacing:-.5px;margin:20px 0 14px}
@@ -49,12 +49,12 @@ h1 .hl{background:linear-gradient(92deg,#f59e0b,#ec4899 55%,#3b82f6);-webkit-bac
 h2{text-align:center;font-size:clamp(26px,6vw,38px);margin:72px 0 8px}
 .sub{text-align:center;color:var(--sub);margin-bottom:30px;line-height:1.7}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
-.card{background:rgba(255,255,255,.82);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.9);border-radius:26px;padding:26px;box-shadow:0 18px 40px rgba(90,100,140,.12)}
+.card{background:#fff;border:1px solid #ececf1;border-radius:26px;padding:26px}
 .card .em{font-size:34px}.card h3{margin:12px 0 8px;font-size:18px}.card p{color:var(--sub);line-height:1.75;font-size:14.5px}
 .apps{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;max-width:720px;margin:0 auto}
-.apps span{background:#fff;border-radius:99px;padding:11px 19px;font-weight:700;font-size:15px;box-shadow:0 8px 22px rgba(90,100,140,.13)}
+.apps span{background:#f5f5f7;border-radius:99px;padding:11px 19px;font-weight:700;font-size:15px}
 .steps{max-width:680px;margin:0 auto;display:grid;gap:14px}
-.step{display:flex;gap:16px;background:rgba(255,255,255,.85);border-radius:24px;padding:22px;box-shadow:0 14px 34px rgba(90,100,140,.11)}
+.step{display:flex;gap:16px;background:#fff;border:1px solid #ececf1;border-radius:24px;padding:22px}
 .step b.n{flex:none;width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,#f59e0b,#ec4899);color:#fff;display:grid;place-items:center;font-size:17px}
 .step h3{margin-bottom:6px}.step p{color:var(--sub);line-height:1.75;font-size:14.5px}
 .step code{background:#eef2f8;padding:2px 8px;border-radius:7px;font-size:13px;color:#33507e}
@@ -63,15 +63,35 @@ h2{text-align:center;font-size:clamp(26px,6vw,38px);margin:72px 0 8px}
 footer{text-align:center;color:#9aa3b2;font-size:13px;line-height:2;margin-top:70px}
 footer a{color:#7c879c}
 @media(max-width:560px){.chip{font-size:12px;padding:8px 11px}.c1{left:0}.c2{right:0}.btn{width:100%;justify-content:center}}
+
+.handlogo{width:min(46vw,210px);margin:34px auto 6px;display:block}
+.hero h1{font-weight:700;letter-spacing:0}
+.inline-avatar{display:inline-block;width:1.18em;height:1.18em;border-radius:50%;vertical-align:-0.22em;margin:0 .06em;background:#fdf6ec;box-shadow:inset 0 0 0 1px #f3e7d3;overflow:hidden}
+.inline-avatar svg{width:100%;height:100%;display:block}
+.hero .lead{color:#333;font-size:clamp(16px,4vw,20px)}
+.dl .btn{border-radius:99px}
+.apk{background:#000;box-shadow:none}
+.ipa{border:1.5px solid #d9d9e0;box-shadow:none}
 </style></head><body>
-<div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
 <div class="wrap">
 <nav><div class="logo"><i>🤍</i>小白</div><div style="display:flex;gap:10px"><a href="#features">功能</a><a href="#faq">FAQ</a><a href="#download" style="background:#20242e;color:#fff;font-weight:800">Download 下载</a></div></nav>
 
 <section class="hero">
-<span class="pill">不用注册 · 永久开源免费</span>
-<h1>你的个人 AI 小伙伴<br><span class="hl">小白，陪你办事聊天</span></h1>
-<p class="lead">一只毛茸茸的白色小助手，聊天像朋友，语音实时对话，还能直连你天天用的 App。填一个国内免费模型的 Key 就能跑，一分钱不用花。</p>
+<!-- 蓝色手写体 logo（原创笔画，非商标素材） -->
+<svg class="handlogo" viewBox="0 0 260 120" role="img" aria-label="小白">
+<g fill="none" stroke="#0064e0" stroke-width="13" stroke-linecap="round" stroke-linejoin="round">
+<!-- 小 -->
+<path d="M62 18 C60 44 58 74 52 100 C50 108 58 110 64 102"/>
+<path d="M30 52 C38 62 44 70 46 80"/>
+<path d="M92 50 C86 62 82 72 80 84"/>
+<!-- 白 -->
+<path d="M150 16 C138 34 128 50 118 62"/>
+<path d="M132 44 C158 40 188 38 214 40"/>
+<path d="M140 44 C138 66 136 88 134 104 L212 104 C210 84 209 62 210 42"/>
+<path d="M138 74 C162 71 188 70 210 72"/>
+</g></svg>
+<h1>小白<span class="inline-avatar"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="#fdf6ec"/><ellipse cx="50" cy="58" rx="34" ry="36" fill="#fff"/><ellipse cx="50" cy="46" rx="24" ry="21" fill="#ffe9d2"/><circle cx="41" cy="44" r="3" fill="#26262b"/><circle cx="59" cy="44" r="3" fill="#26262b"/><ellipse cx="33" cy="52" rx="6" ry="4" fill="#ffb7c9"/><ellipse cx="67" cy="52" rx="6" ry="4" fill="#ffb7c9"/><path d="M44 53 Q50 58 56 53" fill="none" stroke="#6b4a3a" stroke-width="2.4" stroke-linecap="round"/></svg></span>，AI 助你<br>办事聊天</h1>
+<p class="lead">不用注册，永久开源免费。填一个国内免费模型的 Key，<br>就能拥有你的个人 AI 小伙伴。</p>
 
 <div class="stage">
 <span class="chip c1">💬 聊天像朋友</span><span class="chip c2">🎙️ 实时语音</span><span class="chip c3">🔓 不用注册</span>
