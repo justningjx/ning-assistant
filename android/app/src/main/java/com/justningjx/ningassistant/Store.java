@@ -124,4 +124,129 @@ public class Store {
         List<String> list=notes(); list.add(text);
         prefs.edit().putString("notes",new JSONArray(list).toString()).apply();
     }
+
+    // ---- 协作项目 ----
+    public static class Contribution {
+        public String partner, emoji, model, text;
+        Contribution(String p,String e,String m,String t){partner=p;emoji=e;model=m;text=t;}
+    }
+    public static class Project {
+        public String id, title, task, mode, status, finalText; public long ts;
+        public List<String> partnerIds=new ArrayList<>();
+        public List<Contribution> contributions=new ArrayList<>();
+        Project(){ id=UUID.randomUUID().toString().substring(0,8); status="待开始"; finalText=""; ts=System.currentTimeMillis(); }
+    }
+    public List<Project> projects(){
+        List<Project> out=new ArrayList<>();
+        try{ JSONArray a=new JSONArray(prefs.getString("projects","[]"));
+            for(int i=0;i<a.length();i++){ JSONObject o=a.getJSONObject(i); Project pr=new Project();
+                pr.id=o.optString("id",pr.id); pr.title=o.optString("title"); pr.task=o.optString("task");
+                pr.mode=o.optString("mode","pipeline"); pr.status=o.optString("status","待开始");
+                pr.finalText=o.optString("finalText"); pr.ts=o.optLong("ts");
+                JSONArray ids=o.optJSONArray("partnerIds");
+                if(ids!=null) for(int j=0;j<ids.length();j++) pr.partnerIds.add(ids.optString(j));
+                JSONArray cs=o.optJSONArray("contributions");
+                if(cs!=null) for(int j=0;j<cs.length();j++){ JSONObject c=cs.getJSONObject(j);
+                    pr.contributions.add(new Contribution(c.optString("partner"),c.optString("emoji"),
+                        c.optString("model"),c.optString("text"))); }
+                out.add(pr); }
+        }catch(Exception ignored){}
+        return out;
+    }
+    public void saveProjects(List<Project> list){
+        try{ JSONArray a=new JSONArray();
+            for(Project pr:list){ JSONObject o=new JSONObject().put("id",pr.id).put("title",pr.title)
+                .put("task",pr.task).put("mode",pr.mode).put("status",pr.status)
+                .put("finalText",pr.finalText).put("ts",pr.ts)
+                .put("partnerIds",new JSONArray(pr.partnerIds));
+                JSONArray cs=new JSONArray();
+                for(Contribution c:pr.contributions) cs.put(new JSONObject().put("partner",c.partner)
+                    .put("emoji",c.emoji).put("model",c.model).put("text",c.text));
+                o.put("contributions",cs); a.put(o); }
+            prefs.edit().putString("projects",a.toString()).apply();
+        }catch(Exception ignored){}
+    }
+    public void upsertProject(Project pr){
+        List<Project> list=projects(); boolean found=false;
+        for(int i=0;i<list.size();i++) if(list.get(i).id.equals(pr.id)){ list.set(i,pr); found=true; }
+        if(!found) list.add(0,pr);
+        saveProjects(list);
+    }
+    public void deleteProject(String id){
+        List<Project> list=projects();
+        for(int i=list.size()-1;i>=0;i--) if(list.get(i).id.equals(id)) list.remove(i);
+        saveProjects(list);
+    }
+
+    // ---- 点子 ----
+    public static class Idea {
+        public String id, title, desc, status; public long ts;
+        Idea(String t,String d){ id=UUID.randomUUID().toString().substring(0,8); title=t; desc=d;
+            status="new"; ts=System.currentTimeMillis(); }
+    }
+    public List<Idea> ideas(){
+        List<Idea> out=new ArrayList<>();
+        try{ JSONArray a=new JSONArray(prefs.getString("ideas","[]"));
+            for(int i=0;i<a.length();i++){ JSONObject o=a.getJSONObject(i);
+                Idea it=new Idea(o.optString("title"),o.optString("desc"));
+                it.id=o.optString("id",it.id); it.status=o.optString("status","new"); it.ts=o.optLong("ts");
+                out.add(it); }
+        }catch(Exception ignored){}
+        return out;
+    }
+    public void saveIdeas(List<Idea> list){
+        try{ JSONArray a=new JSONArray();
+            for(Idea it:list) a.put(new JSONObject().put("id",it.id).put("title",it.title)
+                .put("desc",it.desc).put("status",it.status).put("ts",it.ts));
+            prefs.edit().putString("ideas",a.toString()).apply();
+        }catch(Exception ignored){}
+    }
+    public void addIdea(String title,String desc){
+        List<Idea> list=ideas(); list.add(0,new Idea(title,desc)); saveIdeas(list);
+    }
+
+    // ---- 动态 Feed ----
+    public static class FeedItem {
+        public String id, icon, title, body; public long ts;
+        FeedItem(String i,String t,String b){ id=UUID.randomUUID().toString().substring(0,8);
+            icon=i; title=t; body=b; ts=System.currentTimeMillis(); }
+    }
+    public List<FeedItem> feed(){
+        List<FeedItem> out=new ArrayList<>();
+        try{ JSONArray a=new JSONArray(prefs.getString("feed","[]"));
+            for(int i=0;i<a.length();i++){ JSONObject o=a.getJSONObject(i);
+                FeedItem f=new FeedItem(o.optString("icon","📰"),o.optString("title"),o.optString("body"));
+                f.id=o.optString("id",f.id); f.ts=o.optLong("ts"); out.add(f); }
+        }catch(Exception ignored){}
+        if(out.isEmpty()){
+            out.add(new FeedItem("🌟","欢迎来到 Ning","这里是你的动态：晨间简报、协作项目完成、伙伴留言都会出现在这里。去「伙伴」页创建属于你的多个 Ning，让他们互相沟通、协作办公吧。"));
+            saveFeed(out);
+        }
+        return out;
+    }
+    public void saveFeed(List<FeedItem> list){
+        try{ JSONArray a=new JSONArray();
+            for(FeedItem f:list) a.put(new JSONObject().put("id",f.id).put("icon",f.icon)
+                .put("title",f.title).put("body",f.body).put("ts",f.ts));
+            prefs.edit().putString("feed",a.toString()).apply();
+        }catch(Exception ignored){}
+    }
+    public void addFeed(String icon,String title,String body){
+        List<FeedItem> list=feed(); list.add(0,new FeedItem(icon,title,body));
+        if(list.size()>100) list=new ArrayList<>(list.subList(0,100));
+        saveFeed(list);
+    }
+
+    // ---- 侧边栏排序 ----
+    public List<String> sidebarOrder(){
+        String raw=prefs.getString("sidebar_order","");
+        List<String> out=new ArrayList<>();
+        if(!raw.isEmpty()) for(String s:raw.split(",")) if(!s.isEmpty()) out.add(s);
+        return out;
+    }
+    public void saveSidebarOrder(List<String> order){
+        StringBuilder sb=new StringBuilder();
+        for(String s:order){ if(sb.length()>0) sb.append(","); sb.append(s); }
+        prefs.edit().putString("sidebar_order",sb.toString()).apply();
+    }
 }
