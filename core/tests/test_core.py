@@ -5,6 +5,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from ning.assistant import Assistant, default_assistant, load_assistant
 from ning.providers import (PROVIDERS, ChatClient, auth_header,
                             clean_key, friendly_error, pref_key)
+from ning.stt import (pick_provider, endpoint, build_multipart,
+                      gemini_body, parse_transcript, STT_MODELS)
 from ning.memory import Memory, MAIN
 from ning.agent import run_agent, system_prompt, parse_options, parse_tool, strip_protocol
 from ning import tools as toolmod
@@ -267,3 +269,44 @@ class TestKeyConfig(unittest.TestCase):
         self.assertIn("Key 无效", friendly_error("硅基流动", 401, "Token is invalid"))
         self.assertIn("模型不存在", friendly_error("Groq", 404))
         self.assertIn("限流", friendly_error("Gemini", 429))
+
+
+class TestStt(unittest.TestCase):
+    def test_pick_provider(self):
+        keys = {"siliconflow": "sk-a", "groq": "gsk-b"}
+        self.assertEqual(pick_provider("groq", keys), "groq")
+        self.assertEqual(pick_provider("openrouter", keys), "siliconflow")
+        self.assertEqual(pick_provider("mock", {"gemini": "k"}), "gemini")
+        self.assertIsNone(pick_provider("mock", {}))
+        self.assertIsNone(pick_provider("siliconflow", {"siliconflow": "  "}))
+
+    def test_endpoints_and_models(self):
+        self.assertEqual(endpoint("siliconflow"),
+                         "https://api.siliconflow.cn/v1/audio/transcriptions")
+        self.assertEqual(endpoint("groq"),
+                         "https://api.groq.com/openai/v1/audio/transcriptions")
+        self.assertEqual(STT_MODELS["siliconflow"], "FunAudioLLM/SenseVoiceSmall")
+        self.assertEqual(STT_MODELS["groq"], "whisper-large-v3-turbo")
+
+    def test_multipart_construction(self):
+        body, ctype = build_multipart("siliconflow", b"AUDIOBYTES", "BOUND")
+        self.assertIn("multipart/form-data; boundary=BOUND", ctype)
+        self.assertIn(b'name="model"', body)
+        self.assertIn(b"FunAudioLLM/SenseVoiceSmall", body)
+        self.assertIn(b'filename="voice.m4a"', body)
+        self.assertIn(b"AUDIOBYTES", body)
+        self.assertTrue(body.endswith(b"--BOUND--\r\n"))
+        gbody, _ = build_multipart("groq", b"X" * 10, "B")
+        self.assertIn(b"whisper-large-v3-turbo", gbody)
+        self.assertIn(b'name="language"', gbody)
+
+    def test_gemini_body_and_parse(self):
+        body = gemini_body(b"abc")
+        part = body["contents"][0]["parts"][1]["inline_data"]
+        self.assertEqual(part["mime_type"], "audio/mp4")
+        self.assertEqual(part["data"], "YWJj")
+        payload = {"candidates": [{"content": {"parts": [{"text": "你好"}]}}]}
+        self.assertEqual(parse_transcript("gemini", payload), "你好")
+        self.assertEqual(parse_transcript("siliconflow", {"text": " 章丘天气 "}),
+                         "章丘天气")
+        self.assertEqual(parse_transcript("groq", {}), "")

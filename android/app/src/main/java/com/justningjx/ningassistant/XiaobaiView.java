@@ -17,8 +17,8 @@ import java.util.Random;
 
 /**
  * 小白动态形象：用户提供的白色毛茸茸胖圆脸形象（透明底抠图，assets/xiaobai.png）。
- * 状态：待机呼吸/眨眼感浮动、思考倾斜+点点、说话弹跳、开心蹦跳、久置打瞌睡 Zzz；
- * 互动：点戳压扁回弹+爱心+气泡台词，可拖动松手弹簧落位，长按回调。
+ * 状态：待机呼吸/眨眼感浮动、思考倾斜+点点、说话弹跳、开心蹦跳、久置打瞌睡（月亮标记）；
+ * 互动：点戳压扁回弹+爱心/星光（不出文字，台词交给上层用语音说），可拖动松手弹簧落位，长按回调。
  */
 public class XiaobaiView extends FrameLayout {
     public enum State { IDLE, THINKING, TALKING, HAPPY, SLEEPY }
@@ -49,7 +49,7 @@ public class XiaobaiView extends FrameLayout {
 
     private final ImageView img;
     private final View ring;
-    private final TextView bubble, badge;
+    private final TextView badge;
     private State state=State.IDLE;
     private boolean animate=true, draggable=false;
     private Listener listener;
@@ -83,18 +83,6 @@ public class XiaobaiView extends FrameLayout {
         img.setImageBitmap(full(c));
         img.setScaleType(ImageView.ScaleType.FIT_CENTER);
         addView(img,new LayoutParams(-1,-1));
-        bubble=new TextView(c);
-        bubble.setTextSize(12); bubble.setTextColor(0xFF111111);
-        android.graphics.drawable.GradientDrawable bb=new android.graphics.drawable.GradientDrawable();
-        bb.setColor(0xF2F5F5F7); bb.setCornerRadius(dp(14));
-        bb.setStroke(Math.max(1,dp(1)),0xFFE8E8EA);
-        bubble.setBackground(bb);
-        bubble.setMaxWidth(dp(150));
-        bubble.setPadding(dp(11),dp(6),dp(11),dp(6));
-        bubble.setVisibility(GONE);
-        LayoutParams bp=new LayoutParams(-2,-2);
-        bp.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
-        addView(bubble,bp);
         badge=new TextView(c);
         badge.setTextSize(14); badge.setTextColor(0xFF8A8A8E);
         badge.setVisibility(GONE);
@@ -157,7 +145,7 @@ public class XiaobaiView extends FrameLayout {
     private void updateBadge(){
         switch(state){
             case THINKING: badge.setText("···"); badge.setVisibility(VISIBLE); break;
-            case SLEEPY: badge.setTextSize(12); badge.setTextColor(0xFFB0B0B6); badge.setText("z z"); badge.setVisibility(VISIBLE); break;
+            case SLEEPY: badge.setTextSize(12); badge.setTextColor(0xFFB0B0B6); badge.setText("\u263E"); badge.setVisibility(VISIBLE); break;
             case HAPPY: badge.setTextSize(15); badge.setTextColor(0xFFF28BA8); badge.setText("♥"); badge.setVisibility(VISIBLE); break;
             default: badge.setVisibility(GONE);
         }
@@ -165,13 +153,12 @@ public class XiaobaiView extends FrameLayout {
     public void poke(){
         lastInteract=System.currentTimeMillis();
         String phrase=PHRASES[rnd.nextInt(PHRASES.length)];
-        bubble.setText(phrase); bubble.setVisibility(VISIBLE);
-        badge.setTextSize(15); badge.setTextColor(0xFFF28BA8); badge.setText(rnd.nextBoolean()?"♥":"✦"); badge.setVisibility(VISIBLE);
-        state=State.HAPPY; stateSince=System.currentTimeMillis();
+        // 互动不出字：只有爱心/星光视觉，台词由上层用语音说出来
+        badge.setTextSize(17); badge.setTextColor(0xFFF28BA8); badge.setText(rnd.nextBoolean()?"♥":"✦"); badge.setVisibility(VISIBLE);
+        state=State.TALKING; stateSince=System.currentTimeMillis();
         handler.postDelayed(new Runnable(){ public void run(){
-            bubble.setVisibility(GONE);
-            if(state==State.HAPPY){ state=State.IDLE; updateBadge(); }
-        }},2200);
+            if(state==State.TALKING){ state=State.HAPPY; stateSince=System.currentTimeMillis(); updateBadge(); }
+        }},1600);
         if(listener!=null) listener.onPoke(phrase);
     }
     private void springHome(){
@@ -206,7 +193,7 @@ public class XiaobaiView extends FrameLayout {
                 double e=(now-stateSince)/1000.0;
                 transY=-(float)(Math.abs(Math.sin(e*6))*dp(10)*Math.max(0,1-e/1.6));
                 rot=(float)(Math.sin(e*6)*4);
-                if(e>1.8 && bubble.getVisibility()!=VISIBLE){ state=State.IDLE; updateBadge(); }
+                if(e>1.8){ state=State.IDLE; updateBadge(); }
                 break;
             }
             case SLEEPY:

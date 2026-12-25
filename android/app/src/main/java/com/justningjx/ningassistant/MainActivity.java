@@ -19,6 +19,10 @@ import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.media.MediaRecorder;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
@@ -48,7 +52,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * 小白 v0.4.2 —— 单个助手，界面与 Muse App 一致：
+ * 小白 v0.4.3 —— 单个助手，界面与 Muse App 一致：
  * 主聊天 / 动态 / 点子 / 目标 / 小白互联功能，更多：资源库 / 连接器 / 创建空间，旁聊。
  * 连接器直连微信/淘宝/京东/美团/支付宝/小红书/抖音/快手/微博/汽水音乐。
  * 体验与架构为原创高仿实现，大脑是用户自选的免费大模型。
@@ -62,7 +66,10 @@ public class MainActivity extends Activity {
     String chatDraft = "";
     boolean reorderMode = false;
     final ExecutorService io = Executors.newCachedThreadPool();
-    TextToSpeech tts; boolean ttsOn = false;
+    TextToSpeech tts; boolean ttsOn = false, ttsReady = false, ttsChineseOk = false;
+    MediaRecorder recorder; File recordFile; long recordStartMs; boolean recording=false;
+    Button callMicBtn; Boolean pendingVoiceForCall=null;
+    final Handler uiHandler=new Handler(Looper.getMainLooper());
     String pendingImageBase64 = null; Bitmap pendingBitmap = null;
     // 当前会话（主聊天或旁聊）
     Store.Conversation conv;
@@ -168,11 +175,22 @@ public class MainActivity extends Activity {
         m.setAnimate(store.prefs.getBoolean("mascot_animate",true));
         m.setDraggable(draggable);
         m.setListener(new XiaobaiView.Listener(){
-            public void onPoke(String phrase){}
-            public void onLongPress(){ toast("我是小白，去设置里可以换我的模型"); }
+            public void onPoke(String phrase){ speakPhrase(phrase); }
+            public void onLongPress(){ if(!callActive) showVoiceCall(); }
         });
         m.setLayoutParams(new LinearLayout.LayoutParams(dp(wDp),dp(hDp)));
         return m;
+    }
+    /** 点小白互动：不出字，直接语音说话（受「声音和虚拟形象」里开关控制）。 */
+    void speakPhrase(String phrase){
+        if(!store.prefs.getBoolean("mascot_voice",true)) return;
+        if(tts==null || !ttsReady) return; // TTS 不可用时只做动画，不出文字
+        try{
+            tts.setLanguage(new Locale("zh","CN"));
+            tts.setPitch(1.15f);
+            tts.setSpeechRate(store.prefs.getFloat("tts_rate",1.0f));
+            tts.speak(phrase,TextToSpeech.QUEUE_FLUSH,null,"xiaobai-poke");
+        }catch(Exception ignored){}
     }
     /** 底部五页签（与截图一致）：主聊天 / 动态 / 点子 / 目标 / 互联。 */
     View bottomTabs(String active){
@@ -240,9 +258,24 @@ public class MainActivity extends Activity {
         if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+        ttsOn = store.prefs.getBoolean("tts_on",false);
         tts = new TextToSpeech(this, status -> {
-            if(status==TextToSpeech.SUCCESS){ tts.setLanguage(Locale.CHINA);
-                tts.setSpeechRate(store.prefs.getFloat("tts_rate",1.0f)); }
+            if(status==TextToSpeech.SUCCESS){ ttsReady=true;
+                int lang=tts.setLanguage(new Locale("zh","CN"));
+                ttsChineseOk = lang!=TextToSpeech.LANG_MISSING_DATA
+                    && lang!=TextToSpeech.LANG_NOT_SUPPORTED;
+                tts.setPitch(1.15f);
+                tts.setSpeechRate(store.prefs.getFloat("tts_rate",1.0f));
+                tts.setOnUtteranceProgressListener(new UtteranceProgressListener(){
+                    public void onStart(String id){}
+                    public void onError(String id){}
+                    public void onDone(String id){
+                        // 语音通话循环：小白说完自动接着听你说
+                        if("xiaobai-call".equals(id) && callActive)
+                            runOnUiThread(()->{ if(callActive) startVoice(true); });
+                    }
+                });
+            }
         });
         FrameLayout root=new FrameLayout(this); root.setBackgroundColor(BG);
         content=new FrameLayout(this);
@@ -418,10 +451,12 @@ public class MainActivity extends Activity {
     void setWorkStatus(String activity){
         if(headerNamePill==null) return;
         if(activity==null || activity.isEmpty()){
+            headerNamePill.setSingleLine(true); headerNamePill.setMaxLines(1);
             headerNamePill.setText(headerBaseName);
             headerNamePill.setTextSize(14);
             headerNamePill.setPadding(dp(14),dp(3),dp(14),dp(3));
         } else {
+            headerNamePill.setSingleLine(false); headerNamePill.setMaxLines(2);
             headerNamePill.setText(headerBaseName+"\n"+activity);
             headerNamePill.setTextSize(12.5f);
             headerNamePill.setLineSpacing(dp(1),1f);
@@ -469,7 +504,7 @@ public class MainActivity extends Activity {
         headerNamePill=namePill;
         namePill.setSingleLine(true);
         namePill.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        namePill.setMaxWidth(dp(180));
+        namePill.setMaxWidth(dp(210));
         namePill.setGravity(Gravity.CENTER);
         GradientDrawable pillBg=round(BG,16);
         pillBg.setStroke(Math.max(1,dp(1)),LINE);
@@ -477,7 +512,7 @@ public class MainActivity extends Activity {
         namePill.setPadding(dp(14),dp(3),dp(14),dp(3));
         namePill.setElevation(dp(2));
         LinearLayout.LayoutParams nlp=new LinearLayout.LayoutParams(-2,-2);
-        nlp.gravity=Gravity.CENTER_HORIZONTAL; nlp.topMargin=-dp(9);
+        nlp.gravity=Gravity.CENTER_HORIZONTAL; nlp.topMargin=dp(2);
         center.addView(namePill,nlp);
         header.addView(center,new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout rightPill=new LinearLayout(this); rightPill.setGravity(Gravity.CENTER_VERTICAL);
@@ -641,7 +676,7 @@ public class MainActivity extends Activity {
                 dialog.dismiss();
                 if(idx==0) pickImage();
                 else if(idx==1) pickFile();
-                else if(idx==2){ ttsOn=!ttsOn; if(!ttsOn && tts!=null) tts.stop();
+                else if(idx==2){ ttsOn=!ttsOn; store.prefs.edit().putBoolean("tts_on",ttsOn).apply(); if(!ttsOn && tts!=null) tts.stop();
                     toast(ttsOn?"朗读已开启":"朗读已关闭"); }
                 else if(idx==3) showVoiceCall();
                 else navigate("gift");
@@ -822,13 +857,13 @@ public class MainActivity extends Activity {
         cmp.topMargin=dp(26);
         root.addView(callMascot,cmp);
         LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.CENTER);
-        Button mic=btn("说话",PRIMARY,ON_PRIMARY); mic.setTextSize(17);
+        Button mic=btn("说话",PRIMARY,ON_PRIMARY); callMicBtn=mic; mic.setTextSize(17);
         mic.setPadding(dp(26),dp(14),dp(26),dp(14));
         mic.setOnClickListener(v->startVoice(true));
         Button end=btn("挂断",0xFFDC2626,0xFFFFFFFF); end.setTextSize(17);
         end.setPadding(dp(26),dp(14),dp(26),dp(14));
         end.setOnClickListener(v->{
-            callActive=false;
+            callActive=false; stopRecordingQuiet();
             if(tts!=null) tts.stop();
             conv=store.conversation("main"); showChat();
         });
@@ -836,7 +871,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(-2,-2); ep.leftMargin=dp(16);
         row.addView(end,ep);
         root.addView(row,lp(-1,-2,34));
-        root.addView(tv("通话内容会记在主聊天里。语音识别依赖手机系统服务。",13,SUB,false),lp(-1,-2,16));
+        root.addView(tv("通话内容会记在主聊天里。手机没有系统语音识别时，录音会发送给你配置的免费模型服务商（硅基流动/Groq/Gemini）转成文字。",13,SUB,false),lp(-1,-2,16));
         setPage("call",root);
     }
     void callTurn(String text){
@@ -853,7 +888,10 @@ public class MainActivity extends Activity {
                     if(!callActive) return;
                     if(callStatus!=null) callStatus.setText("小白："+display);
                     setMascotState(XiaobaiView.State.TALKING);
-                    if(tts!=null) tts.speak(display,TextToSpeech.QUEUE_FLUSH,null,"xiaobai-call");
+                    if(tts!=null && ttsReady && ttsChineseOk)
+                        tts.speak(display,TextToSpeech.QUEUE_FLUSH,null,"xiaobai-call");
+                    else if(callStatus!=null)
+                        callStatus.setText("小白："+display+"\n（这台手机没有可用的中文朗读语音，装一个 TTS 引擎或在系统设置里启用后就能听小白说话；点「说话」可继续聊）");
                 });
             }catch(Exception e){
                 runOnUiThread(()->{ if(callStatus!=null) callStatus.setText("出错了："+e.getMessage()); });
@@ -1712,7 +1750,7 @@ public class MainActivity extends Activity {
         settingsGroup(col,new String[][]{
             {"logout","退出","logout","清除连接器会话与 Key，回到演示模式"},
         });
-        col.addView(tv("小白 v0.4.2 · 大脑是你自选的免费大模型",12,SUB,false),lp(-1,-2,10));
+        col.addView(tv("小白 v0.4.3 · 大脑是你自选的免费大模型",12,SUB,false),lp(-1,-2,10));
         setPage("settings",settingsShell("设置",col,true));
     }
     LinearLayout subCol(String desc){
@@ -1930,13 +1968,26 @@ public class MainActivity extends Activity {
                 LinearLayout head=new LinearLayout(this); head.setGravity(Gravity.CENTER);
                 head.addView(makeMascot(110,134,true));
                 card.addView(head);
-                card.addView(tv("点它、拖它试试。工作时顶栏头像下会显示小白正在做什么。",13,SUB,false),lp(-1,-2,8));
+                card.addView(tv("点它，它会直接开口说话（不出字）；长按它进入语音通话。工作时顶栏头像下会显示小白正在做什么。",13,SUB,false),lp(-1,-2,8));
+                card.addView(tv(ttsReady && ttsChineseOk
+                    ? "朗读语音：可用（中文）"
+                    : "朗读语音：这台手机没有可用的中文 TTS，小白暂时只能动、不能出声。可在系统设置里启用/安装语音合成引擎（如华为/讯飞语音）后再试。",
+                    13, ttsReady && ttsChineseOk ? SUB : 0xFFB45309, false),lp(-1,-2,8));
+                card.addView(tv("语音输入：手机有系统识别就直接用；没有（如华为无谷歌服务）会自动录音，用你配置的硅基流动/Groq/Gemini 免费 Key 转成文字，录音只发给该服务商。",13,SUB,false),lp(-1,-2,8));
                 CheckBox ttsBox=new CheckBox(this);
                 ttsBox.setText("朗读小白的回复"); ttsBox.setTextColor(TEXT); ttsBox.setTextSize(15);
                 ttsBox.setChecked(ttsOn);
                 ttsBox.setOnCheckedChangeListener((v,checked)->{
-                    ttsOn=checked; if(!checked && tts!=null) tts.stop();
+                    ttsOn=checked; store.prefs.edit().putBoolean("tts_on",checked).apply();
+                    if(!checked && tts!=null) tts.stop();
                 });
+                CheckBox mascotVoiceBox=new CheckBox(this);
+                mascotVoiceBox.setText("点小白时语音互动（不出字，直接说话）");
+                mascotVoiceBox.setTextColor(TEXT); mascotVoiceBox.setTextSize(15);
+                mascotVoiceBox.setChecked(store.prefs.getBoolean("mascot_voice",true));
+                mascotVoiceBox.setOnCheckedChangeListener((v,checked)->
+                    store.prefs.edit().putBoolean("mascot_voice",checked).apply());
+                card.addView(mascotVoiceBox,lp(-1,-2,8));
                 card.addView(ttsBox,lp(-1,-2,12));
                 card.addView(tv("朗读语速",14,SUB,true),lp(-1,-2,14));
                 LinearLayout rateRow=new LinearLayout(this);
@@ -2218,7 +2269,7 @@ public class MainActivity extends Activity {
             ed.apply(); toast("API 配置已保存（仅存本地）");
         });
         col.addView(saveApi,lp(-1,-2,16));
-        col.addView(tv("关于：小白 v0.4.2。单个助手，界面与 Muse 一致（主聊天/动态/点子/目标/小白互联功能，更多：资源库/连接器/创建空间，旁聊），"
+        col.addView(tv("关于：小白 v0.4.3。单个助手，界面与 Muse 一致（主聊天/动态/点子/目标/小白互联功能，更多：资源库/连接器/创建空间，旁聊），"
             +"连接器直连微信/淘宝/京东/美团/支付宝/小红书/抖音/快手/微博/汽水音乐。"
             +"体验与架构为原创高仿实现，大脑是你自选的免费大模型。没填 Key 时把模型改成「演示模式」可先体验全部流程。",13,SUB,false),lp(-1,-2,16));
         setPage("settings",settingsShell("模型配置",col,false));
@@ -2226,49 +2277,140 @@ public class MainActivity extends Activity {
 
     // ================= 语音与附件 =================
     void startVoice(final boolean forCall){
+        if(recording){ stopRecordingAndTranscribe(forCall); return; }
         if(Build.VERSION.SDK_INT>=23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED){
+            pendingVoiceForCall=forCall;
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},2);
-            toast("请先允许录音权限，再点麦克风");
+            toast("请先允许录音权限");
             return;
         }
-        if(!SpeechRecognizer.isRecognitionAvailable(this)){
-            toast("这台手机没有可用的语音识别服务");
-            if(forCall && callStatus!=null)
-                callStatus.setText("这台手机没有可用的语音识别服务（华为无谷歌服务时常见）");
-            return;
+        if(SpeechRecognizer.isRecognitionAvailable(this)) startSystemVoice(forCall,false);
+        else startRecording(forCall);
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] perms,int[] results){
+        super.onRequestPermissionsResult(code,perms,results);
+        if(code==2 && pendingVoiceForCall!=null){
+            boolean forCall=pendingVoiceForCall; pendingVoiceForCall=null;
+            if(results.length>0 && results[0]==PackageManager.PERMISSION_GRANTED) startVoice(forCall);
+            else toast("没有录音权限，语音用不了。可以在系统设置里给小白开麦克风权限。");
         }
+    }
+    void startSystemVoice(final boolean forCall, final boolean retried){
         if(forCall && callStatus!=null) callStatus.setText("请说话…");
+        else toast("请说话…");
         SpeechRecognizer sr=SpeechRecognizer.createSpeechRecognizer(this);
         Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"zh-CN");
         sr.setRecognitionListener(new RecognitionListener(){
-            public void onReadyForSpeech(Bundle p){ if(!forCall) toast("请说话…"); }
+            public void onReadyForSpeech(Bundle p){}
             public void onBeginningOfSpeech(){}
             public void onRmsChanged(float v){}
             public void onBufferReceived(byte[] b){}
             public void onEndOfSpeech(){}
             public void onError(int e){
-                toast("语音识别失败（"+e+"），再试一次");
-                if(forCall && callStatus!=null) callStatus.setText("没听清，再点麦克风试一次");
                 sr.destroy();
+                // 系统识别不可用/出错时自动改走录音+云端转文字
+                if(!retried){ startRecording(forCall); }
+                else {
+                    toast("没听清，再点麦克风试一次");
+                    if(forCall && callStatus!=null) callStatus.setText("没听清，再点「说话」试一次");
+                }
             }
             public void onResults(Bundle results){
                 ArrayList<String> texts=results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                if(texts!=null && !texts.isEmpty()){
-                    if(forCall && callActive) callTurn(texts.get(0));
-                    else if(chatInput!=null){
-                        chatInput.setText(texts.get(0));
-                        chatInput.setSelection(chatInput.getText().length());
-                    }
-                }
+                if(texts!=null && !texts.isEmpty() && !texts.get(0).trim().isEmpty())
+                    onVoiceText(forCall,texts.get(0).trim());
+                else if(forCall && callStatus!=null) callStatus.setText("没听清，再点「说话」试一次");
                 sr.destroy();
             }
             public void onPartialResults(Bundle p){}
             public void onEvent(int t,Bundle p){}
         });
-        sr.startListening(i);
+        try{ sr.startListening(i); }
+        catch(Exception e){ sr.destroy(); startRecording(forCall); }
+    }
+    void onVoiceText(boolean forCall,String text){
+        if(forCall && callActive) callTurn(text);
+        else if(chatInput!=null){
+            chatInput.setText(text);
+            chatInput.setSelection(chatInput.getText().length());
+        }
+    }
+    /** 无系统语音识别时：应用内录音（m4a），再用免费服务商 Key 云端转文字。 */
+    void startRecording(final boolean forCall){
+        if(!SttClient.hasUsableKey(store)){
+            String hint=SttClient.noKeyHint(store);
+            toast(hint);
+            if(forCall && callStatus!=null) callStatus.setText(hint);
+            return;
+        }
+        try{
+            recordFile=new File(getCacheDir(),"voice.m4a");
+            recorder=new MediaRecorder();
+            recorder.setAudioSource(MediaRecorder.AudioSource.MIC);
+            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
+            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
+            recorder.setAudioSamplingRate(16000);
+            recorder.setAudioChannels(1);
+            recorder.setAudioEncodingBitRate(64000);
+            recorder.setOutputFile(recordFile.getAbsolutePath());
+            recorder.prepare(); recorder.start();
+            recording=true; recordStartMs=System.currentTimeMillis();
+            if(forCall){
+                if(callMicBtn!=null) callMicBtn.setText("说完了");
+                if(callStatus!=null) callStatus.setText("正在录音…说完点「说完了」");
+            } else toast("正在录音…说完再点一次麦克风");
+            uiHandler.postDelayed(new Runnable(){ public void run(){
+                if(!recording) return;
+                long sec=(System.currentTimeMillis()-recordStartMs)/1000;
+                int amp=0; try{ amp=recorder==null?0:recorder.getMaxAmplitude(); }catch(Exception ignored){}
+                int bars=Math.min(10,amp/3000);
+                StringBuilder wave=new StringBuilder();
+                for(int k=0;k<10;k++) wave.append(k<bars?"▮":"▯");
+                if(forCall && callStatus!=null)
+                    callStatus.setText("正在录音 "+sec+" 秒 "+wave+"\n说完点「说完了」");
+                if(sec>=60){ stopRecordingAndTranscribe(forCall); return; }
+                uiHandler.postDelayed(this,300);
+            }},300);
+        }catch(Exception e){
+            recording=false; stopRecordingQuiet();
+            toast("录音启动失败：检查麦克风权限，或重启小白再试。");
+            if(forCall && callStatus!=null) callStatus.setText("录音启动失败，检查麦克风权限后重试。");
+        }
+    }
+    void stopRecordingQuiet(){
+        if(recorder!=null){
+            try{ recorder.stop(); }catch(Exception ignored){}
+            try{ recorder.release(); }catch(Exception ignored){}
+            recorder=null;
+        }
+        recording=false;
+        if(callMicBtn!=null) callMicBtn.setText("说话");
+    }
+    void stopRecordingAndTranscribe(final boolean forCall){
+        long dur=System.currentTimeMillis()-recordStartMs;
+        stopRecordingQuiet();
+        if(dur<800){
+            toast("录音太短了，说完整一句话再点「说完了」。");
+            if(forCall && callStatus!=null) callStatus.setText("录音太短了，再点「说话」说完整一句话。");
+            return;
+        }
+        if(forCall && callStatus!=null) callStatus.setText("正在把语音转成文字…");
+        else toast("正在把语音转成文字…");
+        final File audio=recordFile;
+        io.execute(()->{
+            try{
+                String text=SttClient.transcribe(store,audio);
+                runOnUiThread(()->onVoiceText(forCall,text));
+            }catch(Exception e){
+                runOnUiThread(()->{
+                    toast(e.getMessage());
+                    if(forCall && callStatus!=null) callStatus.setText(e.getMessage());
+                });
+            }
+        });
     }
     void pickImage(){
         Intent i=new Intent(Intent.ACTION_GET_CONTENT);
