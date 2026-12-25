@@ -1288,7 +1288,7 @@ public class MainActivity extends Activity {
         callLayer.removeAllViews();
         // v0.6.2：展开时通话层用不透明背景盖住聊天内容，绝不与空状态/顶栏文字重叠；
         // 收起时透明，只留小头像+胶囊悬浮。展开层吃掉触摸，避免误点背景。
-        callLayer.setBackgroundColor(callExpanded?0xFFFFFFFF:0x00000000); // v0.7.11 通话所有背景白色，不要圆圈/灰底
+        callLayer.setBackgroundColor(callExpanded?0xB8FFFFFF:0x00000000); // v0.7.12 照 Ning 对比：半透明白，背景聊天可见
         callLayer.setClickable(false);
         // v0.6.2 单头像：通话展开时隐藏顶栏小头像，只剩放大的同一个头像，不重叠
         if(headerMascot!=null) headerMascot.setVisibility(callExpanded?View.INVISIBLE:View.VISIBLE);
@@ -1296,14 +1296,14 @@ public class MainActivity extends Activity {
             ((View)headerNamePill.getParent()).setVisibility(callExpanded?View.INVISIBLE:View.VISIBLE);
         // v0.6.3 通话参考图：中间大圆头像（白色圆底毛绒半身），只剩一个不重叠
         int screenDp=(int)(getResources().getDisplayMetrics().widthPixels/getResources().getDisplayMetrics().density);
-        int mascotW=callExpanded?Math.min(184,Math.round(screenDp*0.46f)):72, mascotH=mascotW; // v0.7.1 头像缩小居中（约屏宽46%），不遮挡气泡
+        int mascotW=callExpanded?Math.min(200,Math.round(screenDp*0.52f)):72, mascotH=mascotW; // v0.7.12 照 Ning：白色大圆头像约屏宽52%
         LinearLayout center=new LinearLayout(this); center.setOrientation(LinearLayout.VERTICAL);
         center.setGravity(Gravity.CENTER_HORIZONTAL);
         callMascot=makeMascot(mascotW,mascotH,false);
         callMascot.setCircleAvatar(true);
-        callMascot.setCallWhite(true); // v0.7.11 纯白背景、无圆圈、无底层灰圆
+        callMascot.setCircleWhite(true); // v0.7.12 照 Ning：白色圆头像，圆圈不动只有小白动
         callMascot.setListener(new XiaobaiView.Listener(){
-            public void onPoke(String phrase){ interruptCall(); } // 点小白打断
+            public void onPoke(String phrase){ showActivity(); } // v0.7.12 点通话头像出活动菜单像 Ning（不再白屏/无反应）
             public void onLongPress(){}
         });
         LinearLayout.LayoutParams cmp=new LinearLayout.LayoutParams(dp(mascotW),dp(mascotH));
@@ -1318,27 +1318,27 @@ public class MainActivity extends Activity {
         pill.setGravity(Gravity.CENTER_HORIZONTAL);
         pill.setBackground(round(dark?CARD:0xFFFFFFFF,26));
         pill.setElevation(dp(5));
-        pill.setPadding(dp(30),dp(9),dp(30),dp(11));
-        TextView name=tv("小白",callExpanded?19:16,TEXT,true);
+        pill.setPadding(dp(20),dp(7),dp(20),dp(9)); // v0.7.12 胶囊照 Ning 收窄
+        TextView name=tv("小白",callExpanded?18:16,TEXT,true);
         name.setGravity(Gravity.CENTER);
         pill.addView(name);
         callStatus=tv(callStateText,13,SUB,false);
         callStatus.setGravity(Gravity.CENTER);
         pill.addView(callStatus,lp(-1,-2,2));
         LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-2,-2);
-        pp.gravity=Gravity.CENTER_HORIZONTAL; pp.topMargin=dp(callExpanded?-24:6); // v0.6.4 胶囊与头像底部重叠相连
+        pp.gravity=Gravity.CENTER_HORIZONTAL; pp.topMargin=dp(callExpanded?-20:6); // v0.7.12 胶囊轻压圆底像 Ning
         pill.setTranslationZ(dp(8));
         center.addView(pill,pp);
         FrameLayout.LayoutParams centerLp=new FrameLayout.LayoutParams(-1,-2);
         centerLp.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
-        centerLp.topMargin=dp(callExpanded?48:14);
+        centerLp.topMargin=dp(callExpanded?64:14); // v0.7.12 头像位置照 Ning 靠上居中
         callLayer.addView(center,centerLp);
         // 右侧竖排白色胶囊：红色挂断 / 静音切换 / 展开收起
         LinearLayout side=new LinearLayout(this); side.setOrientation(LinearLayout.VERTICAL);
         side.setGravity(Gravity.CENTER_HORIZONTAL);
         side.setBackground(round(dark?CARD:0xFFFFFFFF,34));
         side.setElevation(dp(6));
-        side.setPadding(dp(5),dp(16),dp(5),dp(16)); // v0.7.5 照Ning截图：右侧高白胶囊
+        side.setPadding(dp(4),dp(12),dp(4),dp(12)); side.setBackground(round(dark?CARD:0xFFFFFFFF,32)); GradientDrawable sideBg=(GradientDrawable)side.getBackground(); sideBg.setStroke(Math.max(1,dp(1)),LINE); // v0.7.12 右侧胶囊照 Ning 收窄带描边
         side.addView(callSideButton("hangup",0xFFD92D20,true,"挂断",v->endCall()));
         side.addView(callSideButton(callMuted?"micOff":"mic",TEXT,false,
             callMuted?"取消静音":"静音",v->toggleCallMute()));
@@ -1349,7 +1349,7 @@ public class MainActivity extends Activity {
             }));
         FrameLayout.LayoutParams sideLp=new FrameLayout.LayoutParams(-2,-2);
         sideLp.gravity=Gravity.TOP|Gravity.END;
-        sideLp.topMargin=dp(callExpanded?18:14); sideLp.rightMargin=dp(8);
+        sideLp.topMargin=dp(callExpanded?64:14); sideLp.rightMargin=dp(10); // v0.7.12 按钮位置照 Ning 与头像同高
         callLayer.addView(side,sideLp);
         setMascotState("说话中".equals(callStateText)?XiaobaiView.State.TALKING
             :("努力工作中".equals(callStateText))
@@ -1358,9 +1358,9 @@ public class MainActivity extends Activity {
     FrameLayout callSideButton(String iconName,int color,boolean filled,String desc,
                                View.OnClickListener click){
         FrameLayout f=new FrameLayout(this);
-        f.setLayoutParams(new LinearLayout.LayoutParams(dp(58),dp(68))); // v0.7.5 照Ning截图大小间距
-        Icons i=icon(iconName,34,color,filled);
-        FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(dp(34),dp(34));
+        f.setLayoutParams(new LinearLayout.LayoutParams(dp(52),dp(62))); // v0.7.12 照 Ning 大小间距
+        Icons i=icon(iconName,30,color,filled);
+        FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(dp(30),dp(30));
         ip.gravity=Gravity.CENTER;
         f.addView(i,ip);
         f.setClickable(true); f.setFocusable(true);
@@ -2074,8 +2074,13 @@ public class MainActivity extends Activity {
         return new SimpleDateFormat("M月d日",Locale.CHINA).format(new Date(ts));
     }
     void showActivity(){
+      // v0.7.12 根治白屏：无条件先藏通话层/抽屉层（通话中点头像也出菜单，通话不中断）
+      if(callLayer!=null) callLayer.setVisibility(View.GONE);
+      if(drawerLayer!=null) drawerLayer.setVisibility(View.GONE);
+      if(content!=null){ content.setVisibility(View.VISIBLE); content.bringToFront(); }
       try{ showActivityInner(); }
-      catch(Exception e){ // v0.7.11 防白屏：出任何问题也至少显示头像+胶囊按钮（照 Ning 逻辑）
+      catch(Throwable e){ // 防白屏：出任何问题也至少显示头像+胶囊按钮（照 Ning 逻辑）
+        if(callLayer!=null) callLayer.setVisibility(View.GONE);
         LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG); root.setPadding(dp(20),dp(24),dp(20),dp(20));
         TextView name=tv("小白",28,TEXT,true); name.setGravity(Gravity.CENTER); root.addView(name);
@@ -2098,18 +2103,24 @@ public class MainActivity extends Activity {
         for(int i=0;i<capIcons.length;i++){
             FrameLayout item=new FrameLayout(this);
             if(i==0) item.setBackground(round(CARD2,28));
+            LinearLayout inner=new LinearLayout(this); inner.setOrientation(LinearLayout.VERTICAL);
+            inner.setGravity(Gravity.CENTER);
             Icons ic=icon(capIcons[i][0],26,TEXT,false);
-            FrameLayout.LayoutParams icp=new FrameLayout.LayoutParams(dp(26),dp(26));
-            icp.gravity=Gravity.CENTER; item.addView(ic,icp);
+            LinearLayout.LayoutParams icp=new LinearLayout.LayoutParams(dp(26),dp(26)); icp.gravity=Gravity.CENTER_HORIZONTAL;
+            inner.addView(ic,icp);
+            TextView lab=tv(capIcons[i][1].replace("与批准","").replace("与提醒","").replace("与锁",""),11,TEXT,false);
+            lab.setGravity(Gravity.CENTER); inner.addView(lab,lp(-1,-2,2)); // v0.7.12 按钮带文字，一眼可见
+            FrameLayout.LayoutParams inp=new FrameLayout.LayoutParams(-1,-1); inp.gravity=Gravity.CENTER;
+            item.addView(inner,inp);
             item.setClickable(true); item.setContentDescription(capIcons[i][1]);
             final String dest=capIcons[i][2];
             item.setOnClickListener(v->{ if(!dest.equals("activity")) navigate(dest); });
-            capsule.addView(item,new LinearLayout.LayoutParams(0,dp(56),1));
+            capsule.addView(item,new LinearLayout.LayoutParams(0,dp(64),1));
         }
         return capsule;
     }
     void showActivityInner(){
-        if(!callActive && callLayer!=null) callLayer.setVisibility(View.GONE); // 防通话层盖住活动页白屏
+        if(callLayer!=null) callLayer.setVisibility(View.GONE); if(drawerLayer!=null) drawerLayer.setVisibility(View.GONE); // v0.7.12 防覆盖层盖住活动页
         LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
         // 顶栏：左 X 关闭 / 右分享（照截图）
@@ -2119,7 +2130,7 @@ public class MainActivity extends Activity {
         GradientDrawable closeBg=circle(BG); closeBg.setStroke(Math.max(1,dp(1)),LINE);
         close.setBackground(closeBg);
         close.setContentDescription("关闭");
-        close.setOnClickListener(v->navigate("chat"));
+        close.setOnClickListener(v->{ navigate("chat"); if(callActive){ buildCallOverlay(); callLayer.setVisibility(View.VISIBLE); } }); // v0.7.12 关菜单回通话层
         bar.addView(close);
         bar.addView(new View(this),new LinearLayout.LayoutParams(0,-2,1));
         FrameLayout share=circleIconBtn("share",BG,52,22);

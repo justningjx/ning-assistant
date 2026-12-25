@@ -79,8 +79,8 @@ struct MascotView: View {
         return ZStack {
           Group {
             // v0.7.7 背景照 Ning：顶栏浅灰圆底固定不动，只有小白动
-            if !whiteCircle { // v0.7.11 通话纯白无圆：不画圆底
-                Circle().fill(fullBody ? Color(red: 0.949, green: 0.949, blue: 0.953)
+            if true { // v0.7.12 照 Ning 白色圆头像
+                Circle().fill(whiteCircle ? Color.white : fullBody ? Color(red: 0.949, green: 0.949, blue: 0.953)
                                        : Color(red: 0.91, green: 0.91, blue: 0.92))
                     .frame(width: size, height: size)
             }

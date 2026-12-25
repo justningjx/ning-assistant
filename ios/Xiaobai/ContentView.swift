@@ -551,9 +551,9 @@ struct CallView: View {
         // v0.6.3 通话参考图：中间大圆头像（白色圆底半身）+下方名字状态胶囊，
         // 右侧竖排白色胶囊（红色挂断/麦克风/展开收起），背景气泡可见
         ZStack(alignment: .topTrailing) {
-            Color.white.opacity(expanded ? 1 : 0) // v0.7.11 通话所有背景白色
+            Color.white.opacity(expanded ? 0.72 : 0) // v0.7.12 照 Ning 半透明白背景聊天可见
             VStack(spacing: expanded ? -24 : 8) { // v0.6.4 胶囊与头像底部重叠相连
-                MascotView(size: expanded ? min(UIScreen.main.bounds.width * 0.46, 184) : 72, working: false, whiteCircle: true, talking: voice.speaking) // v0.7.1 缩小居中不遮气泡
+                MascotView(size: expanded ? min(UIScreen.main.bounds.width * 0.52, 200) : 72, working: false, whiteCircle: true, talking: voice.speaking) // v0.7.1 缩小居中不遮气泡
                 VStack(spacing: 2) {
                     Text("小白").font(.title3.bold())
                     Text(status).font(.subheadline).foregroundColor(.secondary)

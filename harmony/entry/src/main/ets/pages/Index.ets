@@ -755,7 +755,7 @@ struct Index {
     Stack({ alignContent: Alignment.TopEnd }) {
       Column() {
         // 点小白打断
-        Mascot({ size: this.callExpanded ? 184 : 72, working: false, whiteCircle: true }) // v0.7.1 缩小居中不遮气泡
+        Mascot({ size: this.callExpanded ? 200 : 72, working: false, whiteCircle: true }) // v0.7.1 缩小居中不遮气泡
           .onClick(() => {
             speaker.stop();
             if (this.callOn) { this.callState = '聆听中'; this.listenOnce(); }
@@ -787,7 +787,7 @@ struct Index {
       .backgroundColor('#FFFFFF').borderRadius(34)
       .shadow({ radius: 12, color: '#1A000000', offsetY: 3 })
       .margin({ top: 18, right: 8 })
-    }.width('100%').height('100%').backgroundColor(this.callExpanded ? '#FFFFFF' : Color.Transparent) // v0.7.11 通话所有背景白色
+    }.width('100%').height('100%').backgroundColor(this.callExpanded ? 'rgba(255,255,255,0.72)' : Color.Transparent) // v0.7.12 照 Ning 半透明白
     .backgroundColor('rgba(255,255,255,0.10)') // v0.7.1 更透明，气泡可见
   }
 }
