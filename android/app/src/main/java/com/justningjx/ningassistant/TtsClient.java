@@ -30,14 +30,16 @@ public class TtsClient {
         for(String x : VOICES) if(x.equals(v)) return v;
         return DEFAULT_VOICE;
     }
-    /** 诊断一行：当前会用哪条语音通道。 */
-    public static String diagnostic(Store store, boolean systemChineseOk){
-        if(hasCloudKey(store))
-            return "小白的声音：云端语音（硅基流动 CosyVoice，音色 " + voice(store) + "），国内直连，不依赖手机系统朗读。";
+    /** 诊断一行：手机自带语音引擎优先，云端只在自带不可用时兜底。 */
+    public static String diagnostic(Store store, boolean systemChineseOk, String engineName){
         if(systemChineseOk)
-            return "小白的声音：手机系统中文朗读。填硅基流动免费 Key 后可换成更自然的云端声音。";
+            return "小白的声音：手机自带语音引擎" + (engineName==null||engineName.isEmpty()?"":"（"+engineName+"）")
+                 + "，中文语音可用。各品牌安卓与苹果都优先用系统声音。";
+        if(hasCloudKey(store))
+            return "小白的声音：这台手机没有可用的中文系统朗读，已自动改用云端语音（硅基流动 CosyVoice，音色 "
+                 + voice(store) + "）兜底。也可以在系统设置里启用/安装中文语音包后改回系统声音。";
         return "小白暂时没声音：这台手机没有可用的中文系统朗读，也还没填硅基流动 Key。"
-             + "去「设置 → 模型配置」填一个硅基流动免费 Key，小白就能用云端声音说话了。";
+             + "先在系统设置里启用语音合成引擎并下载中文语音包；或者去「设置 → 模型配置」填硅基流动免费 Key 用云端声音兜底。";
     }
 
     /** 把回复切成适合逐句朗读的短句（过长再按逗号切），保证第一句尽快出声。 */

@@ -959,7 +959,7 @@ public class MainActivity extends Activity {
             });}
         });
         vadListener.start();
-        // 进通话先开口打招呼，让用户确认小白能说话（云端语音优先）
+        // 进通话先开口打招呼，让用户确认小白能说话（系统语音优先，云端兜底）
         if(vadListener!=null) vadListener.setPaused(true);
         io.execute(()->{
             if(speaker!=null) speaker.speakBlocking("你好，我是小白，直接说话就行。",callSpeakListener("你好，我是小白，直接说话就行。"));
@@ -2171,6 +2171,21 @@ public class MainActivity extends Activity {
                         });
                 });
                 card.addView(testVoice,lp(-1,-2,10));
+                if(speaker==null || !speaker.systemChineseOk()){
+                    Button installVoice=btn("安装/启用中文语音包",CARD2,TEXT);
+                    installVoice.setOnClickListener(v->{
+                        try{
+                            Intent it=new Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA);
+                            startActivity(it);
+                        }catch(Exception e){
+                            try{ startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS)); }
+                            catch(Exception ignored){}
+                            toast("去系统设置 → 语音合成/文字转语音，启用引擎并下载中文语音包。");
+                        }
+                    });
+                    card.addView(installVoice,lp(-1,-2,10));
+                    card.addView(tv("各品牌安卓都优先用手机自带语音引擎；自带中文语音不可用时，小白会自动用云端声音兜底。苹果版用系统 AVSpeechSynthesizer。",13,SUB,false),lp(-1,-2,8));
+                }
                 card.addView(tv("语音输入：手机有系统识别就直接用；没有（如华为无谷歌服务）会自动录音，用你配置的硅基流动/Groq/Gemini 免费 Key 转成文字，录音只发给该服务商。",13,SUB,false),lp(-1,-2,8));
                 CheckBox ttsBox=new CheckBox(this);
                 ttsBox.setText("朗读小白的回复"); ttsBox.setTextColor(TEXT); ttsBox.setTextSize(15);

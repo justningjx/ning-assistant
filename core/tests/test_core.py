@@ -261,12 +261,13 @@ class TestTtsVoice(unittest.TestCase):
         self.assertEqual(build_request("你好", voice="不存在")["voice"], MODEL+":claire")
     def test_channel_fallback_logic(self):
         from ning.tts import pick_channel, diagnostic
-        self.assertEqual(pick_channel(True, False), "cloud")   # 华为机无系统中文朗读也能出声
-        self.assertEqual(pick_channel(True, True), "cloud")
+        self.assertEqual(pick_channel(True, True), "system")   # 自带引擎优先
         self.assertEqual(pick_channel(False, True), "system")
+        self.assertEqual(pick_channel(True, False), "cloud")   # 华为机无系统中文朗读云端兜底
         self.assertEqual(pick_channel(False, False), "none")
-        self.assertIn("硅基流动", diagnostic(False, False))
-        self.assertIn("云端语音", diagnostic(True, False))
+        self.assertIn("中文语音包", diagnostic(False, False))
+        self.assertIn("兜底", diagnostic(True, False))
+        self.assertIn("自带语音引擎", diagnostic(True, True))
     def test_voice_loop_never_hangs(self):
         from ning.tts import VoiceLoop
         loop = VoiceLoop()

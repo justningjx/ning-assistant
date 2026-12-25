@@ -20,9 +20,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * 小白的嘴巴：逐句朗读，云端语音优先、系统朗读兜底，永不静默失败。
- * - 有硅基流动 Key：CosyVoice 云端合成 mp3 播放（下一句提前合成，不卡顿）
- * - 云端失败/无 Key：退回手机系统中文朗读（若可用）
+ * 小白的嘴巴：逐句朗读，手机自带语音引擎优先、云端兜底，永不静默失败。
+ * - 优先手机自带 TTS（华为/小米/三星/Google 等各品牌引擎，中文语音可用时）
+ * - 自带引擎缺失/无中文语音/朗读失败：改用硅基流动 CosyVoice 云端合成兜底
  * - 两条都不可用：回调 onError 说清原因，界面显示文字
  * stop() 可随时打断（点小白/挂断）。
  */
@@ -57,6 +57,7 @@ public class VoiceSpeaker {
                     sysChineseOk = lang != TextToSpeech.LANG_MISSING_DATA
                         && lang != TextToSpeech.LANG_NOT_SUPPORTED;
                     sysTts.setPitch(1.15f);
+                    pickBestChineseVoice();
                     sysTts.setOnUtteranceProgressListener(new UtteranceProgressListener(){
                         public void onStart(String id){}
                         public void onError(String id){ CountDownLatch l = sysLatch; if(l != null) l.countDown(); }
@@ -68,8 +69,27 @@ public class VoiceSpeaker {
     }
 
     public boolean systemChineseOk(){ return sysReady && sysChineseOk; }
+    public String engineName(){
+        try{ return sysTts==null?"":sysTts.getDefaultEngine(); }catch(Exception e){ return ""; }
+    }
+    /** 在系统引擎里挑最好的中文音色（优先 zh_CN、本地音色）。 */
+    private void pickBestChineseVoice(){
+        try{
+            java.util.Set<android.speech.tts.Voice> voices=sysTts.getVoices();
+            if(voices==null) return;
+            android.speech.tts.Voice best=null;
+            for(android.speech.tts.Voice v:voices){
+                if(v.getLocale()==null || !"zh".equals(v.getLocale().getLanguage())) continue;
+                if(best==null
+                   || ("CN".equals(v.getLocale().getCountry()) && !"CN".equals(best.getLocale().getCountry()))
+                   || (v.getQuality()>best.getQuality() && !v.isNetworkConnectionRequired()))
+                    best=v;
+            }
+            if(best!=null){ sysTts.setVoice(best); sysChineseOk=true; }
+        }catch(Exception ignored){}
+    }
     public boolean isSpeaking(){ return speaking; }
-    public String diagnostic(){ return TtsClient.diagnostic(store, systemChineseOk()); }
+    public String diagnostic(){ return TtsClient.diagnostic(store, systemChineseOk(), engineName()); }
 
     /** 异步朗读整段文字（聊天朗读/点小白/试听）。 */
     public void speakAsync(final String text, final Listener listener){
@@ -92,38 +112,43 @@ public class VoiceSpeaker {
         boolean spoke = false;
         String lastError = null;
         try{
-            // 云端优先：提前合成下一句，播放不等待
+            // 手机自带语音引擎优先；自带不可用/失败才用云端兜底
+            boolean systemOk = systemChineseOk();
+            boolean systemFailed = false;
             Future<byte[]> nextAudio = null;
-            boolean useCloud = TtsClient.hasCloudKey(store);
             for(int i = 0; i < sentences.size(); i++){
                 if(gen != generation.get()) break; // 被打断
                 String sentence = sentences.get(i);
-                byte[] audio = null;
-                if(useCloud){
-                    try{
-                        if(nextAudio != null) audio = nextAudio.get(70, TimeUnit.SECONDS);
-                        else audio = TtsClient.synthesize(store, sentence);
-                    }catch(Exception e){
-                        lastError = e.getMessage();
-                        audio = null;
-                    }
-                    nextAudio = null;
-                    if(audio != null && i + 1 < sentences.size()){
-                        final String nxt = sentences.get(i + 1);
-                        nextAudio = io.submit(() -> TtsClient.synthesize(store, nxt));
+                boolean done = false;
+                if(systemOk && !systemFailed){
+                    if(!spoke && listener != null) listener.onSpeakingStart();
+                    done = speakSystem(sentence, gen);
+                    if(done) spoke = true; else systemFailed = true; // 自带引擎失败，转云端
+                }
+                if(!done && gen == generation.get()){
+                    if(TtsClient.hasCloudKey(store)){
+                        byte[] audio = null;
+                        try{
+                            if(nextAudio != null) audio = nextAudio.get(70, TimeUnit.SECONDS);
+                            else audio = TtsClient.synthesize(store, sentence);
+                        }catch(Exception e){ lastError = e.getMessage(); }
+                        nextAudio = null;
+                        if(audio != null && i + 1 < sentences.size()){
+                            final String nxt = sentences.get(i + 1);
+                            nextAudio = io.submit(() -> TtsClient.synthesize(store, nxt));
+                        }
+                        if(audio != null && gen == generation.get()){
+                            if(!spoke && listener != null) listener.onSpeakingStart();
+                            if(playMp3(audio, gen)){ spoke = true; done = true; }
+                        }
                     }
                 }
-                if(gen != generation.get()) break;
-                if(audio != null){
-                    if(!spoke && listener != null) listener.onSpeakingStart();
-                    if(playMp3(audio, gen)) spoke = true;
-                }else if(systemChineseOk()){
-                    if(!spoke && listener != null) listener.onSpeakingStart();
-                    if(speakSystem(sentence, gen)) spoke = true;
-                }else{
+                if(!done){
                     if(lastError == null)
-                        lastError = "这台手机没有可用的中文朗读，也还没填硅基流动 Key。"
-                            + "去「设置 → 模型配置」填一个硅基流动免费 Key，小白就能开口说话了。";
+                        lastError = systemOk
+                            ? "手机自带语音引擎朗读失败。去系统设置里检查语音合成引擎，或填硅基流动 Key 用云端声音兜底。"
+                            : "这台手机没有可用的中文系统朗读，也还没填硅基流动 Key。"
+                            + "先在系统设置里启用语音合成并下载中文语音包；或者去「设置 → 模型配置」填硅基流动免费 Key。";
                     break;
                 }
             }

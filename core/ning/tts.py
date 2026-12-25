@@ -1,7 +1,7 @@
 """云端语音合成镜像（与安卓 TtsClient/VoiceSpeaker 一致）。
 
 华为等手机常没有可用中文系统朗读，旧版静默不出声。
-现在优先硅基流动 CosyVoice2 云端合成，失败退回系统朗读，
+现在优先手机自带语音引擎（各品牌安卓/iOS 系统 TTS），自带不可用时硅基流动 CosyVoice2 云端兜底，
 两条都不可用时给出人话错误，永不静默挂死。
 """
 import re
@@ -53,22 +53,23 @@ def build_request(sentence, voice=DEFAULT_VOICE, speed=1.0):
 
 
 def pick_channel(has_cloud_key, system_chinese_ok):
-    """语音通道选择：云端优先，系统兜底，都没有则报错提示填 Key。"""
-    if has_cloud_key:
-        return "cloud"
+    """语音通道选择：手机自带引擎优先，云端兜底，都没有则引导装中文语音包/填 Key。"""
     if system_chinese_ok:
         return "system"
+    if has_cloud_key:
+        return "cloud"
     return "none"
 
 
 def diagnostic(has_cloud_key, system_chinese_ok, voice=DEFAULT_VOICE):
     ch = pick_channel(has_cloud_key, system_chinese_ok)
-    if ch == "cloud":
-        return f"小白的声音：云端语音（硅基流动 CosyVoice，音色 {voice}），国内直连，不依赖手机系统朗读。"
     if ch == "system":
-        return "小白的声音：手机系统中文朗读。填硅基流动免费 Key 后可换成更自然的云端声音。"
+        return "小白的声音：手机自带语音引擎，中文语音可用。各品牌安卓与苹果都优先用系统声音。"
+    if ch == "cloud":
+        return (f"小白的声音：这台手机没有可用的中文系统朗读，已自动改用云端语音"
+                f"（硅基流动 CosyVoice，音色 {voice}）兜底。")
     return ("小白暂时没声音：这台手机没有可用的中文系统朗读，也还没填硅基流动 Key。"
-            "去「设置 → 模型配置」填一个硅基流动免费 Key，小白就能用云端声音说话了。")
+            "先在系统设置里启用语音合成并下载中文语音包；或者填硅基流动免费 Key 用云端声音兜底。")
 
 
 class VoiceLoop:
