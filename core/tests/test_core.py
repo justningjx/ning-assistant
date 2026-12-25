@@ -235,6 +235,51 @@ class TestCli(unittest.TestCase):
             self.assertIn("学摄影", out)
 
 
+
+class TestTtsVoice(unittest.TestCase):
+    def test_split_sentences(self):
+        from ning.tts import split_sentences
+        self.assertEqual(split_sentences("你好，我是小白。今天天气不错！要出门吗？"),
+                         ["你好，我是小白。","今天天气不错！","要出门吗？"])
+        self.assertEqual(split_sentences(""), [])
+        self.assertEqual(split_sentences("null"), [])
+        long = "这是一句很长的话，"*10 + "结束。"
+        parts = split_sentences(long)
+        self.assertTrue(all(len(x) <= 95 for x in parts))
+        self.assertGreater(len(parts), 1)
+    def test_clean_for_speech(self):
+        from ning.tts import clean_for_speech
+        out = clean_for_speech("**你好**，看 https://example.com/a 好吗？😊")
+        self.assertNotIn("*", out); self.assertNotIn("http", out); self.assertIn("链接", out)
+    def test_build_request(self):
+        from ning.tts import build_request, MODEL
+        r = build_request("你好", voice="claire", speed=3.0)
+        self.assertEqual(r["model"], MODEL)
+        self.assertEqual(r["voice"], MODEL+":claire")
+        self.assertEqual(r["response_format"], "mp3")
+        self.assertEqual(r["speed"], 2.0)
+        self.assertEqual(build_request("你好", voice="不存在")["voice"], MODEL+":claire")
+    def test_channel_fallback_logic(self):
+        from ning.tts import pick_channel, diagnostic
+        self.assertEqual(pick_channel(True, False), "cloud")   # 华为机无系统中文朗读也能出声
+        self.assertEqual(pick_channel(True, True), "cloud")
+        self.assertEqual(pick_channel(False, True), "system")
+        self.assertEqual(pick_channel(False, False), "none")
+        self.assertIn("硅基流动", diagnostic(False, False))
+        self.assertIn("云端语音", diagnostic(True, False))
+    def test_voice_loop_never_hangs(self):
+        from ning.tts import VoiceLoop
+        loop = VoiceLoop()
+        loop.on_heard("你能说话吗")
+        self.assertEqual(loop.reply_or_fallback("你能说话吗", ""), "我听到了，你说的是：你能说话吗。")
+        self.assertEqual(loop.reply_or_fallback("x", " 能呀 "), "能呀")
+        self.assertTrue(loop.speak("能呀", lambda t: True))
+        self.assertEqual(loop.state, "listening")
+        def boom(t): raise RuntimeError("tts down")
+        self.assertFalse(loop.speak("能呀", boom))
+        self.assertEqual(loop.state, "listening")  # 失败也回到聆听，不挂死
+        loop.barge_in(); self.assertEqual(loop.state, "listening")
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -25,8 +25,6 @@ import android.os.Bundle;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
-import android.speech.tts.TextToSpeech;
-import android.speech.tts.UtteranceProgressListener;
 import android.media.MediaRecorder;
 import android.os.Handler;
 import android.os.Looper;
@@ -73,7 +71,7 @@ public class MainActivity extends Activity {
     String chatDraft = "";
     boolean reorderMode = false;
     final ExecutorService io = Executors.newCachedThreadPool();
-    TextToSpeech tts; boolean ttsOn = false, ttsReady = false, ttsChineseOk = false;
+    VoiceSpeaker speaker; boolean ttsOn = false;
     MediaRecorder recorder; File recordFile; long recordStartMs; boolean recording=false;
     Button callMicBtn; Boolean pendingVoiceForCall=null;
     final Handler uiHandler=new Handler(Looper.getMainLooper());
@@ -195,13 +193,7 @@ public class MainActivity extends Activity {
     /** 点小白互动：不出字，直接语音说话（受「声音和虚拟形象」里开关控制）。 */
     void speakPhrase(String phrase){
         if(!store.prefs.getBoolean("mascot_voice",true)) return;
-        if(tts==null || !ttsReady) return; // TTS 不可用时只做动画，不出文字
-        try{
-            tts.setLanguage(new Locale("zh","CN"));
-            tts.setPitch(1.15f);
-            tts.setSpeechRate(store.prefs.getFloat("tts_rate",1.0f));
-            tts.speak(phrase,TextToSpeech.QUEUE_FLUSH,null,"xiaobai-poke");
-        }catch(Exception ignored){}
+        if(speaker!=null) speaker.speakAsync(phrase,null); // 云端语音优先，华为机也能出声
     }
     /** 底部五页签（与截图一致）：主聊天 / 动态 / 点子 / 目标 / 互联。 */
     View bottomTabs(String active){
@@ -270,24 +262,7 @@ public class MainActivity extends Activity {
                 != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         ttsOn = store.prefs.getBoolean("tts_on",false);
-        tts = new TextToSpeech(this, status -> {
-            if(status==TextToSpeech.SUCCESS){ ttsReady=true;
-                int lang=tts.setLanguage(new Locale("zh","CN"));
-                ttsChineseOk = lang!=TextToSpeech.LANG_MISSING_DATA
-                    && lang!=TextToSpeech.LANG_NOT_SUPPORTED;
-                tts.setPitch(1.15f);
-                tts.setSpeechRate(store.prefs.getFloat("tts_rate",1.0f));
-                tts.setOnUtteranceProgressListener(new UtteranceProgressListener(){
-                    public void onStart(String id){}
-                    public void onError(String id){}
-                    public void onDone(String id){
-                        // 语音通话循环：小白说完自动接着听你说
-                        if("xiaobai-call".equals(id) && callActive && vadListener==null && geminiLive==null)
-                            runOnUiThread(()->{ if(callActive) startVoice(true); });
-                    }
-                });
-            }
-        });
+        speaker = new VoiceSpeaker(this, store); // 云端 CosyVoice 优先，系统朗读兜底
         FrameLayout root=new FrameLayout(this); root.setBackgroundColor(BG);
         content=new FrameLayout(this);
         root.addView(content,new FrameLayout.LayoutParams(-1,-1));
@@ -301,7 +276,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onDestroy(){
         callActive=false;
-        if(tts!=null){ tts.stop(); tts.shutdown(); }
+        if(speaker!=null) speaker.shutdown();
         super.onDestroy();
     }
     private float swipeStartX=-1, swipeStartY=-1;
@@ -690,7 +665,7 @@ public class MainActivity extends Activity {
                 dialog.dismiss();
                 if(idx==0) pickImage();
                 else if(idx==1) pickFile();
-                else if(idx==2){ ttsOn=!ttsOn; store.prefs.edit().putBoolean("tts_on",ttsOn).apply(); if(!ttsOn && tts!=null) tts.stop();
+                else if(idx==2){ ttsOn=!ttsOn; store.prefs.edit().putBoolean("tts_on",ttsOn).apply(); if(!ttsOn && speaker!=null) speaker.stop();
                     toast(ttsOn?"朗读已开启":"朗读已关闭"); }
                 else if(idx==3) showVoiceCall();
                 else navigate("gift");
@@ -733,7 +708,7 @@ public class MainActivity extends Activity {
                     cm.setPrimaryClip(android.content.ClipData.newPlainText("小白",plain));
                     toast("已复制");
                 } else if(w==1){
-                    if(tts!=null) tts.speak(plain,TextToSpeech.QUEUE_FLUSH,null,"xiaobai-read");
+                    if(speaker!=null) speaker.speakAsync(plain,null);
                 } else {
                     store.addNote(plain);
                     toast("已收藏到资源库");
@@ -814,8 +789,8 @@ public class MainActivity extends Activity {
                     addOptions(Tools.parseOptions(finalOut));
                     setWorkStatus(null);
                     setMascotState(XiaobaiView.State.HAPPY);
-                    if(ttsOn && tts!=null)
-                        tts.speak(display,TextToSpeech.QUEUE_FLUSH,null,"xiaobai");
+                    if(ttsOn && speaker!=null)
+                        speaker.speakAsync(display,null);
                     scrollChat();
                 });
             }catch(Exception e){
@@ -881,6 +856,12 @@ public class MainActivity extends Activity {
         root.addView(callStatus,lp(-1,-2,8));
         callMascot=makeMascot(240,240,false);
         callMascot.setCircleAvatar(true); // 灰圆圈大头像（高清全彩图）；思考/说话切工作图
+        callMascot.setOnClickListener(v->{ // 点小白打断它说话，立刻恢复聆听
+            if(speaker!=null) speaker.stop();
+            if(vadListener!=null) vadListener.setPaused(false);
+            setMascotState(XiaobaiView.State.IDLE);
+            if(callStatus!=null) callStatus.setText("聆听中 · 直接说话就行");
+        });
         LinearLayout.LayoutParams cmp=new LinearLayout.LayoutParams(dp(240),dp(240));
         cmp.topMargin=dp(30);
         root.addView(callMascot,cmp);
@@ -895,7 +876,7 @@ public class MainActivity extends Activity {
     }
     void endCall(){
         callActive=false; stopRecordingQuiet(); stopLiveVoice();
-        if(tts!=null) tts.stop();
+        if(speaker!=null) speaker.stop();
         conv=store.conversation("main"); showChat();
     }
     void stopLiveVoice(){
@@ -978,34 +959,62 @@ public class MainActivity extends Activity {
             });}
         });
         vadListener.start();
+        // 进通话先开口打招呼，让用户确认小白能说话（云端语音优先）
+        if(vadListener!=null) vadListener.setPaused(true);
+        io.execute(()->{
+            if(speaker!=null) speaker.speakBlocking("你好，我是小白，直接说话就行。",callSpeakListener("你好，我是小白，直接说话就行。"));
+            if(callActive && vadListener!=null){
+                vadListener.setPaused(false);
+                runOnUiThread(()->{ if(callStatus!=null) callStatus.setText("聆听中 · 直接说话就行"); });
+            }
+        });
+    }
+    VoiceSpeaker.Listener callSpeakListener(final String display){
+        return new VoiceSpeaker.Listener(){
+            public void onSpeakingStart(){ runOnUiThread(()->{
+                setMascotState(XiaobaiView.State.TALKING);
+                if(callStatus!=null) callStatus.setText("说话中 · 小白："+display);
+            });}
+            public void onSpeakingDone(boolean spoke){}
+            public void onError(String msg){ runOnUiThread(()->{
+                if(callStatus!=null) callStatus.setText("小白："+display+"\n（没出声："+msg+"）");
+            });}
+        };
     }
     void vadTurn(byte[] wav){
         if(vadBusy || !callActive) return;
         vadBusy=true;
         if(vadListener!=null) vadListener.setPaused(true);
         io.execute(()->{
+            String heard="";
             try{
-                String text=SttClient.transcribeBytes(store,wav,"voice.wav","audio/wav");
-                runOnUiThread(()->{ if(callStatus!=null) callStatus.setText("你说："+text); });
+                heard=SttClient.transcribeBytes(store,wav,"voice.wav","audio/wav");
+                final String text=heard;
+                runOnUiThread(()->{ if(callStatus!=null) callStatus.setText("你说："+text+"\n思考中…"); });
                 Store.Conversation c=store.conversation("main");
                 c.messages.add(new String[]{"user",text});
                 store.upsertConversation(c);
                 runOnUiThread(()->setMascotState(XiaobaiView.State.THINKING));
-                // 流式回复逐句朗读，不等全文
-                final int[] spoken={0};
-                String out=agentLoop(c,null,null);
-                String display=Tools.stripProtocol(out);
+                String display="";
+                try{
+                    String out=agentLoop(c,null,null);
+                    display=Tools.stripProtocol(out);
+                }catch(Exception e){
+                    display="我听到了，你说的是："+text+"。不过我这边刚才没连上模型，你再说一次试试。";
+                }
+                if(display==null || display.trim().isEmpty())
+                    display="我听到了，你说的是："+text+"。";
+                final String say=display;
                 runOnUiThread(()->{
                     if(!callActive) return;
-                    if(callStatus!=null) callStatus.setText("小白："+display);
-                    setMascotState(XiaobaiView.State.TALKING);
+                    if(callStatus!=null) callStatus.setText("小白："+say);
                 });
-                speakSentences(display,spoken);
-                // 等朗读完再恢复聆听（onUtteranceDone 也会恢复，这里兜底轮询）
-                for(int i=0;i<120 && callActive && tts!=null && tts.isSpeaking();i++)
-                    Thread.sleep(250);
+                // 真正开口说话：云端语音优先，说完才恢复聆听，永不静默挂死
+                if(speaker!=null && callActive) speaker.speakBlocking(say,callSpeakListener(say));
             }catch(Exception e){
-                runOnUiThread(()->{ if(callStatus!=null) callStatus.setText(e.getMessage()); });
+                final String msg=e.getMessage()==null?"没听清，再说一次。":e.getMessage();
+                runOnUiThread(()->{ if(callStatus!=null) callStatus.setText(msg); });
+                if(speaker!=null && callActive) speaker.speakBlocking(msg,callSpeakListener(msg));
             }finally{
                 vadBusy=false;
                 if(callActive && vadListener!=null){
@@ -1018,17 +1027,6 @@ public class MainActivity extends Activity {
             }
         });
     }
-    void speakSentences(String display,int[] spoken){
-        if(tts==null || !ttsReady || !ttsChineseOk) return;
-        String[] parts=display.split("(?<=[。！？!?\\n])");
-        boolean first=true;
-        for(String part:parts){
-            String t=part.trim();
-            if(t.isEmpty()) continue;
-            tts.speak(t,first?TextToSpeech.QUEUE_FLUSH:TextToSpeech.QUEUE_ADD,null,"xiaobai-call");
-            first=false;
-        }
-    }
 
     void callTurn(String text){
         if(callStatus!=null) callStatus.setText("你说："+text);
@@ -1037,21 +1035,21 @@ public class MainActivity extends Activity {
         store.upsertConversation(c);
         setMascotState(XiaobaiView.State.THINKING);
         io.execute(()->{
+            String display;
             try{
                 String out=agentLoop(c,null,null);
-                String display=Tools.stripProtocol(out);
-                runOnUiThread(()->{
-                    if(!callActive) return;
-                    if(callStatus!=null) callStatus.setText("小白："+display);
-                    setMascotState(XiaobaiView.State.TALKING);
-                    if(tts!=null && ttsReady && ttsChineseOk)
-                        tts.speak(display,TextToSpeech.QUEUE_FLUSH,null,"xiaobai-call");
-                    else if(callStatus!=null)
-                        callStatus.setText("小白："+display+"\n（这台手机没有可用的中文朗读语音，装一个 TTS 引擎或在系统设置里启用后就能听小白说话；点「说话」可继续聊）");
-                });
+                display=Tools.stripProtocol(out);
             }catch(Exception e){
-                runOnUiThread(()->{ if(callStatus!=null) callStatus.setText("出错了："+e.getMessage()); });
+                display="我听到了，你说的是："+text+"。不过我这边刚才没连上模型，你再说一次试试。";
             }
+            if(display==null || display.trim().isEmpty()) display="我听到了，你说的是："+text+"。";
+            final String say=display;
+            runOnUiThread(()->{ if(callActive && callStatus!=null) callStatus.setText("小白："+say); });
+            if(speaker!=null && callActive) speaker.speakBlocking(say,callSpeakListener(say));
+            runOnUiThread(()->{
+                setMascotState(XiaobaiView.State.IDLE);
+                if(callActive && callStatus!=null) callStatus.setText("聆听中 · 直接说话就行");
+            });
         });
     }
 
@@ -2158,17 +2156,28 @@ public class MainActivity extends Activity {
                 head.addView(makeMascot(110,134,true));
                 card.addView(head);
                 card.addView(tv("点它，它会直接开口说话（不出字）；长按它进入语音通话。工作时顶栏头像下会显示小白正在做什么。",13,SUB,false),lp(-1,-2,8));
-                card.addView(tv(ttsReady && ttsChineseOk
-                    ? "朗读语音：可用（中文）"
-                    : "朗读语音：这台手机没有可用的中文 TTS，小白暂时只能动、不能出声。可在系统设置里启用/安装语音合成引擎（如华为/讯飞语音）后再试。",
-                    13, ttsReady && ttsChineseOk ? SUB : 0xFFB45309, false),lp(-1,-2,8));
+                card.addView(tv(speaker!=null?speaker.diagnostic():"小白的声音准备中…",
+                    13, SUB, false),lp(-1,-2,8));
+                Button testVoice=btn("试听小白说话",PRIMARY,ON_PRIMARY);
+                testVoice.setOnClickListener(v->{
+                    toast("小白说话中…");
+                    if(speaker!=null) speaker.speakAsync("你好呀，我是小白。以后语音聊天，我就用这个声音陪你说话。",
+                        new VoiceSpeaker.Listener(){
+                            public void onSpeakingStart(){}
+                            public void onSpeakingDone(boolean spoke){
+                                if(!spoke) runOnUiThread(()->toast("没出声，看看上面的声音诊断。"));
+                            }
+                            public void onError(String msg){ runOnUiThread(()->toast(msg)); }
+                        });
+                });
+                card.addView(testVoice,lp(-1,-2,10));
                 card.addView(tv("语音输入：手机有系统识别就直接用；没有（如华为无谷歌服务）会自动录音，用你配置的硅基流动/Groq/Gemini 免费 Key 转成文字，录音只发给该服务商。",13,SUB,false),lp(-1,-2,8));
                 CheckBox ttsBox=new CheckBox(this);
                 ttsBox.setText("朗读小白的回复"); ttsBox.setTextColor(TEXT); ttsBox.setTextSize(15);
                 ttsBox.setChecked(ttsOn);
                 ttsBox.setOnCheckedChangeListener((v,checked)->{
                     ttsOn=checked; store.prefs.edit().putBoolean("tts_on",checked).apply();
-                    if(!checked && tts!=null) tts.stop();
+                    if(!checked && speaker!=null) speaker.stop();
                 });
                 CheckBox mascotVoiceBox=new CheckBox(this);
                 mascotVoiceBox.setText("点小白时语音互动（不出字，直接说话）");
@@ -2186,8 +2195,7 @@ public class MainActivity extends Activity {
                     b.setOnClickListener(v->{
                         float rate=Float.parseFloat(r[1]);
                         store.prefs.edit().putFloat("tts_rate",rate).apply();
-                        if(tts!=null){ tts.setSpeechRate(rate);
-                            tts.speak("你好，我是小白",TextToSpeech.QUEUE_FLUSH,null,"xiaobai-rate"); }
+                        if(speaker!=null) speaker.speakAsync("你好，我是小白，语速调好了。",null);
                         toast("语速："+r[0]);
                     });
                     LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(0,-2,1);
