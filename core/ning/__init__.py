@@ -5,4 +5,5 @@ from .collaborate import collaborate, roundtable
 from .memory import Memory
 from .agent import run_agent, parse_options, parse_tool, strip_protocol
 from .briefing import generate_briefing
-__version__ = "0.2.0"
+__version__ = "0.3.0"
+from .social import GroupChat, Project, Idea, FeedItem, SocialStore, run_project, generate_ideas, idea_to_project
