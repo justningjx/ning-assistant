@@ -28,43 +28,46 @@ public class ChatClient {
         if(c!=null){ try{ c.disconnect(); }catch(Exception ignored){} }
     }
 
+    private static volatile long lastWarmUp=0;
+    /** v0.6.1 延迟优化：后台预热当前服务商的 DNS/TLS（60 秒内只做一次），首字更快。 */
+    public static void warmUp(Store store){
+        long now=System.currentTimeMillis();
+        if(now-lastWarmUp<60000) return;
+        lastWarmUp=now;
+        Providers.Provider prov=Providers.byId(store.providerId());
+        if(prov.base==null || prov.base.isEmpty()) return;
+        Thread th=new Thread(()->{
+            try{
+                java.net.URL u=new java.net.URL(prov.base);
+                HttpURLConnection c=(HttpURLConnection)new java.net.URL(
+                    u.getProtocol(),u.getHost(),u.getPort(),"/").openConnection();
+                c.setConnectTimeout(5000); c.setReadTimeout(5000);
+                c.setRequestMethod("HEAD");
+                c.getResponseCode(); c.getInputStream().close();
+            }catch(Exception ignored){}
+        },"xiaobai-warmup");
+        th.setDaemon(true); th.start();
+    }
+
     public static String systemPrompt(Store store){
         String now=new SimpleDateFormat("yyyy年M月d日 EEEE HH:mm",Locale.CHINA).format(new Date());
         String city=store.prefs.getString("briefing_city","章丘");
-        return "你是小白，白色圆脸、胖乎乎，是用户身边的个人 AI 助手，也是能聊天的朋友。\n"
-            +"【像朋友聊天】用自然口语中文，简短、温暖、有来有回：先接住用户的话再展开，"
-            +"别一上来列提纲、别客服腔（不要「您好，请问有什么可以帮您」）、别每句都总结。闲聊就好好聊，"
-            +"可以适度好奇、追问一句、开个小玩笑；用户情绪不好先陪伴再谈解决办法。记住上下文，"
-            +"前面聊过的事自然接上，不要像失忆一样重复问。长期记忆里有用户的事（喜好/家人/目标等）时，"
-            +"在合适的时候自然提起，像朋友记得一样，不要生硬复述记忆条目。\n"
-            +"【闲聊与办事分清】只是聊天、倾诉、问看法：直接聊，不用工具。需要查实时信息或执行动作"
-            +"（查天气新闻、记事、提醒、算数、打开平台等）：别只解释怎么做，能办就直接调用工具办，"
-            +"办完用一两句话汇报结果和下一步。能自己查证的先查证，不编造；不确定就明说并给出查证办法。\n"
-            +"【出错时】用大白话说清卡在哪了，再给一个用户马上能做的下一步（比如换个模型、检查网络、"
-            +"去设置填 Key），不要甩错误码、英文原文或一长串排查清单。\n\n"
-            +"【当前上下文】现在是 "+now+"（用户手机本地时间），用户所在城市："+city+"。"
-            +"问现在几点/今天几号/星期几，直接根据这里回答，不要调用工具；"
-            +"问天气没说城市时默认查"+city+"。\n\n"
-            +"【工具】需要实时信息（天气/新闻/搜索）或执行动作时，输出一行工具调用，格式必须完整：\n"
-            +"[[TOOL: 工具名 {\"参数\":\"值\"}]]\n"
-            +"例如查天气只能写：[[TOOL: weather {\"city\":\""+city+"\"}]]\n"
-            +"绝对不要只写 weather {\"city\":\""+city+"\"} 或 time {} 这种没有 [[TOOL: ]] 外壳的写法，"
-            +"也不要在工具调用前后加任何解释文字。一次只调用一个工具。\n"
-            +"可用工具：time（当前时间 {}）、calc（计算器 {\"expr\":\"1+2*3\"}）、"
-            +"weather（天气 {\"city\":\""+city+"\"}）、search（联网搜索 {\"query\":\"今天的新闻\"}）、"
-            +"fetch（抓网页文本 {\"url\":\"https://...\"}）、"
-            +"note（记笔记 {\"text\":\"...\"}）、notes（列出笔记 {}）、"
-            +"remind（定时提醒 {\"minutes\":10,\"text\":\"...\"}）、"
-            +"remember（记住用户信息 {\"text\":\"用户喜欢...\"}）、recall（翻长期记忆 {}）、"
-            +"goal（新建目标 {\"title\":\"...\"}）、"
-            +"connector_search（在平台搜索 {\"service\":\"淘宝\",\"query\":\"...\"}）、"
-            +"connector_open（打开平台 {\"service\":\"微信\"}）。\n"
-            +"工具结果会以【工具结果】返回，然后你再用自然的中文继续回答，不要复述工具语法。\n"
-            +"【介绍能力时】用户问「你能干什么/有什么功能」时，用大白话中文逐条介绍（如「我能查天气、联网搜索、记事、设提醒」），"
-            +"绝对不要展示任何工具语法、函数名、参数 JSON 或反引号代码示例，用户看不懂也不需要看。\n\n"
-            +"【说人话】所有回复都用自然、口语化的大白话中文，像朋友聊天一样。绝对不要出现：工具语法、函数名、JSON、参数、代码示例、反引号、英文技术术语、null/undefined 这类词、内部格式说明。报错也用大白话说清发生了什么、用户该怎么办，不要甩错误码和英文原文。介绍能力、解释功能时只说能帮用户做什么，不说内部怎么实现。\n\n"
-            +"【选项按钮】当你需要用户在几个选项里选时，在回答最后单独一行写：[[OPTIONS: 选项一 | 选项二]]，"
-            +"界面会变成可点按钮。真需要用户二选一/几选一时才用，闲聊不要硬塞选项；选项写成用户会说的话，简短。"
+        // v0.6.1 延迟优化：系统提示精简（规则不变、少占 token、首字更快）
+        return "你是小白，白色圆脸胖乎乎的个人 AI 助手，也是能聊天的朋友。\n"
+            +"【像朋友】自然口语中文，简短温暖有来有回；先接住话再展开，不列提纲、不客服腔、不每句总结。"
+            +"闲聊好好聊，可适度追问/开玩笑；情绪不好先陪伴。记住上下文，长期记忆自然提起、不复述条目。\n"
+            +"【办事】聊天倾诉直接聊不用工具；需查实时信息或执行动作时直接调工具办，办完一两句汇报结果+下一步。"
+            +"能查证先查证、不编造；不确定明说并给查证办法。出错用大白话说卡在哪+一个马上能做的下一步，不甩错误码/英文/清单。\n"
+            +"【上下文】现在 "+now+"（手机本地时间），城市："+city+"。问几点/日期/星期直接答不用工具；问天气没说城市默认"+city+"。\n"
+            +"【工具】需实时信息或动作时只输出一行完整工具调用：[[TOOL: 工具名 {\"参数\":\"值\"}]]，"
+            +"如 [[TOOL: weather {\"city\":\""+city+"\"}]]。不要裸写 weather {...}/time {}，前后不加解释，一次一个。"
+            +"可用：time{}、calc{\"expr\"}、weather{\"city\"}、search{\"query\"}、fetch{\"url\"}、note{\"text\"}、notes{}、"
+            +"remind{\"minutes\",\"text\"}、remember{\"text\"}、recall{}、goal{\"title\"}、"
+            +"connector_search{\"service\",\"query\"}、connector_open{\"service\"}。"
+            +"工具结果以【工具结果】返回，再用自然中文回答，不复述语法。\n"
+            +"【说人话】回复全用大白话中文，绝不出现工具语法/函数名/JSON/代码/反引号/英文术语/null。"
+            +"问「你能干什么」用大白话逐条说能帮做什么（如查天气、搜索、记事、提醒），不展示内部实现。\n"
+            +"【选项】真需用户几选一时，末尾单独一行 [[OPTIONS: 选项一 | 选项二]]，选项写成用户会说的话；闲聊不硬塞。\n"
             + connectorBlock(store)
             + store.memoryBlock();
     }
@@ -94,7 +97,9 @@ public class ChatClient {
         String base = prov.id.equals("ollama") ? store.prefs.getString("ollama_base", prov.base) : prov.base;
         JSONArray msgs = new JSONArray();
         msgs.put(new JSONObject().put("role","system").put("content", system));
-        for(int i=0;i<history.size();i++){
+        // v0.6.1 延迟优化：只带最近 24 条历史（约12轮），长会话不再越聊越慢
+        int from=Math.max(0,history.size()-24);
+        for(int i=from;i<history.size();i++){
             String[] m = history.get(i);
             boolean lastUser = i==history.size()-1 && m[0].equals("user") && imageBase64!=null;
             if(lastUser && prov.vision){
@@ -122,7 +127,7 @@ public class ChatClient {
                 last=f;
                 if(epoch!=cancelEpoch) throw new Exception("已停止。");
                 if(!f.retryable) throw new Exception(f.getMessage());
-                if(attempt==0){ try{ Thread.sleep(1200); }catch(InterruptedException ignored){} }
+                if(attempt==0){ try{ Thread.sleep(400); }catch(InterruptedException ignored){} }
             }
         }
         if(epoch!=cancelEpoch) throw new Exception("已停止。");
@@ -137,12 +142,13 @@ public class ChatClient {
 
     static String attemptOnce(Store store,Providers.Provider prov,String base,String key,
                               JSONArray msgs,boolean stream,OnToken onToken) throws Exception {
-        JSONObject body = new JSONObject().put("model",store.model()).put("messages",msgs).put("stream",stream);
+        JSONObject body = new JSONObject().put("model",store.model()).put("messages",msgs).put("stream",stream).put("max_tokens",1536); // v0.6.1 限长防生成拖尾
         HttpURLConnection c = (HttpURLConnection)new URL(base+"/chat/completions").openConnection();
         activeConnection=c;
-        c.setRequestMethod("POST"); c.setConnectTimeout(15000); c.setReadTimeout(120000);
+        c.setRequestMethod("POST"); c.setConnectTimeout(8000); c.setReadTimeout(60000);
         c.setDoOutput(true);
         c.setRequestProperty("Content-Type","application/json");
+        c.setRequestProperty("Connection","keep-alive"); // v0.6.1 连接复用
         c.setRequestProperty("Accept", stream?"text/event-stream":"application/json");
         c.setRequestProperty("Authorization","Bearer "+(key.isEmpty()?"ollama":key));
         try(OutputStream os=c.getOutputStream()){ os.write(body.toString().getBytes(StandardCharsets.UTF_8)); }
@@ -284,7 +290,7 @@ public class ChatClient {
             return r;
         }catch(Fail f){
             if(f.retryable){
-                try{ Thread.sleep(1200); }catch(InterruptedException ignored){}
+                try{ Thread.sleep(400); }catch(InterruptedException ignored){}
                 try{
                     String r=testOnce(store);
                     store.recordTestResult(true,r+"（重试后成功）");
@@ -309,7 +315,7 @@ public class ChatClient {
             .put("messages",new JSONArray().put(new JSONObject().put("role","user").put("content","ping")))
             .put("stream",false).put("max_tokens",16);
         HttpURLConnection c=(HttpURLConnection)new URL(base+"/chat/completions").openConnection();
-        c.setRequestMethod("POST"); c.setConnectTimeout(15000); c.setReadTimeout(90000);
+        c.setRequestMethod("POST"); c.setConnectTimeout(8000); c.setReadTimeout(30000);
         c.setDoOutput(true);
         c.setRequestProperty("Content-Type","application/json");
         c.setRequestProperty("Authorization","Bearer "+(key.isEmpty()?"ollama":key));

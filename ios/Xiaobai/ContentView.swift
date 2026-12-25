@@ -42,18 +42,27 @@ struct ChatView: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {
                             if store.messages.isEmpty && !busy {
-                                VStack(spacing: 12) {
-                                    MascotView(size: 110)
-                                    Text("我是小白").font(.title3.bold())
-                                    Text("问我天气、时间，或者让我记住一件事。")
+                                // v0.6.1 整洁空状态：无大头像，只留问候（建议胶囊在输入栏上方）
+                                VStack(spacing: 10) {
+                                    Text("你好，我是小白").font(.title3.bold())
+                                    Text("有什么事交给我？")
                                         .foregroundColor(.secondary).font(.subheadline)
+                                    HStack(spacing: 8) {
+                                        ForEach(["现在几点", "章丘天气怎么样", "帮我列个今日计划"], id: \.self) { s in
+                                            Button(s) { send(s) }
+                                                .font(.subheadline)
+                                                .padding(.horizontal, 14).padding(.vertical, 8)
+                                                .background(Self.userBubble)
+                                                .foregroundColor(.primary)
+                                                .clipShape(Capsule())
+                                        }
+                                    }.padding(.top, 8)
                                 }
-                                .frame(maxWidth: .infinity).padding(.top, 60)
+                                .frame(maxWidth: .infinity).padding(.top, 90)
                             }
                             ForEach(store.messages) { m in bubble(m) }
                             if busy {
                                 HStack(alignment: .top, spacing: 8) {
-                                    MascotView(size: 34, working: true)
                                     VStack(alignment: .leading, spacing: 6) {
                                         if streamingText.isEmpty {
                                             // 思考中：三点打字气泡
@@ -110,7 +119,6 @@ struct ChatView: View {
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     HStack(spacing: 8) {
-                        MascotView(size: 30)
                         VStack(alignment: .leading, spacing: 0) {
                             Text("小白").font(.headline)
                             Text(inCall ? callStatus : (busy ? "思考中" : "在线"))
@@ -162,7 +170,6 @@ struct ChatView: View {
             }
         } else {
             HStack(alignment: .top, spacing: 8) {
-                MascotView(size: 34)
                 Text(m.text)
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(Self.assistantBubble)
@@ -299,7 +306,7 @@ struct CallView: View {
     var body: some View {
         VStack(spacing: 18) {
             Spacer()
-            MascotView(size: 168, working: status == "思考中")
+            MascotView(size: 140, working: status == "思考中")
             Text("小白").font(.title.bold())
             HStack(spacing: 7) {
                 Circle()
@@ -322,6 +329,7 @@ struct CallView: View {
             .padding(.bottom, 44)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(UIColor.systemBackground)) // v0.6.1 不透明背景，不与聊天内容重叠
     }
 }
 
@@ -489,7 +497,7 @@ struct SettingsView: View {
                     }
                 }
                 Section("关于") {
-                    LabeledContent("版本", value: "0.6.0 iOS")
+                    LabeledContent("版本", value: "0.6.1 iOS")
                     Text("小白是开源免费的 AI 助手，Key 只存在你手机的钥匙串里，不经过任何服务器。")
                         .font(.caption).foregroundColor(.secondary)
                 }

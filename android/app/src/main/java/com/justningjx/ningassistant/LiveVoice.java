@@ -337,7 +337,7 @@ public class LiveVoice {
                 listener.onLevel((float) Math.min(1, rms / 6000));
                 if (paused) { inSpeech = false; seg.reset(); preRoll.reset(); continue; }
                 long now = System.currentTimeMillis();
-                double threshold = Math.max(700, noiseFloor * 3.2);
+                double threshold = Math.max(550, noiseFloor * 2.6); // v0.6.1 更灵敏
                 if (!inSpeech) {
                     noiseFloor = noiseFloor * 0.95 + Math.min(rms, 1200) * 0.05;
                     preRoll.write(chunk, 0, n);
@@ -356,14 +356,14 @@ public class LiveVoice {
                 } else {
                     seg.write(chunk, 0, n);
                     if (rms > threshold * 0.7) lastVoice = now;
-                    boolean silenceEnd = now - lastVoice > 900;
+                    boolean silenceEnd = now - lastVoice > 650; // v0.6.1 断句更快
                     boolean tooLong = now - speechStart > 30000;
                     if (silenceEnd || tooLong) {
                         inSpeech = false;
                         long dur = now - speechStart;
                         byte[] pcm = seg.toByteArray();
                         seg.reset(); preRoll.reset();
-                        if (dur >= 500 && pcm.length > rate) {
+                        if (dur >= 350 && pcm.length > rate) {
                             listener.onState("思考中");
                             listener.onSegment(wav(pcm, rate));
                         } else listener.onState("聆听中");

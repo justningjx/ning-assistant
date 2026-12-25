@@ -124,7 +124,8 @@ public class Store {
         List<MemoryItem> list=memories();
         if(list.isEmpty()) return "";
         StringBuilder sb=new StringBuilder("\n\n【你记住的用户信息（长期记忆，自然地用上，不要逐条复述）】\n");
-        for(MemoryItem m:list) sb.append("- ").append(m.text).append("\n");
+        int n=0; // v0.6.1 延迟优化：记忆最多带 20 条进提示
+        for(MemoryItem m:list){ if(++n>20) break; sb.append("- ").append(m.text).append("\n"); }
         return sb.toString();
     }
 

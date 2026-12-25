@@ -557,7 +557,7 @@ class TestChatPersonality(unittest.TestCase):
     """v0.6.0：像朋友聊天的人格、自然演示回复、工具不泄漏。"""
     def test_version_unified(self):
         import ning
-        self.assertEqual(ning.__version__, "0.6.0")
+        self.assertEqual(ning.__version__, "0.6.1")
 
     def test_system_prompt_friend_personality(self):
         sp = system_prompt(mock_assistant())
