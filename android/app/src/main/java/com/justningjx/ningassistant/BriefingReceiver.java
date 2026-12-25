@@ -18,8 +18,10 @@ public class BriefingReceiver extends BroadcastReceiver {
         new Thread(new Runnable(){ public void run(){
             try{
                 String text = generate(ctx);
-                new Store(ctx).prefs.edit().putString("last_briefing", text)
+                Store store = new Store(ctx);
+                store.prefs.edit().putString("last_briefing", text)
                     .putLong("last_briefing_ts", System.currentTimeMillis()).apply();
+                store.addFeed("🌅", "晨间简报", text);
                 String snippet = text.length()>120 ? text.substring(0,120)+"…" : text;
                 ReminderReceiver.notify(ctx, "🌅 晨间简报", snippet);
             }catch(Exception e){
