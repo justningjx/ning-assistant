@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>小白 · 不用注册的免费 AI 助手</title>
+<meta name="description" content="小白：聊天像朋友、实时语音、直连10个常用平台，国内免费模型就能跑。不用注册，永久开源免费。">
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{--ink:#20242e;--sub:#6b7280;--blue:#3b82f6;--pink:#ffb7c9;--cream:#fff7ec}
+body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:linear-gradient(180deg,#fdf3e7 0%,#eef4ff 45%,#fff 100%);overflow-x:hidden}
+.blob{position:fixed;border-radius:50%;filter:blur(60px);opacity:.55;z-index:0;pointer-events:none}
+.b1{width:340px;height:340px;background:#ffd9a8;top:-90px;left:-90px}.b2{width:300px;height:300px;background:#bcd6ff;top:32%;right:-110px}.b3{width:260px;height:260px;background:#ffd3df;bottom:-80px;left:12%}
+.wrap{position:relative;z-index:1;max-width:1060px;margin:0 auto;padding:0 20px 70px}
+nav{display:flex;justify-content:space-between;align-items:center;padding:20px 2px}
+.logo{font-weight:800;font-size:20px}.logo i{font-style:normal;background:#fff;border-radius:12px;padding:3px 9px;box-shadow:0 4px 16px rgba(0,0,0,.08);margin-right:8px}
+nav a{color:var(--ink);text-decoration:none;font-size:14px;background:rgba(255,255,255,.75);padding:9px 16px;border-radius:99px;backdrop-filter:blur(8px)}
+.hero{text-align:center;padding:26px 0 10px}
+.pill{display:inline-block;background:#fff;border:1px solid #f0e2cf;color:#a06a2c;font-size:13px;font-weight:700;padding:7px 15px;border-radius:99px;box-shadow:0 6px 20px rgba(180,120,40,.12)}
+h1{font-size:clamp(38px,8vw,68px);line-height:1.12;letter-spacing:-.5px;margin:20px 0 14px}
+h1 .hl{background:linear-gradient(92deg,#f59e0b,#ec4899 55%,#3b82f6);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{color:var(--sub);font-size:clamp(15px,3.6vw,18px);line-height:1.75;max-width:620px;margin:0 auto}
+.stage{position:relative;max-width:430px;margin:26px auto 6px}
+.mascot{width:min(72vw,300px);margin:0 auto;display:block;animation:sway 3.6s ease-in-out infinite;transform-origin:50% 88%;filter:drop-shadow(0 22px 26px rgba(120,90,60,.22))}
+@keyframes sway{0%,100%{transform:rotate(-2.4deg) translateY(0)}50%{transform:rotate(2.4deg) translateY(-9px)}}
+.eye{animation:blink 4.2s infinite;transform-origin:center;transform-box:fill-box}
+@keyframes blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.08)}}
+.chip{position:absolute;background:rgba(255,255,255,.88);backdrop-filter:blur(8px);border-radius:16px;padding:10px 14px;font-size:13px;font-weight:700;box-shadow:0 12px 30px rgba(60,70,110,.16);animation:float 4s ease-in-out infinite}
+.c1{left:-6px;top:16%}.c2{right:-6px;top:38%;animation-delay:1.1s}.c3{left:2px;bottom:8%;animation-delay:2s}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+.dl{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin:28px 0 10px}
+.btn{display:flex;align-items:center;gap:12px;text-decoration:none;border-radius:20px;padding:16px 24px;font-weight:800;font-size:17px;transition:transform .18s,box-shadow .18s}
+.btn:active{transform:scale(.97)}
+.btn small{display:block;font-size:12px;font-weight:600;opacity:.75;margin-top:2px}
+.btn .ic{font-size:26px;line-height:1}
+.apk{background:#20242e;color:#fff;box-shadow:0 16px 34px rgba(32,36,46,.35)}
+.ipa{background:#fff;color:var(--ink);border:2px solid #e5e9f2;box-shadow:0 16px 34px rgba(90,110,160,.18)}
+.note{text-align:center;color:var(--sub);font-size:13px}.note a{color:var(--blue)}
+.phone{max-width:360px;margin:44px auto 0;background:#111;border-radius:44px;padding:11px;box-shadow:0 34px 70px rgba(50,60,100,.35);transform:rotate(-1.2deg)}
+.screen{background:linear-gradient(180deg,#fdf8f1,#f4f7ff);border-radius:35px;padding:20px 16px 24px;min-height:430px}
+.shead{text-align:center;margin-bottom:18px}.shead b{background:#fff;padding:7px 18px;border-radius:99px;box-shadow:0 6px 18px rgba(0,0,0,.08);font-size:14px}
+.shead span{display:block;color:var(--blue);font-size:12px;margin-top:8px;font-weight:700}
+.bub{max-width:82%;padding:12px 15px;border-radius:20px;font-size:14.5px;line-height:1.6;margin:10px 0;animation:pop .6s both}
+.me{background:#cfe6fb;margin-left:auto;border-bottom-right-radius:6px}
+.xb{background:#ececec;border-bottom-left-radius:6px;animation-delay:.5s}
+.xb2{animation-delay:1.1s}
+@keyframes pop{from{opacity:0;transform:translateY(10px)}to{opacity:1}}
+.dots i{display:inline-block;width:7px;height:7px;background:#9aa3b2;border-radius:50%;margin-right:4px;animation:tp 1.1s infinite}
+.dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
+@keyframes tp{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+h2{text-align:center;font-size:clamp(26px,6vw,38px);margin:72px 0 8px}
+.sub{text-align:center;color:var(--sub);margin-bottom:30px;line-height:1.7}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.card{background:rgba(255,255,255,.82);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.9);border-radius:26px;padding:26px;box-shadow:0 18px 40px rgba(90,100,140,.12)}
+.card .em{font-size:34px}.card h3{margin:12px 0 8px;font-size:18px}.card p{color:var(--sub);line-height:1.75;font-size:14.5px}
+.apps{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;max-width:720px;margin:0 auto}
+.apps span{background:#fff;border-radius:99px;padding:11px 19px;font-weight:700;font-size:15px;box-shadow:0 8px 22px rgba(90,100,140,.13)}
+.steps{max-width:680px;margin:0 auto;display:grid;gap:14px}
+.step{display:flex;gap:16px;background:rgba(255,255,255,.85);border-radius:24px;padding:22px;box-shadow:0 14px 34px rgba(90,100,140,.11)}
+.step b.n{flex:none;width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,#f59e0b,#ec4899);color:#fff;display:grid;place-items:center;font-size:17px}
+.step h3{margin-bottom:6px}.step p{color:var(--sub);line-height:1.75;font-size:14.5px}
+.step code{background:#eef2f8;padding:2px 8px;border-radius:7px;font-size:13px;color:#33507e}
+.step a{color:var(--blue);font-weight:700}
+.warn{background:#fff7e8;border:1px solid #f3ddba;border-radius:24px;padding:22px;max-width:680px;margin:16px auto 0;line-height:1.8;font-size:14.5px;color:#7a5a24}
+footer{text-align:center;color:#9aa3b2;font-size:13px;line-height:2;margin-top:70px}
+footer a{color:#7c879c}
+@media(max-width:560px){.chip{font-size:12px;padding:8px 11px}.c1{left:0}.c2{right:0}.btn{width:100%;justify-content:center}}
+</style></head><body>
+<div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
+<div class="wrap">
+<nav><div class="logo"><i>🤍</i>小白</div><div style="display:flex;gap:10px"><a href="#features">功能</a><a href="#faq">FAQ</a><a href="#download" style="background:#20242e;color:#fff;font-weight:800">Download 下载</a></div></nav>
+
+<section class="hero">
+<span class="pill">不用注册 · 永久开源免费</span>
+<h1>你的个人 AI 小伙伴<br><span class="hl">小白，陪你办事聊天</span></h1>
+<p class="lead">一只毛茸茸的白色小助手，聊天像朋友，语音实时对话，还能直连你天天用的 App。填一个国内免费模型的 Key 就能跑，一分钱不用花。</p>
+
+<div class="stage">
+<span class="chip c1">💬 聊天像朋友</span><span class="chip c2">🎙️ 实时语音</span><span class="chip c3">🔓 不用注册</span>
+<svg class="mascot" viewBox="0 0 300 300" role="img" aria-label="小白">
+<ellipse cx="150" cy="272" rx="86" ry="15" fill="rgba(120,90,60,.16)"/>
+<g fill="#fff" stroke="#f0e4d4" stroke-width="2">
+<circle cx="78" cy="128" r="34"/><circle cx="222" cy="128" r="34"/><circle cx="96" cy="78" r="36"/><circle cx="204" cy="78" r="36"/>
+<circle cx="150" cy="58" r="42"/><ellipse cx="150" cy="150" rx="102" ry="104"/>
+<ellipse cx="52" cy="196" rx="26" ry="38" transform="rotate(18 52 196)"/><ellipse cx="248" cy="196" rx="26" ry="38" transform="rotate(-18 248 196)"/>
+<ellipse cx="104" cy="256" rx="30" ry="17"/><ellipse cx="196" cy="256" rx="30" ry="17"/></g>
+<ellipse cx="150" cy="146" rx="72" ry="64" fill="#fff3df"/>
+<ellipse cx="100" cy="168" rx="17" ry="11" fill="#ffb7c9" opacity=".85"/><ellipse cx="200" cy="168" rx="17" ry="11" fill="#ffb7c9" opacity=".85"/>
+<g class="eye"><circle cx="122" cy="140" r="8.5" fill="#2b2b33"/><circle cx="125" cy="137" r="2.8" fill="#fff"/></g>
+<g class="eye"><circle cx="178" cy="140" r="8.5" fill="#2b2b33"/><circle cx="181" cy="137" r="2.8" fill="#fff"/></g>
+<path d="M136 164 Q150 178 164 164" fill="none" stroke="#2b2b33" stroke-width="5" stroke-linecap="round"/>
+<path d="M104 108 Q122 98 140 108 M160 108 Q178 98 196 108" fill="none" stroke="#d9c6a8" stroke-width="5" stroke-linecap="round"/>
+</svg>
+</div>
+
+<div class="dl" id="download">
+<a class="btn apk" href="https://github.com/justningjx/ning-assistant/releases/latest/download/ning-assistant.apk"><span class="ic">🤖</span><span>安卓下载 .apk<small>最新版 · 点开直接安装</small></span></a>
+<a class="btn ipa" href="https://github.com/justningjx/ning-assistant/releases/latest/download/Xiaobai-unsigned.ipa"><span class="ic">🍎</span><span>苹果下载 .ipa<small>未签名 · 需自签，教程在下面</small></span></a>
+</div>
+<p class="note">按钮直达 GitHub 最新版安装包；打不开就去 <a href="https://github.com/justningjx/ning-assistant/releases">发布页</a> 手动下载。鸿蒙 4.x 装安卓版即可。</p>
+
+<div class="phone"><div class="screen">
+<div class="shead"><b>小白</b><span>努力工作中</span></div>
+<div class="bub me">小白，明天章丘天气怎么样？</div>
+<div class="bub xb">我查一下…明天晴，最高 12 度，适合出门拍照片 📷</div>
+<div class="bub me">帮我打开淘宝看看</div>
+<div class="bub xb xb2">好嘞，这就给你打开 <span class="dots"><i></i><i></i><i></i></span></div>
+</div></div>
+</section>
+
+<h2 id="features">它能陪你做什么</h2><p class="sub">不只是聊天框，是一个会办事、会说话、记得住你的小伙伴。</p>
+<div class="grid">
+<div class="card"><div class="em">💬</div><h3>聊天像朋友</h3><p>简短自然说人话，接得住上下文，记得你的喜好，还会适度追问，不像客服机器人。</p></div>
+<div class="card"><div class="em">🎙️</div><h3>实时语音对话</h3><p>点电话就能聊：它摇头晃脑、眨眼说话，听你说话会歪头，点它一下还会打招呼。</p></div>
+<div class="card"><div class="em">🧠</div><h3>国内免费模型</h3><p>硅基流动、智谱等国内直连免费通道，填自己的免费 Key 就用，速度快、不花钱。</p></div>
+<div class="card"><div class="em">🛠️</div><h3>真能办事</h3><p>查天气、设提醒、记事情、定目标、联网搜索，能办的直接办，办完汇报结果。</p></div>
+<div class="card"><div class="em">🔒</div><h3>不用注册</h3><p>没有账号体系，Key 和记忆只存在你自己手机里。开源免费，代码全公开。</p></div>
+<div class="card"><div class="em">📱</div><h3>三端都有</h3><p>安卓直接装，苹果自签装，鸿蒙版源码也在仓库里，跟着说明就能构建。</p></div>
+</div>
+
+<h2>直连你天天用的 App</h2><p class="sub">在小白里一键打开，登录和付款都在官方 App 里由你确认。</p>
+<div class="apps"><span>微信</span><span>淘宝</span><span>京东</span><span>美团</span><span>支付宝</span><span>小红书</span><span>抖音</span><span>快手</span><span>微博</span><span>汽水音乐</span></div>
+
+<h2>三分钟装好开聊</h2><p class="sub">以硅基流动免费 Key 为例，全程不花钱。</p>
+<div class="steps">
+<div class="step"><b class="n">1</b><div><h3>下载安装小白</h3><p>安卓点上面 <code>.apk</code> 直接下载安装；苹果点 <code>.ipa</code> 后看下方自签说明。</p></div></div>
+<div class="step"><b class="n">2</b><div><h3>免费申请一个 Key</h3><p>打开 <a href="https://siliconflow.cn">siliconflow.cn</a> 注册，在控制台「API 密钥」里新建一个，复制出来。Key 只填进你自己手机，别发给任何人。</p></div></div>
+<div class="step"><b class="n">3</b><div><h3>填进小白，选最快的模型</h3><p>小白「设置 → 模型配置」：服务商选硅基流动，粘贴 Key，模型选 <code>Qwen/Qwen2.5-7B-Instruct</code>（最快，首字通常 1–3 秒），点「保存全部配置」再「测试连接」。</p></div></div>
+<div class="step"><b class="n">4</b><div><h3>发一句「你好」</h3><p>它回你了，就说明通了。点顶栏电话，还能直接语音聊天。</p></div></div>
+</div>
+
+<h2>苹果手机怎么装</h2><p class="sub">苹果包是未签名 .ipa，用自己的 Apple ID 免费自签，不用花钱买开发者账号。</p>
+<div class="steps">
+<div class="step"><b class="n">1</b><div><h3>电脑装自签工具</h3><p>在电脑上从官网下载 AltStore 或 Sideloadly（只认官网，别装搜索广告里的）。</p></div></div>
+<div class="step"><b class="n">2</b><div><h3>连接 iPhone 自签</h3><p>手机和电脑同一 WiFi 并连数据线，用你自己的 Apple ID 把 <code>Xiaobai-unsigned.ipa</code> 签名装进手机。</p></div></div>
+<div class="step"><b class="n">3</b><div><h3>信任开发者</h3><p>手机「设置 → 通用 → VPN与设备管理」里信任你的 Apple ID，然后打开小白填免费 Key。</p></div></div>
+</div>
+<div class="warn">⚠️ 自签应用 7 天过期，到期连电脑续签一次就行；免费 Apple ID 最多同时自签 3 个应用。凡是收费代签、让你交 Apple ID 密码的，都是骗局，别理。</div>
+
+<h2 id="faq">常见问题 FAQ</h2><p class="sub">装之前最想问的，都在这。</p>
+<div class="steps">
+<details class="step"><div><h3>小白收费吗？要注册吗？</h3><p>不收费、不用注册。软件永久开源免费，你只需填一个自己免费申请的模型 Key，Key 和记忆只存在你手机里。</p></div></details>
+<details class="step"><div><h3>它和 Muse 是什么关系？</h3><p>小白是个人开源项目，借鉴 Muse 的体验做平替，向它致敬；非 Meta 官方产品，大脑是你自选的免费大模型。</p></div></details>
+<details class="step"><div><h3>哪个模型最快？</h3><p>硅基流动选 Qwen/Qwen2.5-7B-Instruct，国内直连、首字通常 1–3 秒；智谱 glm-4.7-flash 也很快。</p></div></details>
+<details class="step"><div><h3>苹果为什么要自签？</h3><p>没有付费开发者账号就只能未签名分发。用自己 Apple ID 免费自签，7 天续签一次；收费代签是骗局。</p></div></details>
+<details class="step"><div><h3>华为鸿蒙能装吗？</h3><p>鸿蒙 4.x 直接装安卓 .apk；纯血鸿蒙版源码在 GitHub 仓库 harmony/ 目录，可自行构建签名。</p></div></details>
+<details class="step"><div><h3>连接器会偷我账号吗？</h3><p>不会。连接器只是在小白里打开各平台官方页面，登录、付款都由你在官方界面确认，小白不收集密码。</p></div></details>
+</div>
+<footer>
+小白是个人开源项目，向 Muse 的体验致敬，<b>非 Meta 官方产品</b>，与 Meta 无关。<br>
+大脑是你自选的免费大模型，聪明程度取决于模型；免费额度有限速。<br>
+<a href="https://github.com/justningjx/ning-assistant">GitHub 仓库</a> · <a href="https://github.com/justningjx/ning-assistant/releases">全部版本下载</a> · MIT 开源
+</footer>
+</div></body></html>
