@@ -1,0 +1,30 @@
+# 小白鸿蒙版云端构建（未启用副本）
+# 启用方法：确认后复制到 .github/workflows/build-harmony.yml。
+# 说明：用社区维护的鸿蒙命令行工具容器镜像构建【未签名】.hap（免费额度内）。
+# 未签名包不能直接装真机，需下载后用自己的华为账号在 DevEco Studio / 签名工具里签名。
+# 启用前核对：镜像来源可信度、SDK 版本与 harmony/build-profile.json5 的
+# compatibleSdkVersion（当前 5.0.0(12)）是否匹配；不匹配就换镜像 tag。
+name: Build HarmonyOS HAP (unsigned)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/dalongzhuazi/harmonyos-ci:api23
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        working-directory: harmony
+        run: ohpm install --all
+      - name: Build unsigned HAP
+        working-directory: harmony
+        run: hvigorw assembleHap --mode module -p product=default -p buildMode=debug --no-daemon --stacktrace
+      - name: Upload HAP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: xiaobai-harmony-unsigned-hap
+          path: harmony/entry/build/default/outputs/default/*.hap
+          if-no-files-found: error
