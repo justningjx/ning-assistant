@@ -12,13 +12,13 @@ public class ReminderReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context ctx, Intent intent){
         String title = intent.getStringExtra("title");
         String text = intent.getStringExtra("text");
-        notify(ctx, title==null?"⏰ Ning 提醒":title, text==null?"":text);
+        notify(ctx, title==null?"⏰ 小白提醒":title, text==null?"":text);
     }
     public static void notify(Context ctx, String title, String text){
         NotificationManager nm = (NotificationManager)ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         String channel = "ning";
         if(Build.VERSION.SDK_INT>=26){
-            NotificationChannel ch = new NotificationChannel(channel,"Ning 提醒",NotificationManager.IMPORTANCE_DEFAULT);
+            NotificationChannel ch = new NotificationChannel(channel,"小白提醒",NotificationManager.IMPORTANCE_DEFAULT);
             nm.createNotificationChannel(ch);
         }
         Intent open = new Intent(ctx, MainActivity.class);
