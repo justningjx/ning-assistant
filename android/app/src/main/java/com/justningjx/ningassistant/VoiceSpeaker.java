@@ -60,6 +60,7 @@ public class VoiceSpeaker {
                     pickBestChineseVoice();
                     sysTts.setOnUtteranceProgressListener(new UtteranceProgressListener(){
                         public void onStart(String id){}
+                        public void onRangeStart(String id, int start, int end, int frame){ XiaobaiView.pulseVoice(0.85f); } // 说话律动跟真实语音节奏
                         public void onError(String id){ CountDownLatch l = sysLatch; if(l != null) l.countDown(); }
                         public void onDone(String id){ CountDownLatch l = sysLatch; if(l != null) l.countDown(); }
                     });

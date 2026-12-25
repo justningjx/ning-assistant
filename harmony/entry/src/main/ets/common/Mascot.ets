@@ -1,5 +1,5 @@
-/** 吉祥物小白 v0.6.6：恢复真实毛茸茸全身图（media/mascot.png），样子不变，只让它能动。
- *  动画只做整图变换：呼吸摇摆、点头、弹跳、挥手感倾斜、说话律动，不再分层手绘。 */
+/** 吉祥物小白 v0.6.7：恢复真实毛茸茸全身图（media/mascot.png），样子不变，只让它能动。
+ *  v0.6.7 真图切片分层：眼/嘴/胳膊裁自同一张真图灵活活动，绝不手绘，静止拼回原图。 */
 @Component
 export struct Mascot {
   @Prop size: number = 120;
@@ -16,25 +16,71 @@ export struct Mascot {
     if (this.timer >= 0) clearInterval(this.timer);
   }
 
+  smoother(x: number): number {
+    const c = Math.max(0, Math.min(1, x));
+    return c * c * c * (c * (c * 6 - 15) + 10);
+  }
+  breath(t: number): number { // 吸气慢呼气稍快，周期约3.9s
+    const p = (t / 3.9) % 1;
+    const eio = (x: number) => 0.5 - 0.5 * Math.cos(Math.PI * Math.max(0, Math.min(1, x)));
+    return p < 0.42 ? eio(p / 0.42) * 2 - 1 : 1 - eio((p - 0.42) / 0.58) * 2;
+  }
+  hash(n: number): number {
+    const v = Math.sin(n * 127.1) * 43758.5453;
+    return v - Math.floor(v);
+  }
+
+  // 真图切片层：容器裁出归一化区域，内图与原图对齐，静止严丝合缝
+  @Builder patch(x: number, y: number, w: number, h: number, rotDeg: number, scaleY: number, anchorX: string, anchorY: string) {
+    const fw = this.fullBody ? this.size : this.size * 1.05;
+    const fh = this.fullBody ? this.size * 1.22 : this.size * 1.05;
+    Stack({ alignContent: Alignment.TopStart }) {
+      Image($r('app.media.mascot'))
+        .width(fw).height(fh)
+        .objectFit(ImageFit.Contain)
+        .offset({ x: -x * fw, y: -y * fh })
+    }
+    .width(fw * w).height(fh * h)
+    .clip(true)
+    .offset({ x: x * fw - (this.size - fw) / 2, y: y * fh - ((this.fullBody ? this.size * 1.22 : this.size) - fh) / 2 })
+    .rotate({ angle: rotDeg, centerX: anchorX, centerY: anchorY })
+    .scale({ x: 1, y: scaleY, centerX: anchorX, centerY: anchorY })
+  }
+
   build() {
     const t = this.phase;
-    let rot = Math.sin(t * 0.55) * 2.4;
-    const tx = Math.sin(t * 0.55) * this.size * 0.02;
-    let ty = 0;
-    let sy = 1 + Math.sin(t * 1.7) * 0.015;
-    if (this.working) {
-      ty = -Math.abs(Math.sin(t * 3.6)) * this.size * 0.02;
-      rot = Math.sin(t * 1.8) * 3 - 2;
-      sy = 1 + Math.sin(t * 6.5) * 0.012;
-    } else {
-      const wave = t % 8.0;
-      if (wave > 6.2) {
-        const lift = Math.sin(Math.min(1, (wave - 6.2) / 1.8) * Math.PI);
-        rot += lift * (6 + Math.sin(t * 14) * 3);
-        ty = -lift * this.size * 0.02;
+    const br = this.breath(t);
+    let rot = Math.sin(t * 0.83 + 1.3) * 1.6 + Math.sin(t * 0.47) * 1.1;
+    let tx = Math.sin(t * 0.83 + 0.55) * this.size * 0.014; // 重心滞后于倾斜
+    let ty = -br * this.size * 0.004;
+    let sy = 1 + br * 0.014;
+    if (this.working) { // 说话音节包络
+      const syl = 0.45 + 0.55 * Math.abs(Math.sin(t * 5.1) * 0.6 + Math.sin(t * 8.3 + 1.7) * 0.4);
+      ty -= syl * this.size * 0.012;
+      rot += Math.sin(t * 1.63 + 0.7) * 2.4;
+      sy += Math.sin(t * 7.7) * 0.008 * (0.4 + syl);
+    } else { // 伪随机小动作
+      const cycle = Math.floor(t / 7.0);
+      const local = t - cycle * 7.0;
+      const startAt = 2.0 + this.hash(cycle) * 2.5;
+      const dur = 1.4 + this.hash(cycle + 9) * 1.1;
+      const gp = (local - startAt) / dur;
+      if (gp > 0 && gp < 1) {
+        const env = Math.sin(this.smoother(gp) * Math.PI);
+        const dir = this.hash(cycle + 3) > 0.5 ? 1 : -1;
+        const kind = Math.floor(this.hash(cycle + 5) * 5);
+        if (kind === 0) { rot += dir * 5.5 * env; tx += dir * this.size * 0.02 * env; }
+        else if (kind === 1) { ty -= this.size * 0.035 * env * env; sy += 0.02 * env; }
+        else if (kind === 2) { sy += 0.045 * env; ty -= this.size * 0.012 * env; }
+        else if (kind === 3) { ty += this.size * 0.016 * Math.sin(gp * Math.PI * 4) * env; }
+        else { rot += dir * (4 + Math.sin(t * 9) * 2.2) * env; ty -= this.size * 0.015 * env; }
       }
     }
-    Stack() {
+    const blinkP = (t % 3.7) / 0.22;
+    const blink = blinkP < 1 ? Math.sin(blinkP * Math.PI) : 0;
+    const mouth = this.working ? 0.35 + 0.4 * Math.abs(Math.sin(t * 6.1)) : 0.08;
+    const armSwing = Math.sin(t * 1.55 + 0.9) * 4.0;
+    Stack({ alignContent: Alignment.TopStart }) {
       if (!this.fullBody) {
         Circle().width(this.size).height(this.size)
           .fill(this.whiteCircle ? '#FFFFFF' : '#E8E9EB')
@@ -46,6 +92,11 @@ export struct Mascot {
         .offset({ x: tx, y: ty + (this.fullBody ? 0 : this.size * 0.06) })
         .rotate({ angle: rot, centerX: '50%', centerY: '92%' })
         .scale({ x: 1, y: sy, centerX: '50%', centerY: '92%' })
+      // 眼睛切片眨眼 / 嘴巴切片张合 / 双臂切片摆动（裁自真图）
+      this.patch(0.30, this.fullBody ? 0.17 : 0.28, 0.40, 0.11, 0, 1 - blink * 0.8, '50%', '50%')
+      this.patch(0.42, this.fullBody ? 0.235 : 0.38, 0.16, 0.06, 0, 1 + mouth * 0.5, '50%', '30%')
+      this.patch(0.0, this.fullBody ? 0.44 : 0.58, 0.20, 0.36, armSwing, 1, '85%', '5%')
+      this.patch(0.80, this.fullBody ? 0.44 : 0.58, 0.20, 0.36, -armSwing, 1, '15%', '5%')
     }
     .width(this.size).height(this.fullBody ? this.size * 1.22 : this.size)
     .clip(!this.fullBody)

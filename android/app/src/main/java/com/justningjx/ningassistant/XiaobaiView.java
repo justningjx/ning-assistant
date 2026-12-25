@@ -9,13 +9,14 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
 import android.widget.TextView;
 import java.io.InputStream;
 import java.util.Random;
 
 /**
- * 小白动态形象 v0.6.6：恢复真实毛茸茸全身图，样子不变，只让它能动。
+ * 小白动态形象 v0.6.7：真实毛茸茸全身图样子绝对不变，只优化动作自然度。
+ * 缓动曲线+姿态平滑衔接（状态切换不跳变）、呼吸/重心/点头相位错开且周期互质、
+ * 随机小动作（歪头看/小跳/伸懒腰/点头/挥手感）、说话律动跟语音节奏（onRangeStart 脉冲）。
  * 全身用 assets/xiaobai.png，圆头像/通话用 assets/xiaobai_call.png（同一形象半身），
  * 不再分层手绘。动画只做整图变换：呼吸摇摆、点头、弹跳、挥手感倾斜、说话律动。
  * 所有出现处统一：聊天顶栏、通话大头像、今日惊喜、互联、空状态、侧边栏。
@@ -40,7 +41,7 @@ public class XiaobaiView extends FrameLayout {
         } catch (Exception e) { return null; }
     }
 
-    private final ImageView img;
+    private final MeshImageView img;
     private final View ring;
     private final TextView badge;
     private State state = State.IDLE;
@@ -48,7 +49,21 @@ public class XiaobaiView extends FrameLayout {
     private Listener listener;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private long startMs = System.currentTimeMillis(), stateSince = startMs, lastInteract = startMs;
-    private float pokeScale = 1f, homeX = -1, homeY = -1;
+    private float pokeScale = 1f, pokeTarget = 1f, homeX = -1, homeY = -1;
+    // v0.6.7 自然动作：当前姿态平滑追赶目标姿态，状态切换自动衔接不跳变
+    private float curRot = 0, curTx = 0, curTy = 0, curSx = 1f, curSy = 1f;
+    private long lastStepMs = 0;
+    private final double seed = Math.random() * 100.0; // 每只小白节奏略不同，不齐步走
+    // 随机小动作调度
+    private int gesture = -1; private double gestureStart = 0, gestureDur = 1, nextGestureAt = 3 + Math.random() * 4;
+    private float gestureDir = 1f;
+    private double gestureEnv = 0; private int gestureKind = -1;
+    private double nextBlinkAt = 2, blinkStart = -9;
+    // 说话音量包络：外部脉冲（TTS onRangeStart）+ 内部音节模拟，平滑衰减
+    private static volatile float voicePulse = 0f;
+    private float voiceLevel = 0f;
+    /** TTS 每读到一段文字调一次，让说话律动跟真实语音节奏走。 */
+    public static void pulseVoice(float level) { voicePulse = Math.max(voicePulse, Math.min(1f, level)); }
     private final Random rnd = new Random();
     private static final String[] PHRASES = {
         "嘿嘿，我在呢", "戳我干嘛呀", "今天也要加油哦", "有什么事交给我？",
@@ -71,9 +86,9 @@ public class XiaobaiView extends FrameLayout {
         LayoutParams rp = new LayoutParams(-1, -1);
         rp.leftMargin = dp(2); rp.rightMargin = dp(2); rp.topMargin = dp(2); rp.bottomMargin = dp(2);
         addView(ring, rp);
-        img = new ImageView(c);
+        img = new MeshImageView(c);
         img.setImageBitmap(fullBmp);
-        img.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        img.setCrop(false);
         addView(img, new LayoutParams(-1, -1));
         badge = new TextView(c);
         badge.setTextSize(14); badge.setTextColor(0xFF8A8A8E);
@@ -88,7 +103,7 @@ public class XiaobaiView extends FrameLayout {
                     case MotionEvent.ACTION_DOWN:
                         downX = e.getRawX(); downY = e.getRawY();
                         viewX = getX(); viewY = getY(); downAt = System.currentTimeMillis();
-                        moved = false; pokeScale = 0.88f;
+                        moved = false; pokeTarget = 0.88f;
                         if (homeX < 0) { homeX = getX(); homeY = getY(); }
                         return true;
                     case MotionEvent.ACTION_MOVE:
@@ -105,14 +120,14 @@ public class XiaobaiView extends FrameLayout {
                         }
                         return true;
                     case MotionEvent.ACTION_UP:
-                        pokeScale = 1f;
+                        pokeTarget = 1f;
                         long dt = System.currentTimeMillis() - downAt;
                         if (!moved && dt > 550) { if (listener != null) listener.onLongPress(); }
                         else if (!moved) poke();
                         else springHome();
                         return true;
                     case MotionEvent.ACTION_CANCEL:
-                        pokeScale = 1f; springHome(); return true;
+                        pokeTarget = 1f; springHome(); return true;
                 }
                 return false;
             }
@@ -135,7 +150,7 @@ public class XiaobaiView extends FrameLayout {
     public void setCircleAvatar(boolean circle) {
         circleAvatar = circle;
         img.setImageBitmap(circle && callBmp != null ? callBmp : fullBmp);
-        img.setScaleType(circle ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
+        img.setCrop(circle);
         if (circle) {
             android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
             bg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
@@ -184,76 +199,147 @@ public class XiaobaiView extends FrameLayout {
         animate().x(homeX).y(homeY).setDuration(420)
             .setInterpolator(new android.view.animation.OvershootInterpolator(1.6f)).start();
     }
-    /** 整图变换动画：样子不变，只动起来。 */
+    // ---- v0.6.7 缓动工具 ----
+    private static double smoother(double x) { // smootherstep：起步收尾都柔和
+        x = Math.max(0, Math.min(1, x));
+        return x * x * x * (x * (x * 6 - 15) + 10);
+    }
+    private static double easeInOut(double x) { return 0.5 - 0.5 * Math.cos(Math.PI * Math.max(0, Math.min(1, x))); }
+    /** 非对称呼吸：吸气慢、呼气稍快，像真人。周期约 3.9s。 */
+    private static double breath(double t) {
+        double p = (t / 3.9) % 1.0;
+        return p < 0.42 ? easeInOut(p / 0.42) * 2 - 1 : 1 - easeInOut((p - 0.42) / 0.58) * 2;
+    }
+    /** 姿态平滑：指数趋近，帧率无关；k 越大跟得越紧。 */
+    private static float approach(float cur, float target, double dt, double k) {
+        return cur + (target - cur) * (float) (1 - Math.exp(-k * dt));
+    }
+
+    /** 整图变换动画：样子不变，只动起来；动作自然不生硬。 */
     private void step() {
         long now = System.currentTimeMillis();
+        double dt = lastStepMs == 0 ? 0.033 : Math.min(0.1, (now - lastStepMs) / 1000.0);
+        lastStepMs = now;
         if (state == State.IDLE && now - lastInteract > 90000) { state = State.SLEEPY; updateBadge(); }
         if (state == State.HAPPY && now - stateSince > 2000) { state = State.IDLE; updateBadge(); }
         boolean working = (state == State.THINKING || state == State.TALKING);
         ring.setVisibility(working && circleAvatar ? VISIBLE : GONE);
-        double t = animate ? (now - startMs) / 1000.0 : 0.6;
+        double t = animate ? (now - startMs) / 1000.0 + seed : 0.6;
         double e = (now - stateSince) / 1000.0;
         if (working) {
-            float pulse = 1f + (float) (Math.sin(t * 4) * 0.03);
+            float pulse = 1f + (float) (Math.sin(t * 2.6) * 0.025);
             ring.setScaleX(pulse); ring.setScaleY(pulse);
-            ring.setAlpha(0.45f + (float) (Math.sin(t * 4) * 0.25));
+            ring.setAlpha(0.5f + (float) (Math.sin(t * 2.6) * 0.22));
         }
         int W = getWidth(), H = getHeight();
         if (W == 0 || H == 0) return;
-        float rot = 0, tx = 0, ty = 0, sx = 1f, sy = 1f;
+        // 说话音量包络平滑衰减
+        voiceLevel = Math.max(voicePulse, voiceLevel * (float) Math.exp(-dt * 7));
+        voicePulse *= (float) Math.exp(-dt * 10);
+        pokeScale = approach(pokeScale, pokeTarget, dt, pokeTarget < 1f ? 22 : 9); // 按下快、回弹带一点弹性感
+
+        // 基础层（所有状态共享，衔接不断）：呼吸 + 重心，相位错开、周期互质
+        double br = breath(t);
+        float rot = (float) (Math.sin(t * 0.83 + 1.3) * 1.6);            // 缓慢晃，周期~7.6s
+        float tx = (float) (Math.sin(t * 0.83 + 0.55) * W * 0.014);      // 重心滞后于倾斜，像真人
+        float ty = (float) (-br * H * 0.004);
+        float sx = 1f - (float) br * 0.007f;
+        float sy = 1f + (float) br * 0.014f;
+
         switch (state) {
             case IDLE: {
-                float breathe = (float) Math.sin(t * 1.7);
-                sy = 1f + breathe * 0.015f; sx = 1f - breathe * 0.008f;   // 呼吸
-                rot = (float) Math.sin(t * 0.55) * 2.4f;                    // 摇头晃脑
-                tx = (float) Math.sin(t * 0.55) * W * 0.02f;                // 重心转移
-                double wave = t % 8.0;                                      // 每8秒挥手感倾斜
-                if (wave > 6.2) {
-                    float lift = (float) Math.sin(Math.min(1, (wave - 6.2) / 1.8) * Math.PI);
-                    rot += lift * (6f + (float) Math.sin(t * 14) * 3f);
-                    ty = -lift * H * 0.02f;
+                rot += (float) (Math.sin(t * 0.47) * 1.1);
+                // 随机小动作：间隔随机、种类随机、方向随机，包络缓入缓出
+                if (gesture < 0 && t > nextGestureAt) {
+                    gesture = rnd.nextInt(5);
+                    gestureStart = t;
+                    gestureDur = 1.4 + rnd.nextDouble() * 1.1;
+                    gestureDir = rnd.nextBoolean() ? 1f : -1f;
+                }
+                if (gesture >= 0) {
+                    double gp = (t - gestureStart) / gestureDur;
+                    if (gp >= 1) { gesture = -1; gestureEnv = 0; gestureKind = -1; nextGestureAt = t + 3.5 + rnd.nextDouble() * 5.5; }
+                    else {
+                        double env = Math.sin(smoother(gp) * Math.PI); // 0→1→0 全程柔和
+                        gestureEnv = env; gestureKind = gesture;
+                        switch (gesture) {
+                            case 0: rot += gestureDir * 5.5f * (float) env; tx += gestureDir * W * 0.02f * (float) env; break; // 歪头看一边
+                            case 1: ty -= H * 0.035f * (float) (env * env); sy += 0.02f * (float) env; break;                  // 小跳
+                            case 2: sy += 0.045f * (float) env; sx -= 0.02f * (float) env; ty -= H * 0.012f * (float) env; break; // 伸懒腰
+                            case 3: ty += H * 0.016f * (float) (Math.sin(gp * Math.PI * 4) * env); break;                       // 点两下头
+                            default: rot += gestureDir * (4f + (float) Math.sin(t * 9) * 2.2f) * (float) env; ty -= H * 0.015f * (float) env; break; // 挥手感
+                        }
+                    }
                 }
                 break;
             }
             case LISTENING: {
-                rot = 4f + (float) Math.sin(t * 1.1) * 1.5f;                // 侧头倾听
-                ty = (float) (Math.max(0, Math.sin(t * 2.2)) * H * 0.012);  // 点头
-                sy = 1f + (float) Math.sin(t * 1.4) * 0.01f;
+                rot += 3.6f + (float) (Math.sin(t * 0.9 + 0.8) * 1.2);       // 侧头倾听
+                double nod = Math.pow(Math.max(0, Math.sin(t * 1.9 + 0.4)), 2); // 点头有停顿感
+                ty += (float) (nod * H * 0.011);
                 break;
             }
             case THINKING: {
-                rot = -5f + (float) Math.sin(t * 0.9) * 2f;                 // 歪头思考
-                tx = (float) Math.sin(t * 0.8) * W * 0.012f;
-                sy = 1f + (float) Math.sin(t * 1.2) * 0.008f;
+                rot += -4.2f + (float) (Math.sin(t * 0.62 + 2.0) * 1.6);    // 歪头思考，慢悠悠
+                tx += (float) (Math.sin(t * 0.53) * W * 0.01);
+                ty += (float) (Math.sin(t * 1.15 + 1.0) * H * 0.005);
                 break;
             }
             case TALKING: {
-                float b = (float) Math.abs(Math.sin(t * 3.6));
-                ty = -b * H * 0.02f;                                        // 说话律动弹跳
-                rot = (float) Math.sin(t * 1.8) * 3f;
-                sy = 1f + (float) Math.sin(t * 6.5) * 0.012f;
-                sx = 1f - (float) Math.sin(t * 6.5) * 0.006f;
+                // 音节包络：互质频率叠加 + 外部语音脉冲，强弱随说话走，不机械等幅
+                double syl = 0.45 + 0.55 * Math.abs(Math.sin(t * 5.1) * 0.6 + Math.sin(t * 8.3 + 1.7) * 0.4);
+                double amp = Math.max(voiceLevel, syl * 0.55);
+                ty -= (float) (amp * H * 0.018);
+                rot += (float) (Math.sin(t * 1.63 + 0.7) * 2.4 + Math.sin(t * 3.9) * amp * 1.2);
+                sy += (float) (Math.sin(t * 7.7) * 0.008 * (0.4 + amp));
+                sx -= (float) (Math.sin(t * 7.7) * 0.004 * (0.4 + amp));
                 break;
             }
             case HAPPY: {
-                float decay = (float) Math.max(0, 1 - e / 1.9);
-                ty = -(float) Math.abs(Math.sin(e * 6.5)) * H * 0.07f * decay; // 蹦跳
-                rot = (float) Math.sin(e * 6.5) * 5f * decay;
-                sy = 1f + (float) Math.sin(e * 13) * 0.03f * decay;
+                double decay = Math.exp(-e * 1.6);                            // 蹦跳自然衰减
+                double hop = Math.pow(Math.abs(Math.sin(e * 5.2)), 1.4);     // 落地有压扁感
+                ty -= (float) (hop * H * 0.06 * decay);
+                rot += (float) (Math.sin(e * 5.2 + 0.6) * 4.5 * decay);
+                sy += (float) (Math.sin(e * 10.4) * 0.025 * decay);
                 break;
             }
             case SLEEPY: {
-                rot = 4f + (float) Math.sin(t * 0.9) * 2.5f;
-                ty = H * 0.01f + (float) Math.sin(t * 0.9) * H * 0.006f;
-                sy = 1f + (float) Math.sin(t * 0.9) * 0.012f;
+                rot += 3.4f + (float) (Math.sin(t * 0.71) * 2.0);            // 打盹点头
+                ty += H * 0.008f + (float) (Math.pow(Math.max(0, Math.sin(t * 1.42)), 2) * H * 0.008);
                 break;
             }
         }
+        // ---- 切片分层动作（真图网格形变，静止恒等=原图）----
+        if (t > nextBlinkAt) { blinkStart = t; nextBlinkAt = t + 2.2 + rnd.nextDouble() * 3.2; }
+        double blinkP = (t - blinkStart) / 0.22;
+        img.blink = (blinkP >= 0 && blinkP < 1) ? (float) Math.sin(blinkP * Math.PI) : 0f;
+        if (state == State.HAPPY) img.blink = Math.max(img.blink, 0.55f); // 开心弯眼
+        if (state == State.SLEEPY) img.blink = Math.max(img.blink, 0.8f);
+        img.mouth = state == State.TALKING ? (float) Math.max(voiceLevel, 0.35 + 0.4 * Math.abs(Math.sin(t * 6.1))) : (state == State.HAPPY ? 0.45f : 0.06f + (float) Math.max(0, Math.sin(t * 0.9)) * 0.05f);
+        img.lookX = (float) (Math.sin(t * 0.37 + seed) * 0.5 + (gestureKind == 0 ? gestureDir * gestureEnv : 0));
+        img.lookY = (float) (Math.sin(t * 0.53) * 0.3 + (state == State.THINKING ? -0.5 : 0));
+        float swing = (float) Math.sin(t * 1.55 + 0.9); // 手臂自然摆动，与重心错相
+        img.armL = swing * 0.5f; img.armR = -swing * 0.5f;
+        if (state == State.TALKING) { img.armL += (float) Math.sin(t * 3.4) * 0.7f; img.armR += (float) Math.sin(t * 3.4 + 2.4) * 0.7f; }
+        if (state == State.HAPPY) { img.armL = -1.4f; img.armR = 1.4f; } // 双手举高
+        img.wave = (gestureKind == 4) ? (float) gestureEnv : 0f;          // 挥手：右臂抬起摆动
+        img.waveSwing = (float) Math.sin(t * 9);
+        double stepPh = state == State.HAPPY ? Math.sin(e * 5.2) : Math.sin(t * 0.83 + 0.55);
+        img.legL = (float) Math.max(0, stepPh) * (state == State.HAPPY ? 1f : 0.35f);
+        img.legR = (float) Math.max(0, -stepPh) * (state == State.HAPPY ? 1f : 0.35f);
+        img.headTilt = (float) (Math.sin(t * 0.83 + 1.3) * 0.4 + (state == State.LISTENING ? 0.7 : state == State.THINKING ? -0.8 : 0));
+        img.invalidate();
+        // 姿态平滑衔接：状态切换/小动作起落都不跳变；位移比旋转稍慢，带跟随感
+        curRot = approach(curRot, rot, dt, 7);
+        curTx = approach(curTx, tx, dt, 5.5);
+        curTy = approach(curTy, ty, dt, 9);
+        curSx = approach(curSx, sx, dt, 8);
+        curSy = approach(curSy, sy, dt, 8);
         img.setPivotX(W / 2f); img.setPivotY(H * 0.92f);
-        img.setRotation(rot);
-        img.setTranslationX(tx); img.setTranslationY(ty);
-        img.setScaleX(sx * (2f - pokeScale > 1.12f ? 1.12f : 2f - pokeScale));
-        img.setScaleY(sy * pokeScale);
+        img.setRotation(curRot);
+        img.setTranslationX(curTx); img.setTranslationY(curTy);
+        img.setScaleX(curSx * (2f - pokeScale > 1.12f ? 1.12f : 2f - pokeScale));
+        img.setScaleY(curSy * pokeScale);
     }
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
@@ -262,5 +348,86 @@ public class XiaobaiView extends FrameLayout {
     @Override protected void onDetachedFromWindow() {
         handler.removeCallbacks(tick);
         super.onDetachedFromWindow();
+    }
+
+    /**
+     * 真图切片分层：把真实小白图切成网格，只扭曲网格顶点驱动眼睛/嘴巴/胳膊/手/腿。
+     * 绝不手绘重绘；所有参数为 0 时网格恒等，拼回原图一模一样。
+     */
+    static class MeshImageView extends View {
+        private Bitmap bmp; private boolean crop = false;
+        float blink = 0, mouth = 0, lookX = 0, lookY = 0;
+        float armL = 0, armR = 0, wave = 0, waveSwing = 0, legL = 0, legR = 0, headTilt = 0;
+        private static final int COLS = 26, ROWS = 34;
+        private final float[] verts = new float[(COLS + 1) * (ROWS + 1) * 2];
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.FILTER_BITMAP_FLAG);
+        MeshImageView(Context c) { super(c); }
+        void setImageBitmap(Bitmap b) { bmp = b; invalidate(); }
+        void setCrop(boolean c) { crop = c; invalidate(); }
+        private static double gauss(double x, double y, double cx, double cy, double rx, double ry) {
+            double dx = (x - cx) / rx, dy = (y - cy) / ry;
+            return Math.exp(-(dx * dx + dy * dy));
+        }
+        private static double smoothBand(double x, double a, double b) { // a→b 平滑 0→1
+            double v = Math.max(0, Math.min(1, (x - a) / (b - a)));
+            return v * v * (3 - 2 * v);
+        }
+        @Override protected void onDraw(android.graphics.Canvas canvas) {
+            if (bmp == null) return;
+            float vw = getWidth(), vh = getHeight();
+            float bw = bmp.getWidth(), bh = bmp.getHeight();
+            float scale = crop ? Math.max(vw / bw, vh / bh) : Math.min(vw / bw, vh / bh);
+            float dw = bw * scale, dh = bh * scale;
+            float ox = (vw - dw) / 2f, oy = (vh - dh) / 2f;
+            // 特征点（归一化）：全身图 / 通话半身图
+            double eyeY = crop ? 0.36 : 0.226, mouthY = crop ? 0.42 : 0.267;
+            double shoulderY = crop ? 0.62 : 0.47;
+            int i = 0;
+            for (int r = 0; r <= ROWS; r++) {
+                for (int c = 0; c <= COLS; c++) {
+                    double x = (double) c / COLS, y = (double) r / ROWS;
+                    double dx = 0, dy = 0;
+                    // 头部倾斜：越靠头顶位移越大，脖子处为0
+                    double headW = smoothBand(0.44 - y, 0, 0.3) * (crop ? 0.7 : 1);
+                    dx += headTilt * headW * 0.012;
+                    // 眼睛：眨眼纵向压扁 + 眼神跟随
+                    for (int sIdx = 0; sIdx < 2; sIdx++) {
+                        double ex = sIdx == 0 ? 0.372 : 0.628;
+                        double g = gauss(x, y, ex, eyeY, 0.055, 0.045);
+                        dy += (eyeY - y) * blink * 0.85 * g;
+                        dx += lookX * 0.008 * g; dy += lookY * 0.006 * g;
+                    }
+                    // 嘴巴：说话张合（下唇下拉）/开心微笑上提两角
+                    double gm = gauss(x, y, 0.5, mouthY, 0.07, 0.04);
+                    dy += mouth * 0.012 * gm * (y >= mouthY ? 1 : 0.25);
+                    dx += (x - 0.5) * mouth * 0.10 * gm;
+                    // 胳膊+手：肩部为轴摆动，越靠手摆幅越大；挥手时右臂整体抬起
+                    double armMaskL = smoothBand(0.20 - x, 0, 0.10) * smoothBand(y - shoulderY, -0.05, 0.12);
+                    double armMaskR = smoothBand(x - 0.80, 0, 0.10) * smoothBand(y - shoulderY, -0.05, 0.12);
+                    double lever = Math.max(0, y - shoulderY);
+                    dx += armL * lever * 0.10 * armMaskL;
+                    dy -= Math.abs(armL) * lever * 0.03 * armMaskL;
+                    dx += armR * lever * 0.10 * armMaskR;
+                    dy -= Math.abs(armR) * lever * 0.03 * armMaskR;
+                    if (wave > 0) { // 右手举起左右摆
+                        double lift = wave * armMaskR;
+                        dy -= lift * lever * 0.85;
+                        dx += lift * (0.06 + waveSwing * 0.035 * lever * 2.2);
+                    }
+                    // 腿+脚：交替抬脚，重心转移时轻抬
+                    if (!crop) {
+                        double legMaskL = gauss(x, y, 0.31, 0.93, 0.14, 0.09);
+                        double legMaskR = gauss(x, y, 0.69, 0.93, 0.14, 0.09);
+                        dy -= legL * 0.016 * legMaskL;
+                        dy -= legR * 0.016 * legMaskR;
+                        dx += legL * 0.006 * legMaskL;
+                        dx -= legR * 0.006 * legMaskR;
+                    }
+                    verts[i++] = ox + (float) ((x + dx) * dw);
+                    verts[i++] = oy + (float) ((y + dy) * dh);
+                }
+            }
+            canvas.drawBitmapMesh(bmp, COLS, ROWS, verts, 0, null, 0, paint);
+        }
     }
 }
