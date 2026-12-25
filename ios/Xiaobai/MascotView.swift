@@ -12,7 +12,7 @@ struct MascotView: View {
     var body: some View {
         ZStack {
             if !fullBody { Circle().fill(whiteCircle ? Color.white : Color(red: 0.91, green: 0.91, blue: 0.92)) }
-            if let img = UIImage(named: working && !fullBody ? "mascot_working" : "mascot") {
+            if let img = UIImage(named: working && !fullBody && !whiteCircle ? "mascot_working" : "mascot") // v0.6.4 通话头像不切工作图 {
                 if fullBody {
                     Image(uiImage: img).resizable().scaledToFit()
                 } else {
@@ -24,6 +24,7 @@ struct MascotView: View {
         }
         .frame(width: size, height: fullBody ? size * 1.35 : size)
         .offset(y: bob ? -2 : 2)
+        .rotationEffect(.degrees(bob ? (working ? -5 : 3) : (working ? -2 : -3))) // v0.6.4 摇头晃脑/歪头思考
         .animation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true), value: bob)
         .onAppear { bob = true }
     }
@@ -56,7 +57,7 @@ struct MascotView: View {
                 Capsule().fill(Color.black.opacity(0.55))
                     .frame(width: w * 0.07, height: w * 0.018)
                     .offset(y: -w * 0.11)
-                if working {
+                if working && !whiteCircle {
                     // 工作时：小笔记本
                     RoundedRectangle(cornerRadius: w * 0.03)
                         .fill(Color.gray.opacity(0.75))

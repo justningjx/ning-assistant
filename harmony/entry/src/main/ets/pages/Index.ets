@@ -417,7 +417,7 @@ struct Index {
         }
         .width('92%').padding(16).backgroundColor('#ECECEC').borderRadius(22)
         .alignItems(HorizontalAlign.Start).margin({ top: 14 })
-        Text('小白鸿蒙版 v0.6.3（源码）· 大脑是你自选的免费模型')
+        Text('小白鸿蒙版 v0.6.4（源码）· 大脑是你自选的免费模型')
           .fontSize(12).fontColor('#AAAAAA').margin({ top: 18, bottom: 24 })
       }.width('100%').alignItems(HorizontalAlign.Center)
     }.layoutWeight(1).width('100%')
@@ -448,7 +448,7 @@ struct Index {
     Stack({ alignContent: Alignment.TopEnd }) {
       Column() {
         // 点小白打断
-        Mascot({ size: this.callExpanded ? 196 : 72, working: this.busy, whiteCircle: true })
+        Mascot({ size: this.callExpanded ? 232 : 72, working: false, whiteCircle: true }) // v0.6.4 约屏宽58%白色圆底无耳机
           .onClick(() => {
             speaker.stop();
             if (this.callOn) { this.callState = '聆听中'; this.listenOnce(); }
@@ -460,10 +460,10 @@ struct Index {
         .padding({ left: 22, right: 22, top: 8, bottom: 8 })
         .backgroundColor('#FFFFFF').borderRadius(22)
         .shadow({ radius: 12, color: '#1A000000', offsetY: 3 })
-        .margin({ top: 10 })
-      }.width('100%').alignItems(HorizontalAlign.Center).margin({ top: 72 })
+        .margin({ top: -30 }) // v0.6.4 胶囊与头像重叠相连
+      }.width('100%').alignItems(HorizontalAlign.Center).margin({ top: 26 })
       // 右侧竖排白色胶囊：红色挂断 / 静音 / 展开收起
-      Column({ space: 18 }) {
+      Column({ space: 30 }) {
         Text('📞').fontSize(20).fontColor('#D92D20')
           .rotate({ angle: 135 })
           .onClick(() => { this.endCall(); })
@@ -476,11 +476,11 @@ struct Index {
         Text(this.callExpanded ? '⤡' : '⤢').fontSize(20).fontColor('#111111')
           .onClick(() => { this.callExpanded = !this.callExpanded; })
       }
-      .padding({ left: 12, right: 12, top: 16, bottom: 16 })
+      .padding({ left: 16, right: 16, top: 20, bottom: 20 })
       .backgroundColor('#FFFFFF').borderRadius(30)
       .shadow({ radius: 12, color: '#1A000000', offsetY: 3 })
-      .margin({ top: 24, right: 14 })
+      .margin({ top: 26, right: 10 })
     }.width('100%').height('100%')
-    .backgroundColor(Color.Transparent) // v0.6.3 背景气泡可见，大圆头像覆盖
+    .backgroundColor('rgba(255,255,255,0.18)') // v0.6.4 半透明覆盖，气泡可见
   }
 }

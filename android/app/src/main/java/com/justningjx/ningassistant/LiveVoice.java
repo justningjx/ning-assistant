@@ -356,7 +356,7 @@ public class LiveVoice {
                 } else {
                     seg.write(chunk, 0, n);
                     if (rms > threshold * 0.7) lastVoice = now;
-                    boolean silenceEnd = now - lastVoice > 650; // v0.6.2 断句更快
+                    boolean silenceEnd = now - lastVoice > 480; // v0.6.4 断句静音480ms，再省约0.2秒
                     boolean tooLong = now - speechStart > 30000;
                     if (silenceEnd || tooLong) {
                         inSpeech = false;

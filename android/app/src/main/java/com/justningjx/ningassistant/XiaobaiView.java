@@ -24,10 +24,11 @@ import java.util.Random;
  * 互动：点戳压扁回弹+爱心/星光（不出文字，台词交给上层用语音说），可拖动松手弹簧落位，长按回调。
  */
 public class XiaobaiView extends FrameLayout {
-    public enum State { IDLE, THINKING, TALKING, HAPPY, SLEEPY }
+    public enum State { IDLE, THINKING, TALKING, HAPPY, SLEEPY, LISTENING } // v0.6.4 聆听倾听姿态
     public interface Listener { void onPoke(String phrase); void onLongPress(); }
 
-    private static Bitmap fullBitmap, avatarBitmap, workingBitmap;
+    private static Bitmap fullBitmap, avatarBitmap, workingBitmap, callBitmap;
+    public static Bitmap call(Context c){ if(callBitmap==null) callBitmap=load(c,"xiaobai_call.png"); return callBitmap; }
     public static Bitmap full(Context c){
         if(fullBitmap==null) fullBitmap=load(c,"xiaobai.png");
         return fullBitmap;
@@ -74,7 +75,7 @@ public class XiaobaiView extends FrameLayout {
     private final View ring;
     private final TextView badge;
     private State state=State.IDLE;
-    private boolean animate=true, draggable=false, circleAvatar=false, showingWork=false;
+    private boolean animate=true, draggable=false, circleAvatar=false, showingWork=false, callAvatar=false;
     private Listener listener;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private long startMs=System.currentTimeMillis(), stateSince=startMs, lastInteract=startMs;
@@ -86,7 +87,7 @@ public class XiaobaiView extends FrameLayout {
     private final Runnable tick=new Runnable(){
         public void run(){
             step();
-            handler.postDelayed(this,50);
+            handler.postDelayed(this,66); // 约15fps变换动画，流畅且省电
         }
     };
 
@@ -165,6 +166,8 @@ public class XiaobaiView extends FrameLayout {
     /** 通话大圆头像：白色圆底（参考图），其余头像保持浅灰圆底。 */
     public void setCircleWhite(boolean white){
         if(!circleAvatar) return;
+        callAvatar=white; // v0.6.4 通话头像：白色圆底毛绒半身，无耳机无笔记本，工作中也不切换
+        if(white){ img.setImageBitmap(call(getContext())); showWork(false); }
         android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
         bg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
         bg.setColor(white?0xFFFFFFFF:0xFFE8E9EB);
@@ -192,6 +195,7 @@ public class XiaobaiView extends FrameLayout {
         }
     }
     private void showWork(boolean work){
+        if(callAvatar) work=false;
         if(!circleAvatar || showingWork==work) return;
         showingWork=work;
         workImg.animate().cancel();
@@ -252,21 +256,32 @@ public class XiaobaiView extends FrameLayout {
         // 久置打瞌睡
         if(state==State.IDLE && now-lastInteract>90000){ state=State.SLEEPY; updateBadge(); }
         float scaleY=pokeScale, scaleX=2f-pokeScale>1.12f?1.12f:2f-pokeScale;
-        float transY=0, rot=0;
+        float transY=0, transX=0, rot=0;
+        // v0.6.4 眨眼：每约3.4秒短暂压扁（变换模拟眼睑）
+        double blinkPhase=t%3.4;
+        if(blinkPhase<0.12) scaleY*=0.94f;
         switch(state){
-            case IDLE:
+            case IDLE: // 呼吸 + 摇头晃脑轻摇摆
                 transY=(float)(Math.sin(t*1.8)*dp(3));
-                scaleY*=1f+(float)(Math.sin(t*1.8)*0.012);
-                rot=(float)(Math.sin(t*0.7)*1.2);
+                transX=(float)(Math.sin(t*0.9)*dp(2));
+                scaleY*=1f+(float)(Math.sin(t*1.8)*0.018);
+                scaleX*=1f-(float)(Math.sin(t*1.8)*0.008);
+                rot=(float)(Math.sin(t*0.9)*3.2);
                 break;
-            case THINKING:
-                // 工作中：打字式轻弹 + 脉冲环
-                rot=(float)(Math.sin(t*2.2)*2.5);
-                transY=-(float)(Math.abs(Math.sin(t*5.5))*dp(4));
+            case LISTENING: // 倾听：微微侧头前倾、缓慢点头
+                rot=4f+(float)(Math.sin(t*1.6)*1.6);
+                transY=(float)(Math.sin(t*1.6)*dp(2));
+                scaleY*=1.01f;
                 break;
-            case TALKING:
+            case THINKING: // 歪头思考 + 轻弹
+                rot=-6f+(float)(Math.sin(t*1.4)*2.0);
+                transY=-(float)(Math.abs(Math.sin(t*3.2))*dp(3));
+                break;
+            case TALKING: // 说话律动：身体弹跳+嘴部节奏式缩放
                 transY=-(float)(Math.abs(Math.sin(t*7))*dp(5));
-                scaleY*=1f+(float)(Math.sin(t*7)*0.02);
+                scaleY*=1f+(float)(Math.sin(t*11)*0.028);
+                scaleX*=1f-(float)(Math.sin(t*11)*0.012);
+                rot=(float)(Math.sin(t*3.5)*2.4);
                 break;
             case HAPPY: {
                 double e=(now-stateSince)/1000.0;
@@ -290,8 +305,8 @@ public class XiaobaiView extends FrameLayout {
         }
         if(circleAvatar){ transY*=0.35f; rot*=0.35f; } // 圆圈头像律动更克制、更精致
         img.setScaleX(scaleX); img.setScaleY(scaleY);
-        img.setTranslationY(transY); img.setRotation(rot);
-        if(showingWork){ workImg.setTranslationY(transY); workImg.setRotation(rot); }
+        img.setTranslationY(transY); img.setTranslationX(transX); img.setRotation(rot);
+        if(showingWork){ workImg.setTranslationY(transY); workImg.setTranslationX(transX); workImg.setRotation(rot); }
     }
     @Override protected void onAttachedToWindow(){
         super.onAttachedToWindow();

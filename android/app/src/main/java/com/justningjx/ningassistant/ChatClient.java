@@ -98,7 +98,7 @@ public class ChatClient {
         JSONArray msgs = new JSONArray();
         msgs.put(new JSONObject().put("role","system").put("content", system));
         // v0.6.2 延迟优化：只带最近 24 条历史（约12轮），长会话不再越聊越慢
-        int from=Math.max(0,history.size()-24);
+        int from=Math.max(0,history.size()-12); // v0.6.4 历史12条，首字更快
         for(int i=from;i<history.size();i++){
             String[] m = history.get(i);
             boolean lastUser = i==history.size()-1 && m[0].equals("user") && imageBase64!=null;
@@ -142,7 +142,8 @@ public class ChatClient {
 
     static String attemptOnce(Store store,Providers.Provider prov,String base,String key,
                               JSONArray msgs,boolean stream,OnToken onToken) throws Exception {
-        JSONObject body = new JSONObject().put("model",store.model()).put("messages",msgs).put("stream",stream).put("max_tokens",1536); // v0.6.2 限长防生成拖尾
+        JSONObject body = new JSONObject().put("model",store.model()).put("messages",msgs).put("stream",stream).put("max_tokens",900); // v0.6.4 限长防拖尾
+        if(prov.id.equals("siliconflow")||prov.id.equals("zhipu")) body.put("enable_thinking",false); // 关推理思考拖尾
         HttpURLConnection c = (HttpURLConnection)new URL(base+"/chat/completions").openConnection();
         activeConnection=c;
         c.setRequestMethod("POST"); c.setConnectTimeout(8000); c.setReadTimeout(60000);

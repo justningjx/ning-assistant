@@ -336,8 +336,9 @@ struct CallView: View {
         // v0.6.3 通话参考图：中间大圆头像（白色圆底半身）+下方名字状态胶囊，
         // 右侧竖排白色胶囊（红色挂断/麦克风/展开收起），背景气泡可见
         ZStack(alignment: .topTrailing) {
-            VStack(spacing: 12) {
-                MascotView(size: expanded ? 196 : 72, working: busy, whiteCircle: true)
+            Color.white.opacity(expanded ? 0.18 : 0) // v0.6.4 半透明覆盖，气泡可见
+            VStack(spacing: expanded ? -30 : 8) { // v0.6.4 胶囊与头像底部重叠相连
+                MascotView(size: expanded ? min(UIScreen.main.bounds.width * 0.58, 250) : 72, working: false, whiteCircle: true) // 白色圆底无耳机无笔记本，约屏宽58%
                     .shadow(color: .black.opacity(0.10), radius: 8, y: 3)
                 VStack(spacing: 2) {
                     Text("小白").font(.title3.bold())
@@ -348,8 +349,8 @@ struct CallView: View {
                 .shadow(color: .black.opacity(0.10), radius: 5, y: 2)
             }
             .frame(maxWidth: .infinity)
-            .padding(.top, expanded ? 70 : 16)
-            VStack(spacing: 22) {
+            .padding(.top, expanded ? 26 : 16)
+            VStack(spacing: 30) {
                 Button(action: onHangup) {
                     Image(systemName: "phone.down.fill").foregroundColor(.red).font(.title3)
                 }
@@ -365,10 +366,10 @@ struct CallView: View {
                         .foregroundColor(.primary).font(.title3)
                 }
             }
-            .padding(.horizontal, 14).padding(.vertical, 18)
+            .padding(.horizontal, 16).padding(.vertical, 20)
             .background(Color.white).clipShape(Capsule())
             .shadow(color: .black.opacity(0.10), radius: 5, y: 2)
-            .padding(.top, expanded ? 70 : 16).padding(.trailing, 12)
+            .padding(.top, expanded ? 26 : 16).padding(.trailing, 10)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
@@ -538,7 +539,7 @@ struct SettingsView: View {
                     }
                 }
                 Section("关于") {
-                    LabeledContent("版本", value: "0.6.3 iOS")
+                    LabeledContent("版本", value: "0.6.4 iOS")
                     Text("小白是开源免费的 AI 助手，Key 只存在你手机的钥匙串里，不经过任何服务器。")
                         .font(.caption).foregroundColor(.secondary)
                 }

@@ -1037,6 +1037,21 @@ public class MainActivity extends Activity {
     String agentLoop(Store.Conversation c,String image,ReplyHolder holder,
                      java.util.function.BooleanSupplier cancelled,
                      boolean trackTask,int epoch) throws Exception {
+        // v0.6.4 延迟深挖：简单问题本地直答，不绕模型（省1-2轮模型往返约2-8秒）
+        if(image==null && !c.messages.isEmpty()){
+            String[] last=c.messages.get(c.messages.size()-1);
+            if(last[0].equals("user")){
+                String direct=Tools.directAnswer(this,store,last[1]);
+                if(direct!=null){
+                    c.messages.add(new String[]{"assistant",direct});
+                    store.upsertConversation(c);
+                    java.util.function.Consumer<String> sink=earlySpeakSink;
+                    if(sink!=null) sink.accept(direct);
+                    if(holder!=null) runOnUiThread(()->ensureReplyBubble(holder,direct));
+                    return direct;
+                }
+            }
+        }
         String out="";
         for(int step=0; step<4; step++){
             if(cancelled.getAsBoolean()) throw new Exception("已停止");
@@ -1096,6 +1111,16 @@ public class MainActivity extends Activity {
             });
             String result=Tools.execute(this,store,call);
             if(cancelled.getAsBoolean()) throw new Exception("已停止");
+            // v0.6.4：简单工具结果直接拼人话返回，不回模型二次生成（省一轮约1-4秒）
+            if(call.name.equals("weather")||call.name.equals("time")||call.name.equals("calc")){
+                String direct=Tools.stripProtocol(result).trim();
+                c.messages.add(new String[]{"assistant",direct});
+                store.upsertConversation(c);
+                java.util.function.Consumer<String> sink=earlySpeakSink;
+                if(sink!=null) sink.accept(direct);
+                if(holder!=null) runOnUiThread(()->ensureReplyBubble(holder,direct));
+                return direct;
+            }
             c.messages.add(new String[]{"user","【工具结果】"+result});
             store.upsertConversation(c);
             runOnUiThread(()->{
@@ -1145,14 +1170,15 @@ public class MainActivity extends Activity {
         callLayer.removeAllViews();
         // v0.6.2：展开时通话层用不透明背景盖住聊天内容，绝不与空状态/顶栏文字重叠；
         // 收起时透明，只留小头像+胶囊悬浮。展开层吃掉触摸，避免误点背景。
-        callLayer.setBackgroundColor(0x00000000); // v0.6.3 背景气泡可见，大圆头像覆盖其上
+        callLayer.setBackgroundColor(callExpanded?0x2EFFFFFF:0x00000000); // v0.6.4 半透明白色覆盖，聊天气泡仍可见（参考图）
         callLayer.setClickable(false);
         // v0.6.2 单头像：通话展开时隐藏顶栏小头像，只剩放大的同一个头像，不重叠
         if(headerMascot!=null) headerMascot.setVisibility(callExpanded?View.INVISIBLE:View.VISIBLE);
         if(headerNamePill!=null && headerNamePill.getParent() instanceof View)
             ((View)headerNamePill.getParent()).setVisibility(callExpanded?View.INVISIBLE:View.VISIBLE);
         // v0.6.3 通话参考图：中间大圆头像（白色圆底毛绒半身），只剩一个不重叠
-        int mascotW=callExpanded?196:72, mascotH=mascotW;
+        int screenDp=(int)(getResources().getDisplayMetrics().widthPixels/getResources().getDisplayMetrics().density);
+        int mascotW=callExpanded?Math.min(250,Math.round(screenDp*0.58f)):72, mascotH=mascotW; // v0.6.4 头像约屏宽58%、更靠上
         LinearLayout center=new LinearLayout(this); center.setOrientation(LinearLayout.VERTICAL);
         center.setGravity(Gravity.CENTER_HORIZONTAL);
         callMascot=makeMascot(mascotW,mascotH,false);
@@ -1182,18 +1208,19 @@ public class MainActivity extends Activity {
         callStatus.setGravity(Gravity.CENTER);
         pill.addView(callStatus,lp(-1,-2,2));
         LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-2,-2);
-        pp.gravity=Gravity.CENTER_HORIZONTAL; pp.topMargin=dp(callExpanded?10:6);
+        pp.gravity=Gravity.CENTER_HORIZONTAL; pp.topMargin=dp(callExpanded?-30:6); // v0.6.4 胶囊与头像底部重叠相连
+        pill.setTranslationZ(dp(8));
         center.addView(pill,pp);
         FrameLayout.LayoutParams centerLp=new FrameLayout.LayoutParams(-1,-2);
         centerLp.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
-        centerLp.topMargin=dp(callExpanded?84:14);
+        centerLp.topMargin=dp(callExpanded?26:14);
         callLayer.addView(center,centerLp);
         // 右侧竖排白色胶囊：红色挂断 / 静音切换 / 展开收起
         LinearLayout side=new LinearLayout(this); side.setOrientation(LinearLayout.VERTICAL);
         side.setGravity(Gravity.CENTER_HORIZONTAL);
         side.setBackground(round(dark?CARD:0xFFFFFFFF,32));
         side.setElevation(dp(5));
-        side.setPadding(dp(5),dp(8),dp(5),dp(8));
+        side.setPadding(dp(6),dp(14),dp(6),dp(14));
         side.addView(callSideButton("hangup",0xFFD92D20,true,"挂断",v->endCall()));
         side.addView(callSideButton(callMuted?"micOff":"mic",TEXT,false,
             callMuted?"取消静音":"静音",v->toggleCallMute()));
@@ -1204,18 +1231,18 @@ public class MainActivity extends Activity {
             }));
         FrameLayout.LayoutParams sideLp=new FrameLayout.LayoutParams(-2,-2);
         sideLp.gravity=Gravity.TOP|Gravity.END;
-        sideLp.topMargin=dp(callExpanded?84:14); sideLp.rightMargin=dp(12);
+        sideLp.topMargin=dp(callExpanded?26:14); sideLp.rightMargin=dp(10);
         callLayer.addView(side,sideLp);
         setMascotState("说话中".equals(callStateText)?XiaobaiView.State.TALKING
             :("努力工作中".equals(callStateText))
-                ?XiaobaiView.State.THINKING:XiaobaiView.State.IDLE);
+                ?XiaobaiView.State.THINKING:XiaobaiView.State.LISTENING);
     }
     FrameLayout callSideButton(String iconName,int color,boolean filled,String desc,
                                View.OnClickListener click){
         FrameLayout f=new FrameLayout(this);
-        f.setLayoutParams(new LinearLayout.LayoutParams(dp(52),dp(52)));
-        Icons i=icon(iconName,26,color,filled);
-        FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(dp(26),dp(26));
+        f.setLayoutParams(new LinearLayout.LayoutParams(dp(56),dp(64))); // v0.6.4 竖胶囊间距比例照参考图
+        Icons i=icon(iconName,30,color,filled);
+        FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(dp(30),dp(30));
         ip.gravity=Gravity.CENTER;
         f.addView(i,ip);
         f.setClickable(true); f.setFocusable(true);

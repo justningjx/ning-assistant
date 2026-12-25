@@ -374,6 +374,30 @@ public class Tools {
         }
     }
 
+    /** v0.6.4 本地直答：时间/天气/简单计算不绕模型，省1-2轮往返。匹配不上返回 null 走模型。 */
+    public static String directAnswer(Context ctx, Store store, String q){
+        if(q==null) return null;
+        String s=q.trim();
+        if(s.length()>40) return null;
+        try{
+            if(s.matches(".*(几点|现在.*时间|今天.*(几号|星期|日期)|什么日期).*") && !s.contains("提醒"))
+                return "现在是"+execute(ctx,store,makeCall("time",new JSONObject()))+"。";
+            if(s.contains("天气")){
+                String city="章丘";
+                java.util.regex.Matcher m=Pattern.compile("([\\u4e00-\\u9fa5]{2,6}?)(?:的)?天气").matcher(s);
+                if(m.find()){ String c=m.group(1).replaceAll("^(查|看|问|今天|明天|现在|一下|的)+",""); if(c.length()>=2) city=c; }
+                JSONObject a=new JSONObject(); a.put("city",city);
+                return stripProtocol(execute(ctx,store,makeCall("weather",a))).trim();
+            }
+            String expr=s.replaceAll("^(算一下|计算|帮我算)[:：]?","").replaceAll("[=＝?？。]+$","").trim()
+                .replace('×','*').replace('÷','/').replace('＋','+').replace('－','-');
+            if(expr.matches("[0-9+\\-*/(). ]+") && expr.matches(".*[+\\-*/].*") && expr.matches(".*[0-9].*")){
+                JSONObject a=new JSONObject(); a.put("expr",expr);
+                return execute(ctx,store,makeCall("calc",a))+"。";
+            }
+        }catch(Exception ignored){}
+        return null;
+    }
     public static String execute(Context ctx, Store store, Call call){
         try{
             switch(call.name){

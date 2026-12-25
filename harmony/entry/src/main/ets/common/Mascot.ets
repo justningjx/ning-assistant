@@ -37,7 +37,7 @@ export struct Mascot {
           Ellipse({ width: this.size * 0.2, height: this.size * 0.1 }).fill('#FFFFFF')
         }.offset({ y: this.size * 0.52 })
       }
-      if (this.working) {
+      if (this.working && !this.whiteCircle) { // v0.6.4 通话头像无耳机
         // 工作状态：灰色耳机弧（示意戴耳机敲笔记本的工作形象）
         Circle().width(this.size * 0.62).height(this.size * 0.62)
           .fill(Color.Transparent).stroke('#9AA0A6').strokeWidth(this.size * 0.05)
