@@ -495,8 +495,9 @@ public class MainActivity extends Activity {
         header.addView(burger);
         LinearLayout center=new LinearLayout(this); center.setOrientation(LinearLayout.VERTICAL);
         center.setGravity(Gravity.CENTER_HORIZONTAL);
-        headerMascot=makeMascot(54,66,false);
-        LinearLayout.LayoutParams hmp=new LinearLayout.LayoutParams(dp(54),dp(66));
+        headerMascot=makeMascot(64,64,false);
+        headerMascot.setCircleAvatar(true); // 灰圆圈头像；工作时切戴耳机敲笔记本图
+        LinearLayout.LayoutParams hmp=new LinearLayout.LayoutParams(dp(64),dp(64));
         hmp.gravity=Gravity.CENTER_HORIZONTAL;
         center.addView(headerMascot,hmp);
         headerBaseName=isMain?"小白":conv.title;
@@ -852,8 +853,9 @@ public class MainActivity extends Activity {
         root.addView(tv("小白",26,TEXT,true));
         callStatus=tv("点下面的麦克风，和小白说话吧",15,SUB,false);
         root.addView(callStatus,lp(-1,-2,8));
-        callMascot=makeMascot(190,232,false);
-        LinearLayout.LayoutParams cmp=new LinearLayout.LayoutParams(dp(190),dp(232));
+        callMascot=makeMascot(220,220,false);
+        callMascot.setCircleAvatar(true); // 灰圆圈大头像；思考/回复时切工作图
+        LinearLayout.LayoutParams cmp=new LinearLayout.LayoutParams(dp(220),dp(220));
         cmp.topMargin=dp(26);
         root.addView(callMascot,cmp);
         LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.CENTER);

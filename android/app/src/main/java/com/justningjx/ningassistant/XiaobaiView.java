@@ -16,15 +16,18 @@ import java.io.InputStream;
 import java.util.Random;
 
 /**
- * 小白动态形象：用户提供的白色毛茸茸胖圆脸形象（透明底抠图，assets/xiaobai.png）。
- * 状态：待机呼吸/眨眼感浮动、思考倾斜+点点、说话弹跳、开心蹦跳、久置打瞌睡（月亮标记）；
+ * 小白动态形象（v0.4.5 精修）：白色毛茸茸胖圆脸，颜色不变，边缘无毛边/光晕。
+ * 闲置：全身透明底图（assets/xiaobai.png）；头像模式：浅灰圆圈底上半身
+ * （assets/xiaobai_avatar.png）；工作时交叉淡入戴耳机敲笔记本的工作图
+ * （assets/xiaobai_working.png，灰色圆圈背景，像 Ning 工作头像）。
+ * 状态：待机呼吸浮动、思考/回复切工作图、说话弹跳、开心蹦跳、久置打瞌睡（月亮标记）；
  * 互动：点戳压扁回弹+爱心/星光（不出文字，台词交给上层用语音说），可拖动松手弹簧落位，长按回调。
  */
 public class XiaobaiView extends FrameLayout {
     public enum State { IDLE, THINKING, TALKING, HAPPY, SLEEPY }
     public interface Listener { void onPoke(String phrase); void onLongPress(); }
 
-    private static Bitmap fullBitmap, avatarBitmap;
+    private static Bitmap fullBitmap, avatarBitmap, workingBitmap;
     public static Bitmap full(Context c){
         if(fullBitmap==null) fullBitmap=load(c,"xiaobai.png");
         return fullBitmap;
@@ -33,25 +36,45 @@ public class XiaobaiView extends FrameLayout {
         if(avatarBitmap==null) avatarBitmap=load(c,"xiaobai_avatar.png");
         return avatarBitmap;
     }
+    public static Bitmap working(Context c){
+        if(workingBitmap==null) workingBitmap=load(c,"xiaobai_working.png");
+        return workingBitmap;
+    }
     private static Bitmap load(Context c,String name){
         try{ InputStream is=c.getAssets().open(name);
             Bitmap b=BitmapFactory.decodeStream(is); is.close(); return b;
         }catch(Exception e){ return null; }
     }
+    /** 圆形裁切（灰圆圈头像），无毛边。 */
+    static void clipCircle(View v){
+        v.setClipToOutline(true);
+        v.setOutlineProvider(new android.view.ViewOutlineProvider(){
+            public void getOutline(View view, android.graphics.Outline outline){
+                outline.setOval(0,0,view.getWidth(),view.getHeight());
+            }
+        });
+    }
+    /** 静态头像（侧边栏/消息头像）：浅灰圆圈底 + 圆形裁切。 */
     public static ImageView avatarView(Context c,int sizeDp){
         ImageView iv=new ImageView(c);
         iv.setImageBitmap(avatar(c));
         float d=c.getResources().getDisplayMetrics().density;
         iv.setLayoutParams(new LayoutParams((int)(sizeDp*d),(int)(sizeDp*d)));
-        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
+        bg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        bg.setColor(0xFFE8E9EB);
+        iv.setBackground(bg);
+        clipCircle(iv);
         return iv;
     }
 
     private final ImageView img;
+    private final ImageView workImg;
     private final View ring;
     private final TextView badge;
     private State state=State.IDLE;
-    private boolean animate=true, draggable=false;
+    private boolean animate=true, draggable=false, circleAvatar=false, showingWork=false;
     private Listener listener;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private long startMs=System.currentTimeMillis(), stateSince=startMs, lastInteract=startMs;
@@ -73,7 +96,7 @@ public class XiaobaiView extends FrameLayout {
         android.graphics.drawable.GradientDrawable rd=new android.graphics.drawable.GradientDrawable();
         rd.setShape(android.graphics.drawable.GradientDrawable.OVAL);
         rd.setColor(0x00000000);
-        rd.setStroke(Math.max(2,dp(2)),0xFF0F766E);
+        rd.setStroke(Math.max(2,dp(2)),0xFFC9CCD1);
         ring.setBackground(rd);
         ring.setVisibility(GONE);
         LayoutParams rp=new LayoutParams(-1,-1);
@@ -83,6 +106,13 @@ public class XiaobaiView extends FrameLayout {
         img.setImageBitmap(full(c));
         img.setScaleType(ImageView.ScaleType.FIT_CENTER);
         addView(img,new LayoutParams(-1,-1));
+        // 工作图层（戴耳机敲笔记本，灰圆圈底）：工作时交叉淡入，闲时淡出
+        workImg=new ImageView(c);
+        workImg.setImageBitmap(working(c));
+        workImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        workImg.setAlpha(0f);
+        workImg.setVisibility(GONE);
+        addView(workImg,new LayoutParams(-1,-1));
         badge=new TextView(c);
         badge.setTextSize(14); badge.setTextColor(0xFF8A8A8E);
         badge.setVisibility(GONE);
@@ -133,6 +163,40 @@ public class XiaobaiView extends FrameLayout {
     private int dp(int v){ return (int)(v*getResources().getDisplayMetrics().density); }
     public void setListener(Listener l){ listener=l; }
     public void setDraggable(boolean d){ draggable=d; }
+    /** 头像模式：浅灰圆圈底 + 圆形裁切；工作时切戴耳机敲笔记本的工作图。 */
+    public void setCircleAvatar(boolean circle){
+        circleAvatar=circle;
+        if(circle){
+            android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
+            bg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            bg.setColor(0xFFE8E9EB);
+            setBackground(bg);
+            img.setImageBitmap(avatar(getContext()));
+            img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            clipCircle(img); clipCircle(workImg);
+        } else {
+            setBackground(null);
+            img.setImageBitmap(full(getContext()));
+            img.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            img.setClipToOutline(false); workImg.setClipToOutline(false);
+            showWork(false);
+        }
+    }
+    private void showWork(boolean work){
+        if(!circleAvatar || showingWork==work) return;
+        showingWork=work;
+        workImg.animate().cancel();
+        if(work){
+            workImg.setVisibility(VISIBLE);
+            workImg.setScaleX(0.94f); workImg.setScaleY(0.94f);
+            workImg.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(280).start();
+        } else {
+            workImg.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f).setDuration(240)
+                .withEndAction(new Runnable(){ public void run(){
+                    if(!showingWork) workImg.setVisibility(GONE);
+                }}).start();
+        }
+    }
     public void setAnimate(boolean a){
         animate=a;
         if(!a){ img.setScaleX(1); img.setScaleY(1); img.setRotation(0); img.setTranslationY(0); }
@@ -140,11 +204,17 @@ public class XiaobaiView extends FrameLayout {
     public void setState(State s){
         if(state!=s){ state=s; stateSince=System.currentTimeMillis(); }
         lastInteract=System.currentTimeMillis();
+        // 思考/工具/流式回复 = 工作中：头像切戴耳机敲笔记本图；闲时淡回闲置图
+        showWork(s==State.THINKING || s==State.TALKING);
         updateBadge();
     }
     private void updateBadge(){
         switch(state){
-            case THINKING: badge.setText("···"); badge.setVisibility(VISIBLE); break;
+            case THINKING:
+                // 头像模式工作图+状态胶囊已表达状态，不再叠点点标记
+                if(circleAvatar){ badge.setVisibility(GONE); }
+                else { badge.setText("···"); badge.setVisibility(VISIBLE); }
+                break;
             case SLEEPY: badge.setTextSize(12); badge.setTextColor(0xFFB0B0B6); badge.setText("\u263E"); badge.setVisibility(VISIBLE); break;
             case HAPPY: badge.setTextSize(15); badge.setTextColor(0xFFF28BA8); badge.setText("♥"); badge.setVisibility(VISIBLE); break;
             default: badge.setVisibility(GONE);
@@ -209,8 +279,10 @@ public class XiaobaiView extends FrameLayout {
             ring.setScaleX(pulse); ring.setScaleY(pulse);
             ring.setAlpha(0.45f+(float)(Math.sin(t*4)*0.25));
         }
+        if(circleAvatar){ transY*=0.35f; rot*=0.35f; } // 圆圈头像律动更克制、更精致
         img.setScaleX(scaleX); img.setScaleY(scaleY);
         img.setTranslationY(transY); img.setRotation(rot);
+        if(showingWork){ workImg.setTranslationY(transY); workImg.setRotation(rot); }
     }
     @Override protected void onAttachedToWindow(){
         super.onAttachedToWindow();
