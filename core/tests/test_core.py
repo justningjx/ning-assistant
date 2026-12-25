@@ -71,3 +71,38 @@ class TestAgentV2(unittest.TestCase):
     def test_briefing_mock(self):
         out=generate_briefing(mock_partner("小宁"),city="不存在的城市xyz")
         self.assertTrue(out)
+
+from ning.social import GroupChat, Project, SocialStore, run_project, generate_ideas, idea_to_project
+
+class TestSocialV3(unittest.TestCase):
+    def test_group_chat_partners_talk(self):
+        team=[mock_partner("甲","🌟"),mock_partner("乙","🧭")]
+        g=GroupChat(team)
+        replies=g.send("大家讨论一下怎么练摄影")
+        self.assertEqual(len(replies),2)
+        self.assertEqual(g.log[0]["speaker"],"我")
+    def test_group_chat_at_mention(self):
+        team=[mock_partner("甲","🌟"),mock_partner("乙","🧭")]
+        g=GroupChat(team)
+        replies=g.send("@乙 你怎么看？")
+        self.assertEqual(len(replies),1)
+        self.assertIn("乙",replies[0]["speaker"])
+    def test_project_modes(self):
+        team=[mock_partner("策划","🧭"),mock_partner("写手","✍️")]
+        for mode in ("pipeline","roundtable","group"):
+            pr=run_project(Project("测试项目","写一段文案",mode),team)
+            self.assertEqual(pr.status,"已完成")
+            self.assertTrue(pr.final)
+            self.assertGreaterEqual(len(pr.contributions),2)
+    def test_ideas_and_feed_store(self):
+        with tempfile.TemporaryDirectory() as d:
+            s=SocialStore(os.path.join(d,"social.json"))
+            ideas=generate_ideas(mock_partner("小宁"))
+            self.assertEqual(len(ideas),4)
+            pr=idea_to_project(ideas[0],[mock_partner("甲")])
+            s.add_project(pr); s.add_idea(ideas[0].title,ideas[0].desc)
+            s.add_feed("🤝","项目完成","成果摘要")
+            s2=SocialStore(os.path.join(d,"social.json"))
+            self.assertEqual(len(s2.projects),1)
+            self.assertEqual(len(s2.ideas),1)
+            self.assertEqual(s2.feed[0].title,"项目完成")
