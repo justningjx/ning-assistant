@@ -787,7 +787,7 @@ struct Index {
       .backgroundColor('#FFFFFF').borderRadius(34)
       .shadow({ radius: 12, color: '#1A000000', offsetY: 3 })
       .margin({ top: 18, right: 8 })
-    }.width('100%').height('100%')
+    }.width('100%').height('100%').backgroundColor(this.callExpanded ? '#FFFFFF' : Color.Transparent) // v0.7.11 通话所有背景白色
     .backgroundColor('rgba(255,255,255,0.10)') // v0.7.1 更透明，气泡可见
   }
 }

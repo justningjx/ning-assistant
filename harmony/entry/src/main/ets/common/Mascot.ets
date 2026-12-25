@@ -93,8 +93,10 @@ export struct Mascot {
     const armSwing = Math.sin(t * 1.9 + 0.9) * 7.5 + Math.sin(t * 3.4 + 1.0) * (this.talking ? 4.5 : 0.7); // v0.7.6 说话胳膊手势明显 // 手势次级律动 // v0.7.2 小幅绕肩摆，不黏肚子
     Stack({ alignContent: Alignment.TopStart }) {
       // v0.7.7 背景照 Ning：顶栏浅灰圆底固定不动，只有小白动
-      Circle().width(this.size).height(this.size)
-        .fill(this.fullBody ? '#F2F2F3' : this.whiteCircle ? '#FFFFFF' : '#E8E9EB')
+      if (!this.whiteCircle) { // v0.7.11 通话纯白无圆
+        Circle().width(this.size).height(this.size)
+          .fill(this.fullBody ? '#F2F2F3' : '#E8E9EB')
+      }
       Image($r('app.media.mascot'))
         .width(this.fullBody ? this.size * 0.68 : this.size * 1.05)
         .height(this.fullBody ? this.size * 0.92 : this.size * 1.05)

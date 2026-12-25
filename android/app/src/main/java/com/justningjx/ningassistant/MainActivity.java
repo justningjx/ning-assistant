@@ -1288,7 +1288,7 @@ public class MainActivity extends Activity {
         callLayer.removeAllViews();
         // v0.6.2：展开时通话层用不透明背景盖住聊天内容，绝不与空状态/顶栏文字重叠；
         // 收起时透明，只留小头像+胶囊悬浮。展开层吃掉触摸，避免误点背景。
-        callLayer.setBackgroundColor(callExpanded?0x1AFFFFFF:0x00000000); // v0.7.1 更透明，背景气泡可见不被盖死
+        callLayer.setBackgroundColor(callExpanded?0xFFFFFFFF:0x00000000); // v0.7.11 通话所有背景白色，不要圆圈/灰底
         callLayer.setClickable(false);
         // v0.6.2 单头像：通话展开时隐藏顶栏小头像，只剩放大的同一个头像，不重叠
         if(headerMascot!=null) headerMascot.setVisibility(callExpanded?View.INVISIBLE:View.VISIBLE);
@@ -1301,7 +1301,7 @@ public class MainActivity extends Activity {
         center.setGravity(Gravity.CENTER_HORIZONTAL);
         callMascot=makeMascot(mascotW,mascotH,false);
         callMascot.setCircleAvatar(true);
-        callMascot.setCircleWhite(true);
+        callMascot.setCallWhite(true); // v0.7.11 纯白背景、无圆圈、无底层灰圆
         callMascot.setListener(new XiaobaiView.Listener(){
             public void onPoke(String phrase){ interruptCall(); } // 点小白打断
             public void onLongPress(){}
@@ -2074,6 +2074,42 @@ public class MainActivity extends Activity {
         return new SimpleDateFormat("M月d日",Locale.CHINA).format(new Date(ts));
     }
     void showActivity(){
+      try{ showActivityInner(); }
+      catch(Exception e){ // v0.7.11 防白屏：出任何问题也至少显示头像+胶囊按钮（照 Ning 逻辑）
+        LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BG); root.setPadding(dp(20),dp(24),dp(20),dp(20));
+        TextView name=tv("小白",28,TEXT,true); name.setGravity(Gravity.CENTER); root.addView(name);
+        root.addView(activityCapsule(),lp(-1,-2,22));
+        root.addView(tv("今天",20,TEXT,true),lp(-1,-2,26));
+        root.addView(tv("今天还没有任务。跟小白说一句话，这里就会记下它在忙什么。",15,SUB,false),lp(-1,-2,12));
+        root.addView(new View(this),new LinearLayout.LayoutParams(-1,0,1));
+        root.addView(bottomTabs("chat"));
+        setPage("activity",root);
+      }
+    }
+    /** 活动页胶囊按钮栏（活动/安全/互联/目标/隐私，照 Ning 第四张图） */
+    LinearLayout activityCapsule(){
+        LinearLayout capsule=new LinearLayout(this); capsule.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable capBg=round(BG,36); capBg.setStroke(Math.max(1,dp(1)),LINE);
+        capsule.setBackground(capBg);
+        capsule.setPadding(dp(6),dp(6),dp(6),dp(6));
+        String[][] capIcons={{"list","活动","activity"},{"shield","安全与批准","settings"},
+            {"monitor","互联","connect"},{"clock","目标与提醒","goals"},{"fingerprint","隐私与锁","settings"}};
+        for(int i=0;i<capIcons.length;i++){
+            FrameLayout item=new FrameLayout(this);
+            if(i==0) item.setBackground(round(CARD2,28));
+            Icons ic=icon(capIcons[i][0],26,TEXT,false);
+            FrameLayout.LayoutParams icp=new FrameLayout.LayoutParams(dp(26),dp(26));
+            icp.gravity=Gravity.CENTER; item.addView(ic,icp);
+            item.setClickable(true); item.setContentDescription(capIcons[i][1]);
+            final String dest=capIcons[i][2];
+            item.setOnClickListener(v->{ if(!dest.equals("activity")) navigate(dest); });
+            capsule.addView(item,new LinearLayout.LayoutParams(0,dp(56),1));
+        }
+        return capsule;
+    }
+    void showActivityInner(){
+        if(!callActive && callLayer!=null) callLayer.setVisibility(View.GONE); // 防通话层盖住活动页白屏
         LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
         // 顶栏：左 X 关闭 / 右分享（照截图）
@@ -2097,10 +2133,8 @@ public class MainActivity extends Activity {
         });
         bar.addView(share);
         root.addView(bar);
-        ScrollView scroll=new ScrollView(this);
         LinearLayout col=new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(20),dp(2),dp(20),dp(32));
-        scroll.addView(col);
         // 顶部头像（灰圆工作态照截图）+ 编辑小徽章 / 名字 / 状态
         FrameLayout avatarWrap=new FrameLayout(this);
         XiaobaiView avatar=makeMascot(118,118,false);
@@ -2132,25 +2166,17 @@ public class MainActivity extends Activity {
         TextView status=tv(activeTasks>0?"努力工作中":(taskStepText.isEmpty()?"在线陪你":taskStepText),16,SUB,false);
         status.setGravity(Gravity.CENTER);
         col.addView(status,lp(-1,-2,2));
-        // 胶囊图标栏（照截图五图标，第一项选中浅灰）
-        LinearLayout capsule=new LinearLayout(this); capsule.setGravity(Gravity.CENTER_VERTICAL);
-        GradientDrawable capBg=round(BG,36); capBg.setStroke(Math.max(1,dp(1)),LINE);
-        capsule.setBackground(capBg);
-        capsule.setPadding(dp(6),dp(6),dp(6),dp(6));
-        String[][] capIcons={{"list","活动","activity"},{"shield","安全与批准","settings"},
-            {"monitor","互联","connect"},{"clock","目标与提醒","goals"},{"fingerprint","隐私与锁","settings"}};
-        for(int i=0;i<capIcons.length;i++){
-            FrameLayout item=new FrameLayout(this);
-            if(i==0) item.setBackground(round(CARD2,28));
-            Icons ic=icon(capIcons[i][0],26,TEXT,false);
-            FrameLayout.LayoutParams icp=new FrameLayout.LayoutParams(dp(26),dp(26));
-            icp.gravity=Gravity.CENTER; item.addView(ic,icp);
-            item.setClickable(true); item.setContentDescription(capIcons[i][1]);
-            final String dest=capIcons[i][2];
-            item.setOnClickListener(v->{ if(!dest.equals("activity")) navigate(dest); });
-            capsule.addView(item,new LinearLayout.LayoutParams(0,dp(56),1));
-        }
-        col.addView(capsule,lp(-1,-2,22));
+        // v0.7.11 头像/名字/胶囊按钮固定显示（不随列表滚动），没任务也不白屏
+        root.addView(col);
+        LinearLayout capWrap=new LinearLayout(this); capWrap.setOrientation(LinearLayout.VERTICAL);
+        capWrap.setPadding(dp(20),0,dp(20),0);
+        capWrap.addView(activityCapsule());
+        root.addView(capWrap);
+        ScrollView scroll=new ScrollView(this);
+        LinearLayout listCol=new LinearLayout(this); listCol.setOrientation(LinearLayout.VERTICAL);
+        listCol.setPadding(dp(20),0,dp(20),dp(32));
+        scroll.addView(listCol);
+        col=listCol;
         // 今天任务列表（时间照截图「下午6:57」）
         List<Store.ActivityItem> items=store.activities();
         if(items.isEmpty()){

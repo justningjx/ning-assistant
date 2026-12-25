@@ -48,7 +48,8 @@ public class XiaobaiView extends FrameLayout {
     private final MeshImageView workImg; // 工作状态：小圆圈戴耳机抱电脑（同一形象）
     private final View workBg; // 工作状态灰色小圆背景（像 Ning 顶栏工作态）
     private final View ningBg; // v0.7.7 顶栏浅灰圆背景（照 Ning：圆圈固定不动，只有小白动）
-    private boolean ningStyle = false; // v0.7.7 顶栏比例照 Ning：全身占圆高约92%、圆宽约68%
+    private boolean ningStyle = false;
+    private boolean callWhite = false; // v0.7.11 通话纯白无圆：无圆底/无灰圆/无工作图圆圈 // v0.7.7 顶栏比例照 Ning：全身占圆高约92%、圆宽约68%
     private float workMix = 0f; // 0=闲时全身 1=工作圆圈，平滑过渡
     private final View ring;
     private final TextView badge;
@@ -183,6 +184,16 @@ public class XiaobaiView extends FrameLayout {
         setElevation(white ? dp(6) : 0);
     }
     public void setDraggable(boolean d) { draggable = d; }
+    /** v0.7.11 通话界面所有背景白色、不要圆圈：去掉圆底/描边环/灰色工作圆，形象直接站在白底上。 */
+    public void setCallWhite(boolean on) {
+        callWhite = on;
+        if (on) {
+            setBackground(null); setClipToOutline(false); setElevation(0);
+            ring.setVisibility(GONE); ningBg.setVisibility(GONE);
+            workBg.setVisibility(GONE); workImg.setVisibility(GONE);
+            img.setCrop(true); // 通话半身图本身白底，与通话白背景融为一体
+        }
+    }
     /** v0.7.7 顶栏照 Ning 比例/背景：浅灰圆底固定，全身小白占圆高约92%、圆宽约68%，脚露在胶囊上方；样子不变只改占位比例。 */
     public void setNingStyle(boolean on) {
         ningStyle = on;
@@ -287,7 +298,7 @@ public class XiaobaiView extends FrameLayout {
         if (state == State.IDLE && now - lastInteract > 90000) { state = State.SLEEPY; updateBadge(); }
         if (state == State.HAPPY && now - stateSince > 2000) { state = State.IDLE; updateBadge(); }
         boolean working = (state == State.THINKING || state == State.TALKING);
-        ring.setVisibility(working && circleAvatar ? VISIBLE : GONE);
+        ring.setVisibility(working && circleAvatar && !callWhite ? VISIBLE : GONE);
         double t = animate ? (now - startMs) / 1000.0 + seed : 0.6;
         double e = (now - stateSince) / 1000.0;
         // v0.7.6 背后圆圈背景固定不动，只有小白动：圆圈不缩放不脉冲
@@ -425,7 +436,7 @@ public class XiaobaiView extends FrameLayout {
         } else { img.mouth = state == State.HAPPY ? 0.4f : 0.05f + smileCur * 0.08f; img.mouthW = 0.4f + smileCur * 0.45f; }
         // 胳膊绕肩真旋转（弧度）：常驻微外摆与肚子留间隙，左右反相像真人走路/说话手势，绝不往肚子里挤
         float swing = (float) Math.sin(t * 1.9 + 0.9);
-        float targetArmL = 0.10f + swing * 0.13f, targetArmR = -0.10f + swing * 0.13f; img.swingL=(float)Math.sin(t*1.9+0.9); img.swingR=(float)Math.sin(t*1.9+0.9+Math.PI);
+        float targetArmL = 0.15f + swing * 0.15f, targetArmR = -0.15f + swing * 0.15f; // v0.7.11 常驻外摆，胳膊与肚子明显分开 img.swingL=(float)Math.sin(t*1.9+0.9); img.swingR=(float)Math.sin(t*1.9+0.9+Math.PI);
         if (state == State.TALKING) { float ga=0.16f+voiceLevel*0.14f; targetArmL += (float) Math.sin(t * 3.4) * ga + voiceLevel*0.04f; targetArmR += (float) Math.sin(t * 3.4 + 2.4) * ga - voiceLevel*0.04f; } // v0.7.6 说话胳膊手势明显像 Ning，重音抬手
         if (state == State.LISTENING) { targetArmL += 0.02f; targetArmR -= 0.02f; }
         if (gestureKind == 2) { targetArmL += (float) gestureEnv * 0.13f; targetArmR -= (float) gestureEnv * 0.13f; } // 伸懒腰
@@ -442,7 +453,7 @@ public class XiaobaiView extends FrameLayout {
         float[] hv = {headVel}; headCur = spring(headCur, headT, hv, dt, 30, 8.5); headVel = hv[0]; img.headTilt = headCur*1.9f; img.headYaw=yawCur*0.8f+gazeX*0.35f;
         img.invalidate();
         // 工作圆圈平滑进出：THINKING 淡入戴耳机抱电脑，闲时淡出恢复全身无道具
-        workMix = approach(workMix, state == State.THINKING && workBmp != null ? 1f : 0f, dt, 5.5);
+        workMix = approach(workMix, state == State.THINKING && workBmp != null && !callWhite ? 1f : 0f, dt, 5.5); // v0.7.11 通话不显示灰圆工作图
         if (workMix < 0.01f) workMix = state == State.THINKING ? workMix : 0f;
         workImg.setVisibility(workMix > 0.01f ? VISIBLE : GONE);
         workImg.setAlpha(workMix);
@@ -469,13 +480,13 @@ public class XiaobaiView extends FrameLayout {
         img.setPivotX(W / 2f); img.setPivotY(H * 0.92f);
         img.setRotation(curRot);
         img.setTranslationX(curTx); img.setTranslationY(curTy);
-        img.setScaleX(curSx * (2f - pokeScale > 1.12f ? 1.12f : 2f - pokeScale));
-        img.setScaleY(curSy * pokeScale);
+        img.setScaleX(pokeScale); // v0.7.11 不拉伸挤压：点戳只等比缩放，呼吸只在躯干部位
+        img.setScaleY(pokeScale);
         float pop = ningStyle ? 1.0f : circleAvatar ? 0.92f + 0.08f * workMix : 0.98f + 0.14f * workMix; // v0.7.7 顶栏工作态同圆同比例不放大溢出 // 顶栏工作小圆更醒目，轻轻放大落位
         workImg.setPivotX(W / 2f); workImg.setPivotY(H * 0.92f);
         workImg.setRotation(curRot);
         workImg.setTranslationX(curTx); workImg.setTranslationY(curTy + (state == State.THINKING ? (float) Math.abs(Math.sin(t * 10.5)) * H * 0.006f : 0)); // 打字身体轻 bob
-        workImg.setScaleX(curSx * pop); workImg.setScaleY(curSy * pop);
+        workImg.setScaleX(pop); workImg.setScaleY(pop);
     }
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
@@ -490,14 +501,19 @@ public class XiaobaiView extends FrameLayout {
      * 真图切片分层：把真实小白图切成网格，只扭曲网格顶点驱动眼睛/嘴巴/胳膊/手/腿。
      * 绝不手绘重绘；所有参数为 0 时网格恒等，拼回原图一模一样。
      */
+    /**
+     * v0.7.11 分部位刚体渲染（大哥：先分清身体各个部位，让各部位像人一样灵活的动，
+     * 而不是一张图拉伸挤压）：真图按轮廓切成头/躯干(肚子)/左臂/右臂/左腿/右腿六个部位，
+     * 每部位绕自己的关节（脖子/肩/髋）刚体旋转平移，绝不网格拉伸；躯干在胳膊下层有完整
+     * 肚皮填充，胳膊摆开露出肚子边缘、与肚子明显分开不黏连。接缝羽化，静止拼回原图。
+     * 只有脸部（眼睛/嘴巴）保留小范围网格驱动眨眼张嘴。样子绝对不变，绝不手绘。
+     */
     static class MeshImageView extends View {
         private Bitmap bmp; private boolean crop = false;
         float blink = 0, mouth = 0, lookX = 0, lookY = 0, smile = 0, cheek = 0, mouthW = 0.5f;
         float armL = 0, armR = 0, wave = 0, waveSwing = 0, legL = 0, legR = 0, headTilt = 0;
-        float yaw=0,pitch=0,hip=0,belly=0,alive=0,swingL=0,swingR=0,headYaw=0; // v0.7.9 伪3D生命参数
+        float yaw=0,pitch=0,hip=0,belly=0,alive=0,swingL=0,swingR=0,headYaw=0;
         boolean workingImg = false; float typing = 0; double typingPhase = 0;
-        private static final int COLS = 40, ROWS = 54; // 加密网格：胳膊/腿权重过渡细腻不拉扯
-        private final float[] verts = new float[(COLS + 1) * (ROWS + 1) * 2];
         private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.FILTER_BITMAP_FLAG);
         MeshImageView(Context c) { super(c); }
         void setImageBitmap(Bitmap b) { bmp = b; invalidate(); }
@@ -506,16 +522,117 @@ public class XiaobaiView extends FrameLayout {
             double dx = (x - cx) / rx, dy = (y - cy) / ry;
             return Math.exp(-(dx * dx + dy * dy));
         }
-        /** 胶囊权重：沿肩→手中心线，只罩胳膊本身，肚皮在权重外不跟动（修黏连）。 */
-        private static double segMask(double x, double y, double x0, double y0, double x1, double y1, double asp) {
-            double px = (x - x0) * asp, py = y - y0, vx = (x1 - x0) * asp, vy = y1 - y0;
-            double tt = Math.max(0, Math.min(1, (px * vx + py * vy) / (vx * vx + vy * vy)));
-            double dx = px - vx * tt, dy = py - vy * tt;
-            return 1 - smoothBand(Math.sqrt(dx * dx + dy * dy), 0.032, 0.072);
+        // ---- 部位切分（归一化多边形，按真图轮廓；躯干含胳膊下填充）----
+        static class Part { Bitmap bmp; float x0, y0; }
+        private static Part[] fullParts, callParts;
+        private static final float[][][] FULL_POLY = {
+            // 左腿, 右腿, 躯干, 左臂, 右臂, 头
+            {{.14f,.80f},{.50f,.86f},{.50f,1f},{.18f,1f},{.15f,.90f}},
+            {{.50f,.86f},{.86f,.80f},{.85f,.90f},{.82f,1f},{.50f,1f}},
+            {{.20f,.36f},{.80f,.36f},{.86f,.50f},{.875f,.66f},{.83f,.82f},{.68f,.905f},{.32f,.905f},{.17f,.82f},{.125f,.66f},{.14f,.50f}},
+            {{.205f,.42f},{.16f,.50f},{.14f,.66f},{.15f,.775f},{.09f,.79f},{.03f,.75f},{.015f,.60f},{.07f,.46f},{.14f,.40f}},
+            {{.795f,.42f},{.84f,.50f},{.86f,.66f},{.85f,.775f},{.91f,.79f},{.97f,.75f},{.985f,.60f},{.93f,.46f},{.86f,.40f}},
+            {{.17f,0f},{.83f,0f},{.85f,.28f},{.81f,.44f},{.19f,.44f},{.15f,.28f}},
+        };
+        private static final float[][][] CALL_POLY = {
+            {{.16f,.52f},{.84f,.52f},{.90f,1f},{.10f,1f}},                 // 躯干
+            {{.21f,.56f},{.14f,.70f},{.11f,1f},{0f,1f},{0f,.76f},{.08f,.62f}}, // 左臂
+            {{.79f,.56f},{.86f,.70f},{.89f,1f},{1f,1f},{1f,.76f},{.92f,.62f}}, // 右臂
+            {{.14f,0f},{.86f,0f},{.875f,.42f},{.83f,.60f},{.17f,.60f},{.125f,.42f}}, // 头
+        };
+        private static Part makePart(Bitmap src, float[][] poly) {
+            int W = src.getWidth(), H = src.getHeight();
+            float minX = 1, minY = 1, maxX = 0, maxY = 0;
+            android.graphics.Path path = new android.graphics.Path();
+            for (int i = 0; i < poly.length; i++) {
+                float x = poly[i][0], y = poly[i][1];
+                minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+                minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+                if (i == 0) path.moveTo(x * W, y * H); else path.lineTo(x * W, y * H);
+            }
+            path.close();
+            int pad = Math.max(4, W / 90);
+            int x0 = Math.max(0, (int) (minX * W) - pad), y0 = Math.max(0, (int) (minY * H) - pad);
+            int x1 = Math.min(W, (int) Math.ceil(maxX * W) + pad), y1 = Math.min(H, (int) Math.ceil(maxY * H) + pad);
+            Bitmap mask = Bitmap.createBitmap(x1 - x0, y1 - y0, Bitmap.Config.ALPHA_8);
+            android.graphics.Canvas mc = new android.graphics.Canvas(mask);
+            mc.translate(-x0, -y0);
+            android.graphics.Paint mp = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            mp.setColor(0xFFFFFFFF);
+            mp.setMaskFilter(new android.graphics.BlurMaskFilter(Math.max(2f, W / 160f), android.graphics.BlurMaskFilter.Blur.NORMAL)); // 接缝羽化
+            mc.drawPath(path, mp);
+            Part part = new Part();
+            part.bmp = Bitmap.createBitmap(src, x0, y0, x1 - x0, y1 - y0).copy(Bitmap.Config.ARGB_8888, true);
+            android.graphics.Canvas pc = new android.graphics.Canvas(part.bmp);
+            android.graphics.Paint dp = new android.graphics.Paint();
+            dp.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN));
+            pc.drawBitmap(mask, 0, 0, dp);
+            mask.recycle();
+            part.x0 = (float) x0 / W; part.y0 = (float) y0 / H;
+            return part;
         }
-        private static double smoothBand(double x, double a, double b) { // a→b 平滑 0→1
-            double v = Math.max(0, Math.min(1, (x - a) / (b - a)));
-            return v * v * (3 - 2 * v);
+        private Part[] parts() {
+            if (crop) {
+                if (callParts == null) { callParts = new Part[CALL_POLY.length];
+                    for (int i = 0; i < CALL_POLY.length; i++) callParts[i] = makePart(bmp, CALL_POLY[i]); }
+                return callParts;
+            }
+            if (fullParts == null) { fullParts = new Part[FULL_POLY.length];
+                for (int i = 0; i < FULL_POLY.length; i++) fullParts[i] = makePart(bmp, FULL_POLY[i]); }
+            return fullParts;
+        }
+        /** 刚体画一个部位：绕关节旋转+平移+等比缩放，不拉伸。 */
+        private void drawPart(android.graphics.Canvas canvas, Part part, float ox, float oy, float dw, float dh,
+                              float pivotX, float pivotY, float deg, float tx, float ty, float scale) {
+            canvas.save();
+            float px = ox + pivotX * dw, py = oy + pivotY * dh;
+            canvas.translate(px + tx, py + ty);
+            canvas.rotate(deg);
+            canvas.scale(scale, scale);
+            canvas.translate(-px, -py);
+            android.graphics.RectF dst = new android.graphics.RectF(
+                ox + part.x0 * dw, oy + part.y0 * dh,
+                ox + part.x0 * dw + part.bmp.getWidth() * dw / bmp.getWidth(),
+                oy + part.y0 * dh + part.bmp.getHeight() * dh / bmp.getHeight());
+            canvas.drawBitmap(part.bmp, null, dst, paint);
+            canvas.restore();
+        }
+        /** 头部：刚体转动 + 脸部小网格（眨眼/眼神/嘴巴），其余部位不参与形变。 */
+        private void drawHead(android.graphics.Canvas canvas, Part head, float ox, float oy, float dw, float dh) {
+            float eyeY = crop ? 0.36f : 0.226f, mouthY = crop ? 0.42f : 0.267f;
+            float neckY = crop ? 0.56f : 0.40f;
+            canvas.save();
+            float px = ox + 0.5f * dw, py = oy + neckY * dh;
+            canvas.translate(px + headYaw * dw * 0.012f, py + pitch * dh * 0.008f);
+            canvas.rotate(headTilt * 2.0f + yaw * 2.5f);
+            canvas.translate(-px, -py);
+            int cols = 24, rows = 18;
+            float hx = ox + head.x0 * dw, hy = oy + head.y0 * dh;
+            float hw = head.bmp.getWidth() * dw / bmp.getWidth(), hh = head.bmp.getHeight() * dh / bmp.getHeight();
+            float[] verts = new float[(cols + 1) * (rows + 1) * 2];
+            int j = 0;
+            for (int r = 0; r <= rows; r++) for (int c = 0; c <= cols; c++) {
+                double fx = head.x0 + (double) c / cols * head.bmp.getWidth() / bmp.getWidth();
+                double fy = head.y0 + (double) r / rows * head.bmp.getHeight() / bmp.getHeight();
+                double dx = 0, dy = 0;
+                for (int sIdx = 0; sIdx < 2; sIdx++) {
+                    double ex = sIdx == 0 ? 0.372 : 0.628;
+                    double g = gauss(fx, fy, ex, eyeY, 0.055, 0.045);
+                    dy += (eyeY - fy) * blink * 0.85 * g;
+                    dx += lookX * 0.011 * g; dy += lookY * 0.008 * g;
+                }
+                double gm = gauss(fx, fy, 0.5, mouthY, 0.07, 0.04);
+                dy += mouth * 0.024 * gm * (fy >= mouthY ? 1 : 0.2);
+                dx += (fx - 0.5) * (mouthW * 0.16 - mouth * 0.05) * gm;
+                dy -= smile * 0.007 * gauss(fx, fy, 0.455, mouthY, 0.028, 0.025);
+                dy -= smile * 0.007 * gauss(fx, fy, 0.545, mouthY, 0.028, 0.025);
+                dy -= cheek * 0.006 * gauss(fx, fy, 0.36, mouthY - 0.015, 0.07, 0.04);
+                dy -= cheek * 0.006 * gauss(fx, fy, 0.64, mouthY - 0.015, 0.07, 0.04);
+                verts[j++] = hx + (float) c / cols * hw + (float) (dx * dw);
+                verts[j++] = hy + (float) r / rows * hh + (float) (dy * dh);
+            }
+            canvas.drawBitmapMesh(head.bmp, cols, rows, verts, 0, null, 0, paint);
+            canvas.restore();
         }
         @Override protected void onDraw(android.graphics.Canvas canvas) {
             if (bmp == null) return;
@@ -525,123 +642,50 @@ public class XiaobaiView extends FrameLayout {
             float scale = crop ? Math.max(vw / bw, vh / bh) : Math.min(vw / bw, vh / bh);
             float dw = bw * scale, dh = bh * scale;
             float ox = (vw - dw) / 2f, oy = (vh - dh) / 2f;
-            if (workingImg) { // 工作图：同一毛茸茸小白戴耳机抱电脑，只动眼/嘴/双手打字
+            if (workingImg) { // 工作图整图刚体轻动+双手打字小网格（通话白底模式不显示此图）
+                int cols = 28, rows = 28;
+                float[] verts = new float[(cols + 1) * (rows + 1) * 2];
                 int j = 0;
-                for (int r = 0; r <= ROWS; r++) for (int c = 0; c <= COLS; c++) {
-                    double x = (double) c / COLS, y = (double) r / ROWS;
+                for (int r = 0; r <= rows; r++) for (int c = 0; c <= cols; c++) {
+                    double x = (double) c / cols, y = (double) r / rows;
                     double dx = 0, dy = 0;
-                    dx += headTilt * smoothBand(0.62 - y, 0, 0.35) * 0.020; dy += Math.sin(typingPhase*0.5)*0.006*smoothBand(0.62-y,0,0.35); dx += yaw*0.018*smoothBand(0.7-y,0,0.4); // 头独立摇+转身
-                    for (int sIdx = 0; sIdx < 2; sIdx++) { // 眨眼+看屏幕
+                    for (int sIdx = 0; sIdx < 2; sIdx++) {
                         double ex = sIdx == 0 ? 0.475 : 0.625;
                         double g = gauss(x, y, ex, 0.525, 0.045, 0.04);
                         dy += (0.525 - y) * blink * 0.85 * g;
                         dx += lookX * 0.006 * g; dy += lookY * 0.005 * g;
                     }
-                    double gm = gauss(x, y, 0.555, 0.565, 0.05, 0.03); // 嘴巴微动
-                    dy += mouth * 0.014 * gm;
-                    // 双手打字：左爪/右爪交替上下敲，带一点左右挪
+                    dy += mouth * 0.014 * gauss(x, y, 0.555, 0.565, 0.05, 0.03);
                     double pawL = gauss(x, y, 0.42, 0.93, 0.13, 0.09);
                     double pawR = gauss(x, y, 0.64, 0.82, 0.10, 0.13);
                     dy -= Math.max(0, Math.sin(typingPhase)) * 0.030 * typing * pawL;
                     dy -= Math.max(0, Math.sin(typingPhase + Math.PI)) * 0.027 * typing * pawR;
-                    dx += Math.sin(typingPhase * 0.5) * 0.014 * typing * pawL;
-                    dx += Math.cos(typingPhase * 0.5 + 1.2) * 0.012 * typing * pawR;
-                    double[] w3=warp3d(x,y,dx,dy); dx=w3[0]; dy=w3[1];
                     verts[j++] = ox + (float) ((x + dx) * dw);
                     verts[j++] = oy + (float) ((y + dy) * dh);
                 }
-                drawAlive(canvas,ox,oy,dw,dh);
+                canvas.save();
+                canvas.rotate(headTilt * 0.8f, ox + dw / 2, oy + dh * 0.9f);
+                canvas.drawBitmapMesh(bmp, cols, rows, verts, 0, null, 0, paint);
+                canvas.restore();
                 return;
             }
-            // 特征点（归一化）：全身图 / 通话半身图
-            double eyeY = crop ? 0.36 : 0.226, mouthY = crop ? 0.42 : 0.267;
-            double shoulderY = crop ? 0.62 : 0.47;
-            int i = 0;
-            for (int r = 0; r <= ROWS; r++) {
-                for (int c = 0; c <= COLS; c++) {
-                    double x = (double) c / COLS, y = (double) r / ROWS;
-                    double dx = 0, dy = 0;
-                    // 头部倾斜：越靠头顶位移越大，脖子处为0
-                    double headW = smoothBand(0.44 - y, 0, 0.3) * (crop ? 0.7 : 1);
-                    dx += headTilt * headW * 0.008;
-                    // 眼睛：眨眼纵向压扁 + 眼神跟随
-                    for (int sIdx = 0; sIdx < 2; sIdx++) {
-                        double ex = sIdx == 0 ? 0.372 : 0.628;
-                        double g = gauss(x, y, ex, eyeY, 0.055, 0.045);
-                        dy += (eyeY - y) * blink * 0.85 * g;
-                        dx += lookX * 0.011 * g; dy += lookY * 0.008 * g; // v0.7.6 眼神移动明显像真人
-                    }
-                    // 嘴巴：说话张合（下唇下拉）/开心微笑上提两角
-                    double gm = gauss(x, y, 0.5, mouthY, 0.07, 0.04);
-                    dy += mouth * 0.024 * gm * (y >= mouthY ? 1 : 0.2); // v0.7.6 下唇+下巴明显下拉，嘴巴张合看得见
-                    dx += (x - 0.5) * (mouthW * 0.16 - mouth * 0.05) * gm; // v0.7.6 嘴型宽窄：张圆变窄、合上变宽
-                    dy -= smile * 0.007 * gauss(x, y, 0.455, mouthY, 0.028, 0.025); // 嘴角上提
-                    dy -= smile * 0.007 * gauss(x, y, 0.545, mouthY, 0.028, 0.025);
-                    dy -= cheek * 0.006 * gauss(x, y, 0.36, mouthY - 0.015, 0.07, 0.04); // 脸颊苹果肌上提
-                    dy -= cheek * 0.006 * gauss(x, y, 0.64, mouthY - 0.015, 0.07, 0.04);
-                    // 胳膊+手：胶囊权重只罩胳膊，绕肩关节真旋转；肚子不跟动，不黏连不拉变形
-                    double asp = dw / dh;
-                    double shLX = crop ? 0.17 : 0.205, shRX = crop ? 0.83 : 0.795, shY = crop ? 0.64 : 0.475;
-                    double hdLX = crop ? 0.07 : 0.105, hdRX = crop ? 0.93 : 0.895, hdY = crop ? 0.97 : 0.70;
-                    double mL = segMask(x, y, shLX, shY, hdLX, hdY, asp) * (1 - smoothBand(x, crop ? 0.10 : 0.115, crop ? 0.17 : 0.195));
-                    double mR = segMask(x, y, shRX, shY, hdRX, hdY, asp) * smoothBand(x, crop ? 0.83 : 0.805, crop ? 0.90 : 0.885);
-                    double ampScale = crop ? 0.55 : 1.0; // 通话半身胳膊只露一点，幅度减半更自然
-                    if (mL > 0) {
-                        double ang = armL * ampScale, px = (x - shLX) * asp, py = y - shY;
-                        dx += ((px * Math.cos(ang) - py * Math.sin(ang)) / asp + shLX - x) * mL - 0.006 * mL;
-                        dy += (px * Math.sin(ang) + py * Math.cos(ang) + shY - y) * mL;
-                    }
-                    if (mR > 0) {
-                        double ang = armR * ampScale, px = (x - shRX) * asp, py = y - shY;
-                        dx += ((px * Math.cos(ang) - py * Math.sin(ang)) / asp + shRX - x) * mR + 0.006 * mR;
-                        dy += (px * Math.sin(ang) + py * Math.cos(ang) + shY - y) * mR;
-                    }
-                    // 手臂前后摆：向前时手放大下沉、向后缩小上提（透视），不再平面滑动
-                    dy += swingL*0.016*mL; dx -= Math.max(0,swingL)*0.010*mL;
-                    dy += swingR*0.016*mR; dx += Math.max(0,swingR)*0.010*mR;
-                    // 腿+脚：交替抬脚，重心转移时轻抬
-                    if (!crop) {
-                        double legMaskL = gauss(x, y, 0.31, 0.93, 0.10, 0.08);
-                        double legMaskR = gauss(x, y, 0.69, 0.93, 0.10, 0.08);
-                        dy -= legL * 0.010 * legMaskL;
-                        dy -= legR * 0.010 * legMaskR;
-                        dx += legL * 0.006 * legMaskL;
-                        dx -= legR * 0.006 * legMaskR;
-                    }
-                    double[] w3=warp3d(x,y,dx,dy); dx=w3[0]; dy=w3[1];
-                    verts[i++] = ox + (float) ((x + dx) * dw);
-                    verts[i++] = oy + (float) ((y + dy) * dh);
-                }
+            Part[] ps = parts();
+            if (!crop) {
+                // 腿绕髋交替抬脚（刚体）
+                drawPart(canvas, ps[0], ox, oy, dw, dh, 0.32f, 0.86f, legL * 5f, 0, -legL * dh * 0.012f, 1f);
+                drawPart(canvas, ps[1], ox, oy, dw, dh, 0.68f, 0.86f, -legR * 5f, 0, -legR * dh * 0.012f, 1f);
+                // 躯干/肚子：呼吸只等比微缩放+髋部轻摆，肚子不被胳膊带走
+                drawPart(canvas, ps[2], ox, oy, dw, dh, 0.5f, 0.90f, hip * 1.1f, hip * dw * 0.008f, 0, 1f + belly * 0.007f);
+                // 胳膊绕肩刚体摆动，与肚子分开（下层肚皮填充露出边缘）
+                drawPart(canvas, ps[3], ox, oy, dw, dh, 0.185f, 0.45f, -armL * 57.3f + swingL * 3f, 0, swingL * dh * 0.006f, 1f + Math.max(0, swingL) * 0.025f);
+                drawPart(canvas, ps[4], ox, oy, dw, dh, 0.815f, 0.45f, -armR * 57.3f - swingR * 3f, 0, swingR * dh * 0.006f, 1f + Math.max(0, swingR) * 0.025f);
+                drawHead(canvas, ps[5], ox, oy, dw, dh);
+            } else {
+                drawPart(canvas, ps[0], ox, oy, dw, dh, 0.5f, 0.98f, hip * 0.8f, hip * dw * 0.006f, 0, 1f + belly * 0.006f);
+                drawPart(canvas, ps[1], ox, oy, dw, dh, 0.17f, 0.60f, -armL * 34f + swingL * 2f, 0, swingL * dh * 0.005f, 1f);
+                drawPart(canvas, ps[2], ox, oy, dw, dh, 0.83f, 0.60f, -armR * 34f - swingR * 2f, 0, swingR * dh * 0.005f, 1f);
+                drawHead(canvas, ps[3], ox, oy, dw, dh);
             }
-            if(!crop){android.graphics.Paint sp=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);sp.setColor(0x22000000);float shw=dw*(0.30f-Math.abs(hip)*0.02f);canvas.drawOval(ox+dw/2-shw+hip*dw*0.02f,oy+dh*0.965f,ox+dw/2+shw+hip*dw*0.02f,oy+dh*0.995f,sp);} // 地面影随重心
-            drawAlive(canvas,ox,oy,dw,dh);
-        }
-
-        /** 伪3D圆柱转身：五官/肚子位移大于轮廓，远侧压缩近侧展开；髋与头反摆，肚皮呼吸。样子不变。 */
-        private double[] warp3d(double x,double y,double dx,double dy){
-            double cx=0.5, rel=x-cx;
-            double depth=Math.max(0,1-Math.pow(rel/0.42,2)); // 中心最凸
-            double headW=smoothBand(0.48-y,0,0.32), hipW=smoothBand(y,0.55,0.85)*(1-smoothBand(y,0.92,1.0));
-            dx += yaw*0.030*depth + headYaw*0.020*headW*depth;      // 转身时脸先转、身体跟随
-            dx += rel*(-Math.abs(yaw)*0.10);                          // 转身横向透视压缩
-            dx += hip*0.016*hipW;                                     // 髋部与头反向摆
-            dx += rel*belly*0.018*gauss(x,y,0.5,0.68,0.30,0.22);     // 肚皮随呼吸起伏
-            dy += pitch*0.014*headW - pitch*0.006*hipW;               // 点头俯仰：头下沉髋微抬
-            dy += alive*0.006*Math.sin(y*9.0);                        // 冲量波沿身体传导（肌肉波）
-            dx += alive*0.004*Math.sin(y*7.0+1.3)*(1-depth);
-            return new double[]{dx,dy};
-        }
-        /** 光影随转身移动（SRC_ATOP 只落在小白身上，不染背景）：高光偏转身侧、远侧压暗，体积感。 */
-        private void drawAlive(android.graphics.Canvas canvas,float ox,float oy,float dw,float dh){
-            int save=canvas.saveLayer(ox,oy,ox+dw,oy+dh,null);
-            canvas.drawBitmapMesh(bmp, COLS, ROWS, verts, 0, null, 0, paint);
-            android.graphics.Paint lp=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-            lp.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_ATOP));
-            float hx=ox+dw*(0.5f+yaw*0.18f);
-            lp.setShader(new android.graphics.RadialGradient(hx,oy+dh*0.32f,Math.max(1f,dw*0.66f),
-                new int[]{0x22FFFFFF,0x00000000,0x1C000000},new float[]{0f,0.52f,1f},android.graphics.Shader.TileMode.CLAMP));
-            canvas.drawRect(ox,oy,ox+dw,oy+dh,lp);
-            canvas.restoreToCount(save);
         }
     }
 }
