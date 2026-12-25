@@ -13,7 +13,7 @@ export struct Mascot {
   private timer: number = -1;
 
   aboutToAppear() {
-    this.timer = setInterval(() => { this.phase += 0.033; const target = this.working ? 1 : 0; this.workMix += (target - this.workMix) * 0.16; if (Math.abs(target - this.workMix) < 0.01) this.workMix = target; }, 33);
+    this.timer = setInterval(() => { this.phase += 0.016; const target = this.working ? 1 : 0; this.workMix += (target - this.workMix) * 0.16; if (Math.abs(target - this.workMix) < 0.01) this.workMix = target; }, 16);
   }
   aboutToDisappear() {
     if (this.timer >= 0) clearInterval(this.timer);
@@ -54,10 +54,10 @@ export struct Mascot {
   build() {
     const t = this.phase;
     const br = this.breath(t);
-    let rot = Math.sin(t * 0.83 + 1.3) * 1.1 + Math.sin(t * 0.47) * 0.7;
-    let tx = Math.sin(t * 0.83 + 0.55) * this.size * 0.009; // 重心滞后于倾斜
-    let ty = -br * this.size * 0.004;
-    let sy = 1 + br * 0.009;
+    let rot = Math.sin(t * 0.83 + 1.3) * 2.6 + Math.sin(t * 0.37) * 1.1; // v0.7.9 像真人有生命
+    let tx = Math.sin(t * 0.83 + 0.55) * this.size * 0.022; const yaw: number = Math.sin(t*0.53)*0.55+Math.sin(t*1.31)*0.22+(this.talking?Math.sin(t*1.63)*0.45:this.working?-0.3:0); const sx: number = 1-Math.abs(yaw)*0.10; // v0.7.9 伪3D转身透视压缩 // 重心滞后于倾斜
+    let ty = -br * this.size * 0.010 + Math.sin(t*1.7)*this.size*0.004;
+    let sy = 1 + br * 0.018;
     if (this.working) { // 工作打字律动+歪头看屏幕
       const typeAmp = 0.6 + 0.4 * Math.sin(t * 2.3 + 1.0);
       ty += Math.abs(Math.sin(t * 10.5)) * this.size * 0.0045 * typeAmp;
@@ -90,7 +90,7 @@ export struct Mascot {
     const blink = Math.max(blinkP < 1 ? Math.sin(blinkP * Math.PI) : 0,
       this.hash(Math.floor(t / 3.7)) < 0.18 && blink2P > 0 && blink2P < 1 ? Math.sin(blink2P * Math.PI) * 0.9 : 0);
     const mouth = this.talking ? 0.15 + 0.85 * Math.abs(Math.sin(t * 9.3 + Math.sin(t * 3.1) * 1.6)) : 0.08; // v0.7.6 说话嘴巴明显张合
-    const armSwing = Math.sin(t * 1.9 + 0.9) * 2.2 + Math.sin(t * 3.4 + 1.0) * (this.talking ? 4.5 : 0.7); // v0.7.6 说话胳膊手势明显 // 手势次级律动 // v0.7.2 小幅绕肩摆，不黏肚子
+    const armSwing = Math.sin(t * 1.9 + 0.9) * 7.5 + Math.sin(t * 3.4 + 1.0) * (this.talking ? 4.5 : 0.7); // v0.7.6 说话胳膊手势明显 // 手势次级律动 // v0.7.2 小幅绕肩摆，不黏肚子
     Stack({ alignContent: Alignment.TopStart }) {
       // v0.7.7 背景照 Ning：顶栏浅灰圆底固定不动，只有小白动
       Circle().width(this.size).height(this.size)
@@ -103,7 +103,7 @@ export struct Mascot {
         .opacity(1 - this.workMix)
         .offset({ x: tx, y: ty + (this.fullBody ? 0 : this.size * 0.06) })
         .rotate({ angle: rot, centerX: '50%', centerY: '92%' })
-        .scale({ x: 1, y: sy, centerX: '50%', centerY: '92%' })
+        .scale({ x: sx, y: sy, centerX: '50%', centerY: '92%' })
       // v0.7.6 背后圆圈背景固定不动，只有小白在圆圈里动
       if (this.working) {
         Circle().width(this.size).height(this.size).fill('#E8E9EB')
@@ -117,7 +117,7 @@ export struct Mascot {
         .opacity(this.workMix)
         .offset({ x: tx, y: ty })
         .rotate({ angle: rot, centerX: '50%', centerY: '92%' })
-        .scale({ x: 1.04, y: 1.04, centerX: '50%', centerY: '92%' })
+        .scale({ x: 1.04*sx, y: 1.04, centerX: '50%', centerY: '92%' })
       // 眼睛切片眨眼 / 嘴巴切片张合 / 双臂切片摆动（裁自真图）
       this.patch(0.30, this.fullBody ? 0.17 : 0.28, 0.40, 0.11, 0, 1 - blink * 0.8, '50%', '50%')
       this.patch(0.42, this.fullBody ? 0.235 : 0.38, 0.16, 0.06, 0, 1 + mouth * 1.1, '50%', '30%') // v0.7.6 嘴巴张合明显

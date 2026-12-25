@@ -13,7 +13,7 @@ struct MascotView: View {
     @State private var start = Date()
 
     var body: some View {
-        TimelineView(.periodic(from: start, by: 1.0 / 30.0)) { ctx in
+        TimelineView(.periodic(from: start, by: 1.0 / 60.0)) { ctx in
             let t = ctx.date.timeIntervalSince(start)
             content(t: t)
         }
@@ -34,10 +34,12 @@ struct MascotView: View {
 
     private func content(t: Double) -> some View {
         let br = breath(t)
-        var rot = sin(t * 0.83 + 1.3) * 1.1 + sin(t * 0.47) * 0.7
-        var tx = sin(t * 0.83 + 0.55) * size * 0.009 // 重心滞后于倾斜
-        var ty = -br * size * 0.004
-        var sy = 1 + br * 0.009
+        var rot = sin(t * 0.83 + 1.3) * 2.6 + sin(t * 0.37) * 1.1 // v0.7.9 像真人有生命：明显摇头晃脑
+        var tx = sin(t * 0.83 + 0.55) * size * 0.022 // 重心滞后于倾斜
+        var ty = -br * size * 0.010 + sin(t*1.7)*size*0.004
+        var sy = 1 + br * 0.018
+        let yaw = sin(t*0.53)*14 + sin(t*1.31)*6 + (talking ? sin(t*1.63)*10 : working ? -7 : 0) // v0.7.9 伪3D转身像Ning
+        let pitch = sin(t*0.71+1)*7 + (working ? 9 : 0)
         if working { // 工作打字律动：细碎上下+头轻点，不机械等幅
             let typeAmp = 0.6 + 0.4 * sin(t * 2.3 + 1.0)
             ty += abs(sin(t * 10.5)) * size * 0.0045 * typeAmp
@@ -73,7 +75,7 @@ struct MascotView: View {
         let gaze = sin(t * 0.37) * size * 0.016 // v0.7.6 眼神移动明显 // 眼神缓漂扫视
         let smile = 0.3 + 0.2 * sin(t * 0.23) // 微表情笑意缓变
         let mouth = talking ? 0.15 + 0.85 * abs(sin(t * 9.3 + sin(t * 3.1) * 1.6)) : 0.08 // v0.7.6 说话嘴巴明显张合
-        let armSwing = sin(t * 1.9 + 0.9) * 2.2 + sin(t * 3.4 + 1.0) * (talking ? 4.5 : 0.7) // v0.7.6 说话胳膊手势明显 // 手势次级律动，胳膊独立不黏肚子 // v0.7.2 小幅绕肩摆，不黏肚子不拉变形
+        let armSwing = sin(t * 1.9 + 0.9) * 7.5 + sin(t * 3.4 + 1.0) * (talking ? 4.5 : 0.7) // v0.7.6 说话胳膊手势明显 // 手势次级律动，胳膊独立不黏肚子 // v0.7.2 小幅绕肩摆，不黏肚子不拉变形
         return ZStack {
           Group {
             // v0.7.7 背景照 Ning：顶栏浅灰圆底固定不动，只有小白动
@@ -87,7 +89,9 @@ struct MascotView: View {
                        height: fullBody ? size * 0.92 : size * 1.05)
                 .offset(x: tx, y: ty + (fullBody ? 0 : size * 0.06))
                 .rotationEffect(.degrees(rot), anchor: UnitPoint(x: 0.5, y: 0.92))
-                .scaleEffect(x: 1, y: sy, anchor: UnitPoint(x: 0.5, y: 0.92))
+                .scaleEffect(x: 1 - abs(yaw)*0.002, y: sy, anchor: UnitPoint(x: 0.5, y: 0.92))
+                .rotation3DEffect(.degrees(yaw), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
+                .rotation3DEffect(.degrees(pitch), axis: (x: 1, y: 0, z: 0), perspective: 0.6) // v0.7.9 转身俯仰体积感
             // 眼睛切片：眨眼压扁（裁自真图）
             patch(x: 0.30, y: fullBody ? 0.17 : 0.28, w: 0.40, h: 0.11)
                 .scaleEffect(x: 1, y: 1 - blink * 0.8, anchor: UnitPoint(x: 0.5, y: 0.5))
