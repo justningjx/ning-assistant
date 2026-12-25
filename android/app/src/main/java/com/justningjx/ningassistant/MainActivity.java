@@ -240,7 +240,7 @@ public class MainActivity extends Activity {
             item.setGravity(Gravity.CENTER);
             boolean sel=t[0].equals(active);
             item.addView(icon(t[1],30,sel?TEXT:SUB,sel));
-            item.setContentDescription(t[2]);
+            item.setContentDescription(t[2]); item.setClickable(true); item.setFocusable(true);
             final String id=t[0];
             item.setOnClickListener(v->navigate(id));
             bar.addView(item,new LinearLayout.LayoutParams(0,-2,1));
@@ -265,8 +265,27 @@ public class MainActivity extends Activity {
         if(tabId!=null) root.addView(bottomTabs(tabId));
         return root;
     }
+    /** v0.7.13 图层顺序不变式：content 最底、callLayer 中间、drawerLayer 最上。
+        v0.7.12 showActivity 里 content.bringToFront() 把内容层提到最前，
+        通话层/抽屉层从此被压在底下——打电话状态没了、好多按钮点了没反应。 */
+    void ensureLayerOrder(){
+        if(appRoot==null) return;
+        if(content!=null) content.bringToFront();
+        if(callLayer!=null) callLayer.bringToFront();
+        if(drawerLayer!=null) drawerLayer.bringToFront();
+        appRoot.requestLayout();
+    }
     void setPage(String id, View v){
         pageId=id; content.removeAllViews(); content.addView(v); closeDrawer();
+        ensureLayerOrder();
+        // 通话中切页（活动页除外）通话状态必须还在：恢复通话层并重建（顶栏单头像规则）
+        if(callActive && !"activity".equals(id)){
+            buildCallOverlay();
+            callLayer.setVisibility(View.VISIBLE);
+            ensureLayerOrder();
+        } else if(callActive && "activity".equals(id)){
+            callLayer.setVisibility(View.GONE); // 活动菜单期间暂藏，关菜单/切页恢复
+        }
     }
     void navigate(String id){
         switch(id){
@@ -461,7 +480,7 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams pp=new FrameLayout.LayoutParams(
             (int)(getResources().getDisplayMetrics().widthPixels*0.86),-1);
         drawerLayer.addView(panelRoot,pp);
-        drawerLayer.setVisibility(View.VISIBLE);
+        drawerLayer.setVisibility(View.VISIBLE); ensureLayerOrder();
     }
     void moveMenu(int idx,int dir){
         List<String[]> menu=orderedMenu();
@@ -1267,8 +1286,11 @@ public class MainActivity extends Activity {
         if(callActive) setWorkStatus(s);
     }
     void showVoiceCall(){
-        if(callActive){
-            if(callLayer!=null) callLayer.setVisibility(View.VISIBLE);
+        if(callActive){ // 已在通话：把通话层带回最前显示（v0.7.13 修打电话状态没了）
+            if(!pageId.equals("chat")){ conv=store.conversation("main"); showChat(); }
+            buildCallOverlay();
+            callLayer.setVisibility(View.VISIBLE);
+            ensureLayerOrder();
             return;
         }
         if(!pageId.equals("chat")) showChat(); // 悬浮层叠在聊天界面上方
@@ -1280,6 +1302,7 @@ public class MainActivity extends Activity {
         setCallState("思考中");
         buildCallOverlay();
         callLayer.setVisibility(View.VISIBLE);
+        ensureLayerOrder();
         startRealTimeCall();
     }
     /** 顶部居中大圆形小白头像 + 白色名字/状态胶囊 + 右侧竖排白色胶囊按钮。 */
@@ -1332,7 +1355,7 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams centerLp=new FrameLayout.LayoutParams(-1,-2);
         centerLp.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
         centerLp.topMargin=dp(callExpanded?64:14); // v0.7.12 头像位置照 Ning 靠上居中
-        callLayer.addView(center,centerLp);
+        center.setClickable(false); callLayer.addView(center,centerLp);
         // 右侧竖排白色胶囊：红色挂断 / 静音切换 / 展开收起
         LinearLayout side=new LinearLayout(this); side.setOrientation(LinearLayout.VERTICAL);
         side.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -1351,6 +1374,7 @@ public class MainActivity extends Activity {
         sideLp.gravity=Gravity.TOP|Gravity.END;
         sideLp.topMargin=dp(callExpanded?64:14); sideLp.rightMargin=dp(10); // v0.7.12 按钮位置照 Ning 与头像同高
         callLayer.addView(side,sideLp);
+        ensureLayerOrder();
         setMascotState("说话中".equals(callStateText)?XiaobaiView.State.TALKING
             :("努力工作中".equals(callStateText))
                 ?XiaobaiView.State.THINKING:XiaobaiView.State.LISTENING);
@@ -2077,7 +2101,7 @@ public class MainActivity extends Activity {
       // v0.7.12 根治白屏：无条件先藏通话层/抽屉层（通话中点头像也出菜单，通话不中断）
       if(callLayer!=null) callLayer.setVisibility(View.GONE);
       if(drawerLayer!=null) drawerLayer.setVisibility(View.GONE);
-      if(content!=null){ content.setVisibility(View.VISIBLE); content.bringToFront(); }
+      if(content!=null) content.setVisibility(View.VISIBLE); ensureLayerOrder(); // v0.7.13 绝不把 content 提到覆盖层前面
       try{ showActivityInner(); }
       catch(Throwable e){ // 防白屏：出任何问题也至少显示头像+胶囊按钮（照 Ning 逻辑）
         if(callLayer!=null) callLayer.setVisibility(View.GONE);
@@ -2130,7 +2154,7 @@ public class MainActivity extends Activity {
         GradientDrawable closeBg=circle(BG); closeBg.setStroke(Math.max(1,dp(1)),LINE);
         close.setBackground(closeBg);
         close.setContentDescription("关闭");
-        close.setOnClickListener(v->{ navigate("chat"); if(callActive){ buildCallOverlay(); callLayer.setVisibility(View.VISIBLE); } }); // v0.7.12 关菜单回通话层
+        close.setOnClickListener(v->{ navigate("chat"); if(callActive){ buildCallOverlay(); callLayer.setVisibility(View.VISIBLE); ensureLayerOrder(); } }); // v0.7.12 关菜单回通话层
         bar.addView(close);
         bar.addView(new View(this),new LinearLayout.LayoutParams(0,-2,1));
         FrameLayout share=circleIconBtn("share",BG,52,22);
