@@ -1,19 +1,24 @@
-"""晨间简报：由默认伙伴生成（天气 + 关注领域 + 目标建议）。"""
+"""晨间简报：由小白生成（天气 + 关注领域 + 目标建议）。"""
 from .agent import strip_protocol
 from . import tools as toolmod
 
-def generate_briefing(partner, api_keys=None, topics="AI、世界政治、军事、经济、教育",
+
+def generate_briefing(assistant, api_keys=None,
+                      topics="AI、世界政治、军事、经济、教育",
                       city="章丘", memory=None):
     weather = ""
-    try: weather = toolmod.weather(city)
-    except Exception: pass
+    try:
+        weather = toolmod.weather(city)
+    except Exception:
+        pass
     goals = ""
     if memory:
         active = [g["title"] for g in memory.goals() if not g["done"]]
-        if active: goals = "用户当前目标：" + "、".join(active) + "。"
+        if active:
+            goals = "用户当前目标：" + "、".join(active) + "。"
     prompt = (f"请生成今天的晨间简报，中文，简洁分条。关注领域：{topics}。"
               + (f"本地天气（{city}）：{weather}。" if weather else "") + goals
               + "结构：🌤 天气一句话；📰 关注领域各一条要点（没有实时新闻源时给出今日值得关注的"
                 "方向并注明是建议关注、非实时新闻）；🎯 结合目标给一句今日建议。不要编造新闻和数据。")
-    out = partner.client(api_keys).chat([{"role": "user", "content": prompt}])
+    out = assistant.client(api_keys).chat([{"role": "user", "content": prompt}])
     return strip_protocol(out)

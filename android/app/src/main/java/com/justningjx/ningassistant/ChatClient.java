@@ -16,8 +16,8 @@ import java.util.List;
 public class ChatClient {
     public interface OnToken { void token(String partial); }
 
-    public static String systemPrompt(Providers.Partner p, Store store){
-        return "你是"+p.name+"，角色是"+p.role+"。性格："+p.personality+"\n"
+    public static String systemPrompt(Store store){
+        return "你是小白，一个白色圆脸、胖乎乎的个人 AI 助手。性格温暖聪明，像朋友一样帮忙。\n"
             +"你是一个能干活的个人 AI 助手，风格像一位靠谱的朋友：先把事情做完再汇报，"
             +"能自己查证的先查证，不编造事实；不确定就明说。用中文回答，简洁有用，适当用列表。\n\n"
             +"【工具】需要实时信息或执行动作时，输出一行工具调用（只能一行，不要加解释），格式：\n"
@@ -43,19 +43,19 @@ public class ChatClient {
     }
 
     /** messages: [role, content] 列表；imageBase64 可为 null。流式回调 partial 全文。 */
-    public static String chat(Store store, Providers.Partner p, List<String[]> history,
+    public static String chat(Store store, List<String[]> history,
                               String imageBase64, OnToken onToken) throws Exception {
-        return chatCustom(store, p, systemPrompt(p, store), history, imageBase64, onToken);
+        return chatCustom(store, systemPrompt(store), history, imageBase64, onToken);
     }
 
-    /** 自定义系统提示版：伙伴互联群聊 / 协作项目用（伙伴之间互相沟通）。 */
-    public static String chatCustom(Store store, Providers.Partner p, String system,
+    /** 自定义系统提示版：简报 / 点子 / 空间生成等内部任务用。 */
+    public static String chatCustom(Store store, String system,
                               List<String[]> history, String imageBase64, OnToken onToken) throws Exception {
-        Providers.Provider prov = Providers.byId(p.providerId);
-        if(prov.id.equals("mock")) return mockCustom(p, history, onToken);
+        Providers.Provider prov = Providers.byId(store.providerId());
+        if(prov.id.equals("mock")) return mockReply(history, onToken);
         String key = store.apiKey(prov.id);
         if(!prov.id.equals("ollama") && key.isEmpty())
-            throw new Exception("还没填 "+prov.name+" 的 Key。去「设置」页免费申请并填入，或把伙伴模型改成演示模式。");
+            throw new Exception("还没填 "+prov.name+" 的 Key。去「设置」页免费申请并填入，或把模型改成演示模式。");
         String base = prov.id.equals("ollama") ? store.prefs.getString("ollama_base", prov.base) : prov.base;
         JSONArray msgs = new JSONArray();
         msgs.put(new JSONObject().put("role","system").put("content", system));
@@ -74,7 +74,7 @@ public class ChatClient {
                 msgs.put(new JSONObject().put("role",m[0]).put("content", text));
             }
         }
-        JSONObject body = new JSONObject().put("model",p.model).put("messages",msgs).put("stream",true);
+        JSONObject body = new JSONObject().put("model",store.model()).put("messages",msgs).put("stream",true);
         HttpURLConnection c = (HttpURLConnection)new URL(base+"/chat/completions").openConnection();
         c.setRequestMethod("POST"); c.setConnectTimeout(20000); c.setReadTimeout(180000);
         c.setDoOutput(true);
@@ -117,22 +117,6 @@ public class ChatClient {
     }
 
 
-    static String mockCustom(Providers.Partner p, List<String[]> history, OnToken onToken) throws Exception {
-        String last = history.isEmpty()?"":history.get(history.size()-1)[1];
-        String topic = last.length()>120 ? last.substring(0,120)+"…" : last;
-        String out = "（演示模式）我是"+p.name+"（"+p.role+"）。关于「"+topic+"」，"
-            +"我先从"+p.role+"的角度说：先把目标和约束说清楚，再分工推进，最后汇总检查。"
-            +"填入免费 Key 后，我会用 "+p.model+" 真正思考，并和其他伙伴互相讨论补充。";
-        if(onToken!=null){
-            StringBuilder sb=new StringBuilder();
-            for(int i=0;i<out.length();i+=4){
-                sb.append(out.substring(i,Math.min(out.length(),i+4)));
-                onToken.token(sb.toString());
-                Thread.sleep(10);
-            }
-        }
-        return out;
-    }
 
     static String mockReply(List<String[]> history, OnToken onToken) throws Exception {
         String last = history.isEmpty()?"":history.get(history.size()-1)[1];

@@ -1,9 +1,9 @@
-"""伙伴工具：时间/计算/天气（Open-Meteo 免 Key）/网页/笔记/记忆/目标。"""
+"""小白的工具：时间/计算/天气（Open-Meteo 免 Key）/网页/笔记/记忆/目标。"""
 import ast, json, operator, re, urllib.parse, urllib.request
 from datetime import datetime
 
 def fetch_text(url, limit=3000):
-    req = urllib.request.Request(url, headers={"User-Agent":"ning-assistant/0.2"})
+    req = urllib.request.Request(url, headers={"User-Agent":"ning-assistant/0.4"})
     html = urllib.request.urlopen(req, timeout=30).read().decode(errors="ignore")
     text = re.sub(r"<(script|style)[^>]*>.*?</\1>","",html,flags=re.S|re.I)
     text = re.sub(r"<[^>]+>"," ",text)
@@ -27,7 +27,7 @@ def calc(expr):
     return int(v) if float(v).is_integer() else v
 
 def _get_json(url):
-    req = urllib.request.Request(url, headers={"User-Agent":"ning-assistant/0.2"})
+    req = urllib.request.Request(url, headers={"User-Agent":"ning-assistant/0.4"})
     return json.loads(urllib.request.urlopen(req, timeout=30).read().decode())
 
 def _code_text(code):

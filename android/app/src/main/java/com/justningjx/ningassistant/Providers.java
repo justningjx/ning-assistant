@@ -1,9 +1,7 @@
 package com.justningjx.ningassistant;
 
-import org.json.JSONObject;
-import java.util.UUID;
 
-/** 免费模型服务商与伙伴定义。全部为 OpenAI 兼容接口，零第三方依赖。 */
+/** 免费模型服务商定义（小白的大脑，设置里选）。全部为 OpenAI 兼容接口，零第三方依赖。 */
 public class Providers {
     public static class Provider {
         public String id, name, base, keyUrl, note; public String[] models; public boolean needsKey = true, vision;
@@ -34,21 +32,4 @@ public class Providers {
         return ALL[0];
     }
 
-    public static class Partner {
-        public String id = UUID.randomUUID().toString().substring(0,8);
-        public String name, emoji, role, personality, providerId, model;
-        public Partner(String n,String e,String r,String pe,String pr,String m){
-            name=n;emoji=e;role=r;personality=pe;providerId=pr;model=m;
-        }
-        public JSONObject toJson(){
-            try{ return new JSONObject().put("id",id).put("name",name).put("emoji",emoji).put("role",role)
-                .put("personality",personality).put("provider",providerId).put("model",model);
-            }catch(Exception e){ return new JSONObject(); }
-        }
-        public static Partner fromJson(JSONObject o){
-            Partner p=new Partner(o.optString("name"),o.optString("emoji","🤖"),o.optString("role","助手"),
-                o.optString("personality",""),o.optString("provider","gemini"),o.optString("model","gemini-2.0-flash"));
-            p.id=o.optString("id",p.id); return p;
-        }
-    }
 }

@@ -76,7 +76,7 @@ def by_name(name):
 
 
 def connector_search(service, query):
-    """伙伴工具：生成官方搜索链接（用户点开，登录/下单/付款在平台内确认）。"""
+    """小白的工具：生成官方搜索链接（用户点开，登录/下单/付款在平台内确认）。"""
     c = by_name(service)
     if c is None:
         return "没有这个连接器。可选：" + "、".join(x.name for x in CONNECTORS.values()) + "。"

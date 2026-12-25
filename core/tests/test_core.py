@@ -1,123 +1,235 @@
-import os, sys, tempfile, unittest
+import contextlib, io, json, os, sys, tempfile, unittest
+from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from ning.partners import Partner, PartnerStore, default_partners
-from ning.collaborate import collaborate, roundtable
-from ning.memory import Memory
+
+from ning.assistant import Assistant, default_assistant, load_assistant
 from ning.providers import PROVIDERS
+from ning.memory import Memory, MAIN
+from ning.agent import run_agent, system_prompt, parse_options, parse_tool, strip_protocol
+from ning import tools as toolmod
+from ning.briefing import generate_briefing
+from ning.ideas import (IdeasStore, generate_ideas,
+                        idea_to_side_chat, idea_to_goal)
+from ning.connectors import CONNECTORS, by_name, connector_search, connector_open
+from ning import cli
 
-def mock_partner(name, emoji="🤖"):
-    return Partner(name, emoji, "测试角色", "认真", "mock", "demo")
 
-class TestPartners(unittest.TestCase):
-    def test_defaults_use_free_providers(self):
-        for p in default_partners():
-            self.assertIn(p.provider, PROVIDERS)
-    def test_store_add_remove(self):
+def mock_assistant():
+    return Assistant(provider="mock", model="demo")
+
+
+class TestAssistant(unittest.TestCase):
+    def test_single_xiaobai_fixed_personality(self):
+        a = default_assistant()
+        self.assertEqual(a.name, "小白")
+        self.assertIn("温暖", a.personality)
+        self.assertIn(a.provider, PROVIDERS)
+        # 配置里写别的名字/性格也不生效
+        b = Assistant.from_dict({"name": "别人", "personality": "冷淡",
+                                 "provider": "groq", "model": ""})
+        self.assertEqual(b.name, "小白")
+        self.assertEqual(b.personality, a.personality)
+        self.assertEqual(b.model, PROVIDERS["groq"].models[0])
+
+    def test_provider_model_selectable_from_free_presets(self):
+        for pid, p in PROVIDERS.items():
+            a = Assistant(provider=pid, model="")
+            self.assertEqual(a.model, p.models[0])
+        with self.assertRaises(ValueError):
+            Assistant(provider="不存在的服务商")
+
+    def test_env_and_config_resolution(self):
         with tempfile.TemporaryDirectory() as d:
-            s = PartnerStore(os.path.join(d, "p.json"))
-            n = len(s.partners)
-            s.add(mock_partner("新伙伴")); self.assertEqual(len(s.partners), n+1)
-            s.remove(s.partners[-1].id); self.assertEqual(len(s.partners), n)
-    def test_each_partner_own_model(self):
-        a, b = default_partners()[0], default_partners()[1]
-        self.assertNotEqual((a.provider, a.model), (b.provider, b.model))
+            cfg = os.path.join(d, "assistant.json")
+            with open(cfg, "w", encoding="utf-8") as f:
+                json.dump({"name": "小白", "provider": "groq",
+                           "model": "llama-3.1-8b-instant"}, f)
+            a = load_assistant(cfg, env={})
+            self.assertEqual((a.provider, a.model),
+                             ("groq", "llama-3.1-8b-instant"))
+            # 环境变量优先于配置文件；换服务商时旧模型不带过去
+            a = load_assistant(cfg, env={"NING_PROVIDER": "mock"})
+            self.assertEqual((a.provider, a.model), ("mock", "demo"))
+            a = load_assistant(env={"NING_PROVIDER": "ollama",
+                                    "NING_MODEL": "qwen2.5:7b"})
+            self.assertEqual((a.provider, a.model), ("ollama", "qwen2.5:7b"))
 
-class TestCollab(unittest.TestCase):
-    def test_pipeline(self):
-        team = [mock_partner("策划","🧭"), mock_partner("写手","✍️"), mock_partner("审校","🔍")]
-        r = collaborate("写一篇章丘宣传文案", team)
-        self.assertEqual(len(r["steps"]), 3)
-        self.assertTrue(r["final"])
-    def test_roundtable(self):
-        r = roundtable("周末去哪玩", [mock_partner("甲"), mock_partner("乙")])
-        self.assertEqual(len(r["steps"]), 2)
 
 class TestMemory(unittest.TestCase):
     def test_history_and_facts(self):
         with tempfile.TemporaryDirectory() as d:
             m = Memory(os.path.join(d, "m.db"))
-            m.add("小白","user","你好"); m.add("小白","assistant","你好呀")
-            self.assertEqual(len(m.history("小白")), 2)
-            m.remember("city","章丘"); self.assertEqual(m.recall("city"), "章丘")
+            m.add(MAIN, "user", "你好")
+            m.add(MAIN, "assistant", "你好呀")
+            self.assertEqual(len(m.history(MAIN)), 2)
+            self.assertEqual(len(m.history()), 2)  # 默认主聊天
+            m.remember("city", "章丘")
+            self.assertEqual(m.recall("city"), "章丘")
 
-if __name__ == "__main__": unittest.main()
+    def test_side_chats_isolated_and_archivable(self):
+        with tempfile.TemporaryDirectory() as d:
+            m = Memory(os.path.join(d, "m.db"))
+            cid = m.create_side_chat("摄影练习")
+            m.add(cid, "user", "侧聊里的话")
+            m.add(MAIN, "user", "主聊天的话")
+            self.assertEqual([h["content"] for h in m.history(cid)],
+                             ["侧聊里的话"])
+            self.assertEqual([h["content"] for h in m.history(MAIN)],
+                             ["主聊天的话"])
+            self.assertEqual([c["title"] for c in m.side_chats()], ["摄影练习"])
+            m.rename_conversation(cid, "摄影复盘")
+            self.assertEqual(m.conversation(cid)["title"], "摄影复盘")
+            m.archive_side_chat(cid)
+            self.assertEqual(m.side_chats(), [])
+            self.assertEqual(len(m.side_chats(include_archived=True)), 1)
+            with self.assertRaises(ValueError):
+                m.archive_side_chat(MAIN)
+            m.delete_side_chat(cid)
+            self.assertIsNone(m.conversation(cid))
+            self.assertEqual(m.history(cid), [])
 
-from ning.agent import run_agent, parse_options, parse_tool, strip_protocol
-from ning import tools as toolmod
-from ning.briefing import generate_briefing
+    def test_goals_notes_spaces_resources(self):
+        with tempfile.TemporaryDirectory() as d:
+            m = Memory(os.path.join(d, "m.db"))
+            gid = m.add_goal("学摄影")
+            m.goal_progress(gid, "拍了3张")
+            self.assertIn("拍了3张", m.goals()[0]["notes"])
+            m.goal_done(gid)
+            self.assertTrue(m.goals()[0]["done"])
+            m.add_note("百脉泉机位")
+            self.assertEqual(m.notes(), ["百脉泉机位"])
+            sid = m.create_space("章丘宣传", "素材与文案")
+            m.add_resource(sid, "古城照片", "photos/gucheng.jpg", kind="file")
+            m.add_resource(sid, "参考链接", "https://example.com")
+            self.assertEqual(m.spaces()[0]["name"], "章丘宣传")
+            self.assertEqual(len(m.resources(sid)), 2)
+            self.assertEqual(len(m.resources()), 2)
 
-class TestAgentV2(unittest.TestCase):
+
+class TestAgent(unittest.TestCase):
     def test_options_protocol(self):
-        self.assertEqual(parse_options("选一个\n[[OPTIONS: 甲 | 乙]]"), ["甲","乙"])
+        self.assertEqual(parse_options("选一个\n[[OPTIONS: 甲 | 乙]]"), ["甲", "乙"])
         self.assertEqual(strip_protocol("你好\n[[OPTIONS: 甲]]"), "你好")
+
     def test_tool_protocol_and_calc(self):
-        name,args = parse_tool('[[TOOL: calc {"expr":"123*456"}]]')
-        self.assertEqual(name,"calc")
-        self.assertEqual(toolmod.execute(name,args), "123*456 = 56088")
+        name, args = parse_tool('[[TOOL: calc {"expr":"123*456"}]]')
+        self.assertEqual(name, "calc")
+        self.assertEqual(toolmod.execute(name, args), "123*456 = 56088")
+
     def test_agent_tool_loop_mock(self):
         with tempfile.TemporaryDirectory() as d:
-            m=Memory(os.path.join(d,"m.db"))
-            r=run_agent(mock_partner("小白"),"现在几点",memory=m)
-            self.assertIn("time",r["tools_used"])
+            m = Memory(os.path.join(d, "m.db"))
+            r = run_agent(mock_assistant(), "现在几点", memory=m)
+            self.assertIn("time", r["tools_used"])
             self.assertTrue(r["reply"])
-    def test_remember_and_goals(self):
+            self.assertEqual(len(m.history(MAIN)), 2)
+
+    def test_agent_in_side_chat(self):
         with tempfile.TemporaryDirectory() as d:
-            m=Memory(os.path.join(d,"m.db"))
-            r=run_agent(mock_partner("小白"),"记住我喜欢喝茶",memory=m)
-            self.assertIn("我喜欢喝茶",m.facts())
-            gid=m.add_goal("学摄影"); m.goal_progress(gid,"拍了3张")
-            self.assertEqual(m.goals()[0]["title"],"学摄影")
-            self.assertIn("拍了3张",m.goals()[0]["notes"])
+            m = Memory(os.path.join(d, "m.db"))
+            cid = m.create_side_chat("摄影练习")
+            r = run_agent(mock_assistant(), "123*456", memory=m,
+                          conversation_id=cid)
+            self.assertIn("calc", r["tools_used"])
+            self.assertIn("56088", r["reply"])
+            self.assertEqual(m.history(MAIN), [])
+            self.assertEqual(len(m.history(cid)), 2)
+            self.assertIn("摄影练习", system_prompt(mock_assistant(), m, cid))
+
+    def test_remember_and_facts_in_prompt(self):
+        with tempfile.TemporaryDirectory() as d:
+            m = Memory(os.path.join(d, "m.db"))
+            r = run_agent(mock_assistant(), "记住我喜欢喝茶", memory=m)
+            self.assertEqual(r["tools_used"], ["remember"])
+            self.assertIn("我喜欢喝茶", m.facts())
+            self.assertIn("我喜欢喝茶", system_prompt(mock_assistant(), m))
+
     def test_briefing_mock(self):
-        out=generate_briefing(mock_partner("小白"),city="不存在的城市xyz")
+        out = generate_briefing(mock_assistant(), city="不存在的城市xyz")
         self.assertTrue(out)
 
-from ning.social import GroupChat, Project, SocialStore, run_project, generate_ideas, idea_to_project
 
-class TestSocialV3(unittest.TestCase):
-    def test_group_chat_partners_talk(self):
-        team=[mock_partner("甲","🌟"),mock_partner("乙","🧭")]
-        g=GroupChat(team)
-        replies=g.send("大家讨论一下怎么练摄影")
-        self.assertEqual(len(replies),2)
-        self.assertEqual(g.log[0]["speaker"],"我")
-    def test_group_chat_at_mention(self):
-        team=[mock_partner("甲","🌟"),mock_partner("乙","🧭")]
-        g=GroupChat(team)
-        replies=g.send("@乙 你怎么看？")
-        self.assertEqual(len(replies),1)
-        self.assertIn("乙",replies[0]["speaker"])
-    def test_project_modes(self):
-        team=[mock_partner("策划","🧭"),mock_partner("写手","✍️")]
-        for mode in ("pipeline","roundtable","group"):
-            pr=run_project(Project("测试项目","写一段文案",mode),team)
-            self.assertEqual(pr.status,"已完成")
-            self.assertTrue(pr.final)
-            self.assertGreaterEqual(len(pr.contributions),2)
-    def test_ideas_and_feed_store(self):
+class TestIdeasFeed(unittest.TestCase):
+    def test_generate_ideas_mock(self):
         with tempfile.TemporaryDirectory() as d:
-            s=SocialStore(os.path.join(d,"social.json"))
-            ideas=generate_ideas(mock_partner("小白"))
-            self.assertEqual(len(ideas),4)
-            pr=idea_to_project(ideas[0],[mock_partner("甲")])
-            s.add_project(pr); s.add_idea(ideas[0].title,ideas[0].desc)
-            s.add_feed("🤝","项目完成","成果摘要")
-            s2=SocialStore(os.path.join(d,"social.json"))
-            self.assertEqual(len(s2.projects),1)
-            self.assertEqual(len(s2.ideas),1)
-            self.assertEqual(s2.feed[0].title,"项目完成")
+            m = Memory(os.path.join(d, "m.db"))
+            m.add_goal("学摄影")
+            ideas = generate_ideas(mock_assistant(), memory=m)
+            self.assertEqual(len(ideas), 4)
+            self.assertTrue(all(i.title and i.desc for i in ideas))
 
-from ning.connectors import CONNECTORS, by_name, connector_search, connector_open
+    def test_store_persistence_and_status(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "ideas.json")
+            s = IdeasStore(path)
+            idea = s.add_idea("晨间摄影练习", "每天拍一组")
+            s.set_idea_status(idea.id, "fav")
+            s.add_feed("🌅", "晨间简报已生成", "摘要")
+            s2 = IdeasStore(path)
+            self.assertEqual(len(s2.ideas), 1)
+            self.assertEqual(s2.ideas[0].status, "fav")
+            self.assertEqual(s2.feed[0].title, "晨间简报已生成")
+            with self.assertRaises(KeyError):
+                s2.set_idea_status("不存在", "fav")
+
+    def test_idea_to_side_chat_and_goal(self):
+        with tempfile.TemporaryDirectory() as d:
+            m = Memory(os.path.join(d, "m.db"))
+            idea = generate_ideas(mock_assistant())[0]
+            cid = idea_to_side_chat(idea, m)
+            self.assertEqual(m.conversation(cid)["title"], idea.title)
+            self.assertIn(idea.title, m.history(cid)[0]["content"])
+            gid = idea_to_goal(idea, m)
+            self.assertEqual(m.goals()[0]["id"], gid)
+
 
 class TestConnectors(unittest.TestCase):
     def test_ten_services(self):
-        self.assertEqual(len(CONNECTORS),10)
-        for name in ("微信","淘宝","京东","美团","支付宝","小红书","抖音","快手","微博","汽水音乐"):
-            self.assertIsNotNone(by_name(name),name)
+        self.assertEqual(len(CONNECTORS), 10)
+        for name in ("微信", "淘宝", "京东", "美团", "支付宝",
+                     "小红书", "抖音", "快手", "微博", "汽水音乐"):
+            self.assertIsNotNone(by_name(name), name)
+
     def test_search_links_official(self):
-        self.assertIn("s.taobao.com",connector_search("淘宝","章丘铁锅"))
-        self.assertIn("search.jd.com",connector_search("京东","手表"))
-        self.assertIn("xiaohongshu.com",connector_search("小红书","故宫雪"))
-        self.assertIn("没有这个连接器",connector_search("不存在的平台","x"))
+        self.assertIn("s.taobao.com", connector_search("淘宝", "章丘铁锅"))
+        self.assertIn("search.jd.com", connector_search("京东", "手表"))
+        self.assertIn("xiaohongshu.com", connector_search("小红书", "故宫雪"))
+        self.assertIn("没有这个连接器", connector_search("不存在的平台", "x"))
+
     def test_open_link(self):
-        self.assertIn("weibo.com",connector_open("微博"))
+        self.assertIn("weibo.com", connector_open("微博"))
+
+
+class TestCli(unittest.TestCase):
+    def run_cli(self, argv, env):
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, env, clear=False):
+            with contextlib.redirect_stdout(out):
+                cli.main(argv)
+        return out.getvalue()
+
+    def test_cli_flow_mock(self):
+        with tempfile.TemporaryDirectory() as d:
+            env = {"NING_MEMORY": os.path.join(d, "m.db"),
+                   "NING_IDEAS": os.path.join(d, "ideas.json"),
+                   "NING_PROVIDER": "", "NING_MODEL": "",
+                   "NING_ASSISTANT": ""}
+            out = self.run_cli(["--provider", "mock", "chat", "现在几点"], env)
+            self.assertIn("小白", out)
+            out = self.run_cli(["side-chats", "摄影练习"], env)
+            self.assertIn("摄影练习", out)
+            out = self.run_cli(["side-chats"], env)
+            self.assertIn("摄影练习", out)
+            out = self.run_cli(["ideas", "--provider", "mock"], env)
+            self.assertIn("晨间摄影练习", out)
+            out = self.run_cli(["feed", "--add", "测试动态", "--body", "正文"], env)
+            self.assertIn("测试动态", out)
+            out = self.run_cli(["connectors"], env)
+            self.assertIn("淘宝", out)
+            self.assertIn("汽水音乐", out)
+            out = self.run_cli(["goals", "学摄影"], env)
+            self.assertIn("学摄影", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

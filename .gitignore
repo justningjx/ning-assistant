@@ -1,7 +1,8 @@
 __pycache__/
 *.pyc
 .env
-partners.json
+assistant.json
+ning_ideas.json
 ning_memory.db
 android/local.properties
 android/.gradle/

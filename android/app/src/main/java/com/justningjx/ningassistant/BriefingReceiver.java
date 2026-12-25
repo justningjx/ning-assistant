@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
 
-/** 晨间简报：定时用默认伙伴生成简报并推送通知，同时排好明天的。 */
+/** 晨间简报：定时用小白生成简报并推送通知，同时排好明天的。 */
 public class BriefingReceiver extends BroadcastReceiver {
     @Override public void onReceive(final Context ctx, Intent intent){
         scheduleNext(ctx);
@@ -31,8 +31,6 @@ public class BriefingReceiver extends BroadcastReceiver {
     }
     public static String generate(Context ctx) throws Exception {
         Store store = new Store(ctx);
-        List<Providers.Partner> partners = store.loadPartners();
-        Providers.Partner p = store.defaultPartner(partners);
         String topics = store.prefs.getString("briefing_topics","AI、世界政治、军事、经济、教育");
         String city = store.prefs.getString("briefing_city","章丘");
         String weather = "";
@@ -43,7 +41,7 @@ public class BriefingReceiver extends BroadcastReceiver {
             +(weather.isEmpty()?"":"本地天气（"+city+"）："+weather+"。")
             +"结构：🌤 天气一句话；📰 你关注的领域各一条要点（没有实时新闻源时，基于常识给出今日值得关注的方向，并注明是建议关注而非实时新闻）；"
             +"🎯 结合我的目标给一句今日建议。不要编造具体新闻事件和数据。"});
-        String out = ChatClient.chat(store, p, history, null, null);
+        String out = ChatClient.chat(store, history, null, null);
         return Tools.stripProtocol(out);
     }
     public static void scheduleNext(Context ctx){

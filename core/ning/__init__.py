@@ -1,10 +1,11 @@
-"""小白 —— 多伙伴 AI 助手核心（高仿 Muse/Ning 体验，原创实现）。"""
-from .partners import Partner, PartnerStore, default_partners
+"""小白 —— 单一助手 AI 核心（高仿 Muse/Ning 体验，原创实现）。"""
+from .assistant import Assistant, default_assistant, load_assistant
 from .providers import PROVIDERS, ChatClient
-from .collaborate import collaborate, roundtable
-from .memory import Memory
-from .agent import run_agent, parse_options, parse_tool, strip_protocol
+from .memory import Memory, MAIN
+from .agent import run_agent, system_prompt, parse_options, parse_tool, strip_protocol
 from .briefing import generate_briefing
-__version__ = "0.3.0"
-from .social import GroupChat, Project, Idea, FeedItem, SocialStore, run_project, generate_ideas, idea_to_project
+from .ideas import (Idea, FeedItem, IdeasStore, generate_ideas,
+                    idea_to_side_chat, idea_to_goal)
 from .connectors import CONNECTORS, connector_search, connector_open
+
+__version__ = "0.4.0"

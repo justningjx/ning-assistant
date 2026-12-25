@@ -20,7 +20,7 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** 伙伴可调用的工具：时间/计算/天气/网页/笔记/提醒/记忆/目标。 */
+/** 小白可调用的工具：时间/计算/天气/网页/笔记/提醒/记忆/目标。 */
 public class Tools {
     public static class Call { public String name; public JSONObject args; }
     private static final Pattern TOOL_RE = Pattern.compile("\\[\\[TOOL:\\s*(\\w+)\\s*(\\{.*?\\})\\s*\\]\\]", Pattern.DOTALL);
@@ -132,7 +132,7 @@ public class Tools {
     static String get(String url) throws Exception {
         HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();
         c.setConnectTimeout(15000); c.setReadTimeout(30000);
-        c.setRequestProperty("User-Agent","ning-assistant/0.2");
+        c.setRequestProperty("User-Agent","xiaobai/0.4");
         BufferedReader br=new BufferedReader(new InputStreamReader(c.getInputStream(),StandardCharsets.UTF_8));
         StringBuilder sb=new StringBuilder(); String line;
         while((line=br.readLine())!=null) sb.append(line).append("\n");
