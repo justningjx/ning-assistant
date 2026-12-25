@@ -8,8 +8,8 @@
 ```bash
 python3 -m ning.cli partners
 python3 -m ning.cli add 小红 --emoji 🌸 --role 小红书运营 --provider siliconflow
-python3 -m ning.cli chat 小宁 "记住我住在章丘，喜欢摄影"
-python3 -m ning.cli chat 小宁 "章丘天气怎么样"     # 自动调用天气工具
+python3 -m ning.cli chat 小白 "记住我住在章丘，喜欢摄影"
+python3 -m ning.cli chat 小白 "章丘天气怎么样"     # 自动调用天气工具
 python3 -m ning.cli memory                          # 查看长期记忆
 python3 -m ning.cli goals "用手机拍好风景和城市"      # 新建目标；无参数查看
 python3 -m ning.cli briefing                        # 生成晨间简报
