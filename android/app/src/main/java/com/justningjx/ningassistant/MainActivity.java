@@ -131,7 +131,8 @@ public class MainActivity extends Activity {
         GradientDrawable g=new GradientDrawable(); g.setShape(GradientDrawable.OVAL); g.setColor(color); return g;
     }
     TextView tv(String s,int size,int color,boolean bold){
-        TextView t=new TextView(this); t.setText(s); t.setTextSize(size); t.setTextColor(color);
+        // 中央显示守卫：任何路径（聊天/惊喜/点子/动态/简报）的文本都不显示 null 刷屏
+        TextView t=new TextView(this); t.setText(JsonText.clean(s)); t.setTextSize(size); t.setTextColor(color);
         if(bold) t.setTypeface(Typeface.DEFAULT_BOLD); return t;
     }
     Button btn(String s,int bg,int fg){
@@ -171,7 +172,7 @@ public class MainActivity extends Activity {
     LinearLayout.LayoutParams lp(int w,int h,int top){
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(w,h); p.topMargin=dp(top); return p;
     }
-    void toast(String s){ Toast.makeText(this,s,Toast.LENGTH_LONG).show(); }
+    void toast(String s){ Toast.makeText(this,JsonText.clean(s),Toast.LENGTH_LONG).show(); }
     String fmtTime(long ts){
         return new SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(new Date(ts));
     }

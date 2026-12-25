@@ -176,7 +176,7 @@ public class Store {
     // ---- 点子 ----
     public static class Idea {
         public String id, title, desc, status; public long ts;
-        Idea(String t,String d){ id=UUID.randomUUID().toString().substring(0,8); title=t; desc=d;
+        Idea(String t,String d){ id=UUID.randomUUID().toString().substring(0,8); title=JsonText.clean(t); desc=JsonText.clean(d);
             status="new"; ts=System.currentTimeMillis(); }
     }
     public List<Idea> ideas(){
@@ -204,7 +204,7 @@ public class Store {
     public static class FeedItem {
         public String id, icon, title, body; public long ts;
         FeedItem(String i,String t,String b){ id=UUID.randomUUID().toString().substring(0,8);
-            icon=i; title=t; body=b; ts=System.currentTimeMillis(); }
+            icon=i; title=JsonText.clean(t); body=JsonText.clean(b); ts=System.currentTimeMillis(); }
     }
     public List<FeedItem> feed(){
         List<FeedItem> out=new ArrayList<>();
@@ -247,7 +247,7 @@ public class Store {
                 JSONArray ms=o.optJSONArray("messages");
                 if(ms!=null) for(int j=0;j<ms.length();j++){
                     JSONArray pair=ms.getJSONArray(j);
-                    c.messages.add(new String[]{JsonText.str(pair,0),JsonText.str(pair,1)});
+                    c.messages.add(new String[]{JsonText.str(pair,0),JsonText.clean(JsonText.str(pair,1))});
                 }
                 out.add(c); }
         }catch(Exception ignored){}
