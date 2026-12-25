@@ -184,7 +184,7 @@ struct ChatView: View {
                 .shadow(color: .black.opacity(0.08), radius: 4, y: 2)
             }
             .contentShape(Rectangle())
-            .onTapGesture { showActivity = true } // v0.7.6 点小白头像出活动菜单页
+            .onTapGesture { tapAvatarToTalk() } // v0.7.14 点头像跟小白说话：先问想干什么，不再出菜单
             Spacer()
             HStack(spacing: 4) {
                 Button { startCall() } label: {
@@ -199,12 +199,20 @@ struct ChatView: View {
         .padding(.horizontal, 14).padding(.top, 8)
     }
 
-    private func startCall() {
+    /// v0.7.14 点头像改成跟小白说话：进通话先问用户想干什么，说完自动聆听
+    private func tapAvatarToTalk() {
+        let asks = ["在呢，你想干什么？直接说就行。", "嗯，我在。想让我帮你干点什么？",
+                    "来啦，今天想聊点什么，或者有什么事交给我？"]
+        let ask = asks[Int.random(in: 0..<asks.count)]
+        if inCall { voice.stopListening(); voice.speak(ask); return }
+        startCall(greeting: ask)
+    }
+    private func startCall(greeting: String? = nil) {
         voice.onFinalText = { text in send(text) }
         inCall = true
         bioPromptedThisCall = false
         lastCallActivity = Date()
-        voice.startListening()
+        if let greeting { voice.speak(greeting) } else { voice.startListening() } // 说完由 onChange 自动接着听
         scheduleBioIdleCheck() // v0.7.8 久不聊且喜欢聊才主动问自传
     }
     /// 判定习惯：不想被打扰绝不话唠；喜欢聊才在闲置60秒后轻轻问一次，不催不重复。

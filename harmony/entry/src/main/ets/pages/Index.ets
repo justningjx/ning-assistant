@@ -271,7 +271,21 @@ struct Index {
   }
 
   // ---------- 语音通话悬浮层 ----------
-  startCall(): void {
+  // v0.7.14 点头像改成跟小白说话：进通话先问用户想干什么，说完自动聆听
+  tapAvatarToTalk(): void {
+    const asks: string[] = ['在呢，你想干什么？直接说就行。', '嗯，我在。想让我帮你干点什么？',
+      '来啦，今天想聊点什么，或者有什么事交给我？'];
+    const ask: string = asks[Math.floor(Math.random() * asks.length)];
+    if (this.callOn) {
+      this.callState = '说话中';
+      speaker.speak(ask, () => {
+        if (this.callOn) { this.callState = '聆听中'; this.listenOnce(); }
+      });
+      return;
+    }
+    this.startCall(ask);
+  }
+  startCall(greeting?: string): void {
     this.callOn = true;
     this.bioPromptedThisCall = false;
     this.lastCallActivity = Date.now();
@@ -279,7 +293,7 @@ struct Index {
     this.callExpanded = true;
     this.muted = false;
     this.callState = '说话中';
-    speaker.speak('你好呀，我是小白，你说吧，我听着呢。', () => {
+    speaker.speak(greeting !== undefined ? greeting : '你好呀，我是小白，你说吧，我听着呢。', () => {
       if (this.callOn) { this.callState = '聆听中'; this.listenOnce(); }
     });
   }
@@ -362,7 +376,7 @@ struct Index {
           .shadow({ radius: 10, color: '#18000000', offsetY: 2 })
           .margin({ top: -2 }) // v0.7.7 胶囊只轻压圆底，脚完整露在上方
         }.alignItems(HorizontalAlign.Center)
-        .onClick(() => { this.tab = 3; }) // v0.7.6 点小白头像出活动菜单页
+        .onClick(() => { this.tapAvatarToTalk(); }) // v0.7.14 点头像跟小白说话：先问想干什么，不再出菜单
       }
       Blank()
       // 右上电话+礼物胶囊

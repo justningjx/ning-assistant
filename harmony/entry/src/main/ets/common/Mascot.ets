@@ -90,7 +90,7 @@ export struct Mascot {
     const blink = Math.max(blinkP < 1 ? Math.sin(blinkP * Math.PI) : 0,
       this.hash(Math.floor(t / 3.7)) < 0.18 && blink2P > 0 && blink2P < 1 ? Math.sin(blink2P * Math.PI) * 0.9 : 0);
     const mouth = this.talking ? 0.15 + 0.85 * Math.abs(Math.sin(t * 9.3 + Math.sin(t * 3.1) * 1.6)) : 0.08; // v0.7.6 说话嘴巴明显张合
-    const armSwing = Math.sin(t * 1.9 + 0.9) * 7.5 + Math.sin(t * 3.4 + 1.0) * (this.talking ? 4.5 : 0.7); // v0.7.6 说话胳膊手势明显 // 手势次级律动 // v0.7.2 小幅绕肩摆，不黏肚子
+    const armSwing = Math.sin(t * 1.9 + 0.9) * 4.5 + Math.sin(t * 3.4 + 1.0) * (this.talking ? 3.0 : 0.5); // v0.7.14 手势收自然像Ning，不露腰 // v0.7.6 说话胳膊手势明显 // 手势次级律动 // v0.7.2 小幅绕肩摆，不黏肚子
     Stack({ alignContent: Alignment.TopStart }) {
       // v0.7.7 背景照 Ning：顶栏浅灰圆底固定不动，只有小白动
       if (true) { // v0.7.12 照 Ning 白色圆头像

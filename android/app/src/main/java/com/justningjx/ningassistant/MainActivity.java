@@ -90,6 +90,7 @@ public class MainActivity extends Activity {
     volatile boolean callMuted=false, callExpanded=true, geminiSuspendedByMute=false;
     volatile int callEpoch=0;
     String callStateText="聆听中";
+    String pendingCallGreeting=null; int avatarAskIdx=0; // v0.7.14 点头像说话：先问用户想干什么
     TextView callStatus; XiaobaiView callMascot;
     LiveVoice.GeminiLive geminiLive; LiveVoice.VadListener vadListener;
     volatile boolean vadBusy=false, dictating=false;
@@ -226,6 +227,33 @@ public class MainActivity extends Activity {
                 public void onError(String msg){ runOnUiThread(()->setMascotState(XiaobaiView.State.IDLE)); }
             });
         }
+    }
+    /** v0.7.14 点头像改成跟小白说话（大哥：点头像还是白屏，干脆点一下跟他说话，
+        说话要问用户干什么）：不再出活动菜单/白屏，直接进语音通话，
+        小白先开口问想干什么，说完自动聆听，用户直接回答就行。 */
+    void tapAvatarToTalk(){
+        String[] asks={"在呢，你想干什么？直接说就行。",
+            "嗯，我在。想让我帮你干点什么？",
+            "来啦，今天想聊点什么，或者有什么事交给我？"};
+        String ask=asks[avatarAskIdx++ % asks.length];
+        if(callActive){ // 已在通话：打断当前朗读/思考，问一句再接着听
+            callEpoch++; ChatClient.cancelActive(); earlySpeakSink=null;
+            synchronized(callThreads){ for(Thread t:new java.util.ArrayList<>(callThreads)) t.interrupt(); }
+            if(speaker!=null) speaker.stop();
+            vadBusy=false;
+            if(vadListener!=null) vadListener.setPaused(true);
+            setCallState("说话中"); setMascotState(XiaobaiView.State.TALKING);
+            io.execute(()->{
+                if(speaker!=null) speaker.speakBlocking(ask,callSpeakListener());
+                if(callActive){
+                    if(vadListener!=null) vadListener.setPaused(callMuted);
+                    runOnUiThread(()->{ setCallState("聆听中"); setMascotState(XiaobaiView.State.LISTENING); });
+                }
+            });
+            return;
+        }
+        pendingCallGreeting=ask;
+        showVoiceCall();
     }
     /** 底部五页签（与截图一致）：主聊天 / 动态 / 点子 / 目标 / 互联。 */
     View bottomTabs(String active){
@@ -666,12 +694,12 @@ public class MainActivity extends Activity {
         headerBaseName=isMain?"小白":conv.title;
         headerMascot=makeMascot(84,84,false); // v0.7.7 照 Ning：浅灰圆底+全身占圆高约92%，与下方胶囊比例一致（除身体颜色外同款）
         headerMascot.setNingStyle(true);
-        // v0.7.6 点小白头像出活动菜单页（长按仍进语音通话）
+        // v0.7.14 点小白头像直接跟小白说话：进通话先问想干什么，不再出菜单白屏
         headerMascot.setListener(new XiaobaiView.Listener(){
-            public void onPoke(String phrase){ showActivity(); }
+            public void onPoke(String phrase){ tapAvatarToTalk(); }
             public void onLongPress(){ if(!callActive) showVoiceCall(); }
         });
-        headerMascot.setContentDescription("小白活动");
+        headerMascot.setContentDescription("点一下跟小白说话");
         LinearLayout.LayoutParams hmp=new LinearLayout.LayoutParams(dp(84),dp(84));
         hmp.gravity=Gravity.CENTER_HORIZONTAL;
         center.addView(headerMascot,hmp);
@@ -693,7 +721,7 @@ public class MainActivity extends Activity {
         statusPill.setSingleLine(true);
         statusPill.setVisibility(View.GONE);
         pill.addView(statusPill,lp(-2,-2,1));
-        pill.setClickable(true); pill.setOnClickListener(v->showActivity());
+        pill.setClickable(true); pill.setOnClickListener(v->tapAvatarToTalk()); // v0.7.14 点名字胶囊也跟小白说话
         LinearLayout.LayoutParams pillLp=new LinearLayout.LayoutParams(-2,-2);
         pillLp.gravity=Gravity.CENTER_HORIZONTAL; pillLp.topMargin=dp(-2); // v0.7.7 胶囊只轻压圆底2dp，脚完整露在胶囊上方像 Ning
         center.addView(pill,pillLp);
@@ -1326,7 +1354,7 @@ public class MainActivity extends Activity {
         callMascot.setCircleAvatar(true);
         callMascot.setCircleWhite(true); // v0.7.12 照 Ning：白色圆头像，圆圈不动只有小白动
         callMascot.setListener(new XiaobaiView.Listener(){
-            public void onPoke(String phrase){ showActivity(); } // v0.7.12 点通话头像出活动菜单像 Ning（不再白屏/无反应）
+            public void onPoke(String phrase){ tapAvatarToTalk(); } // v0.7.14 点通话头像：问用户想干什么再接着听，不出菜单
             public void onLongPress(){}
         });
         LinearLayout.LayoutParams cmp=new LinearLayout.LayoutParams(dp(mascotW),dp(mascotH));
@@ -1516,12 +1544,21 @@ public class MainActivity extends Activity {
                     } else { toast(msg); setCallState("聆听中"); }
                 });}
             });
-            geminiLive.start(geminiKey);
+            String greetG=pendingCallGreeting; pendingCallGreeting=null;
+            if(greetG!=null){ // v0.7.14 点头像进来：先问想干什么，说完再开实时聆听防回声
+                setCallState("说话中");
+                io.execute(()->{
+                    if(speaker!=null) speaker.speakBlocking(greetG,callSpeakListener());
+                    if(callActive && geminiLive!=null) geminiLive.start(geminiKey);
+                });
+            } else geminiLive.start(geminiKey);
         } else if(SttClient.hasUsableKey(store)){
             startVadCall();
         } else {
             toast("还没填能语音的 Key。填 Gemini Key 可真·实时通话，填硅基流动 Key 可近实时通话（设置 → 模型配置）。");
             setCallState("聆听中");
+            String greetN=pendingCallGreeting; pendingCallGreeting=null;
+            if(greetN!=null) speakPhrase(greetN); // v0.7.14 没 Key 也先开口问想干什么
         }
     }
     void saveLiveTurn(){
@@ -1557,7 +1594,8 @@ public class MainActivity extends Activity {
         // 进通话先开口打招呼，让用户确认小白能说话（系统语音优先，云端兜底）
         if(vadListener!=null) vadListener.setPaused(true);
         io.execute(()->{
-            if(speaker!=null) speaker.speakBlocking("你好，直接说就行。",callSpeakListener());
+            String greetV=pendingCallGreeting; pendingCallGreeting=null;
+            if(speaker!=null) speaker.speakBlocking(greetV!=null?greetV:"你好，直接说就行。",callSpeakListener()); // v0.7.14 点头像先问想干什么
             if(callActive && vadListener!=null){
                 vadListener.setPaused(callMuted);
                 runOnUiThread(()->setCallState("聆听中"));

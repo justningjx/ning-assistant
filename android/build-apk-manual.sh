@@ -10,7 +10,7 @@ $BT/aapt2 compile --dir $APP/src/main/res -o $OUT/res.zip
 sed 's#<manifest #<manifest package="com.justningjx.ningassistant" #' $APP/src/main/AndroidManifest.xml > $OUT/AndroidManifest.xml
 $BT/aapt2 link -o $OUT/unsigned.apk -I $SDK/platforms/android-34/android.jar \
   --manifest $OUT/AndroidManifest.xml --java $OUT/gen -A $APP/src/main/assets \
-  --min-sdk-version 26 --target-sdk-version 34 --version-code 38 --version-name 0.7.13 \
+  --min-sdk-version 26 --target-sdk-version 34 --version-code 39 --version-name 0.7.14 \
   $OUT/res.zip
 find $APP/src/main/java $OUT/gen -name "*.java" > $OUT/sources.txt
 javac -encoding UTF-8 -source 8 -target 8 -classpath $SDK/platforms/android-34/android.jar \
