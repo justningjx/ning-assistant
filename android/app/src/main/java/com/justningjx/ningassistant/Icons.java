@@ -334,6 +334,41 @@ public class Icons extends View {
                 line(c, 12, 12, 20, 4);
                 line(c, 16.5f, 7.5f, 19.5f, 10.5f);
                 break;
+            case "hangup": { // 红色挂断：横置听筒弧 + 两端
+                stroke.setStrokeWidth(Math.max(2.2f, u(3.2f)));
+                Path harc = new Path();
+                harc.addArc(new RectF(u(3.5f), u(5), u(20.5f), u(21)), 195, 150);
+                path(c, harc, false);
+                circle(c, 4.3f, 10.6f, 2.3f, true);
+                circle(c, 19.7f, 10.6f, 2.3f, true);
+                break;
+            }
+            case "micOff": // 麦克风 + 斜杠（静音）
+                rrect(c, 9.2f, 3.5f, 14.8f, 14.5f, 2.8f, false);
+                Path marc = new Path();
+                marc.addArc(new RectF(u(6), u(9), u(18), u(19)), 0, 180);
+                path(c, marc, false);
+                line(c, 12, 19, 12, 21.5f);
+                line(c, 4, 4, 20, 20);
+                break;
+            case "expand": // 对角向外展开
+                line(c, 13.5f, 10.5f, 19.5f, 4.5f);
+                path(c, poly(14.5f, 4.5f, 19.5f, 4.5f, 19.5f, 9.5f), false);
+                line(c, 10.5f, 13.5f, 4.5f, 19.5f);
+                path(c, poly(9.5f, 19.5f, 4.5f, 19.5f, 4.5f, 14.5f), false);
+                break;
+            case "collapse": // 对角向内收起
+                line(c, 19.5f, 4.5f, 13.5f, 10.5f);
+                path(c, poly(13.5f, 5.5f, 13.5f, 10.5f, 18.5f, 10.5f), false);
+                line(c, 4.5f, 19.5f, 10.5f, 13.5f);
+                path(c, poly(10.5f, 18.5f, 10.5f, 13.5f, 5.5f, 13.5f), false);
+                break;
+            case "play": // 播放三角
+                path(c, poly(9, 6, 18.5f, 12, 9, 18, 9, 6), true);
+                break;
+            case "stop": // 停止方块
+                rrect(c, 7, 7, 17, 17, 2, true);
+                break;
             default:
                 circle(c, 12, 12, 7, false);
         }

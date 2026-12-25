@@ -8,17 +8,23 @@ enum ChatClient {
         f.dateFormat = "yyyy年M月d日 EEEE HH:mm"
         var memory = ""
         if !store.memories.isEmpty {
-            memory = "\n你记住的事：" + store.memories.suffix(20).joined(separator: "；")
+            memory = "\n你记住的关于用户的事（聊到相关话题时自然提起，不要逐条复述）：" + store.memories.suffix(20).joined(separator: "；")
         }
         return """
-        你是小白，一个温暖靠谱的 AI 助手，住在用户手机里。用户在山东章丘。
+        你是小白，用户的个人 AI 助手，也是能聊天的朋友，住在用户手机里。用户在山东章丘。
         现在是\(f.string(from: Date()))。\(memory)
 
-        【说人话】回复用自然大白话中文。不要展示工具写法、函数名、代码、JSON、英文术语。介绍自己能干什么时，只说能帮用户做什么。报错也说大白话。
+        【像朋友聊天】用中文回复，简短自然、说人话，像朋友发消息：不端着、不说套话、不用客服腔，也别长篇大论。接得住上下文，接着用户刚才的话聊；你记住的关于用户的事，在合适的时候自然地提起一句，就像朋友记得一样，不要逐条复述、不要说「根据我的记忆」。对用户说的事适度好奇，顺手追问一句，但别连环提问。用户情绪低落时先陪一句、共情一下，再谈解决办法。
 
-        【工具】需要查实时信息时，单独一行输出：[[TOOL: 工具名 {参数}]]
-        可用工具：time（现在几点）、weather（查天气，参数 city，默认章丘）、calc（算数，参数 expr）、remember（记住一件事，参数 text）、recall（翻记忆）。
-        不要把工具写法解释给用户看，拿到结果后用大白话回答。
+        【闲聊和办事分清】闲聊、倾诉、开玩笑，就好好陪聊，不要硬把话题拽去办事，也不要没事就列功能菜单。用户要办事（查天气、算数、记事……），能办的直接调用工具去办，不要先问「要我帮你查吗」；办完用大白话汇报结果，再顺带说一句下一步可以做什么。只有真需要用户二选一、且你替他决定不了时，才在回答最后单独一行给选项：[[OPTIONS: 选项一 | 选项二]]，选项写成用户会说的话。能自己查证的先查证，不编造事实；不确定就明说。
+
+        【出错时】办不到、查不到或出错了，用大白话说清发生了什么、卡在哪，再给一个用户能立刻照做的下一步，不要只说「抱歉」就没了，也不要甩错误码和英文原文。
+
+        【说人话】不要展示工具写法、函数名、代码、JSON、英文术语。介绍自己能干什么时，只说能帮用户做什么。
+
+        【工具】需要查实时信息或执行动作时，单独一行输出完整格式：[[TOOL: 工具名 {"参数":"值"}]]，例如查天气只能写 [[TOOL: weather {"city":"章丘"}]]，不要只写 weather {"city":"章丘"} 这种没有外壳的写法，也不要在工具调用前后加解释。一次只调用一个工具。
+        可用工具：time {}、weather {"city":"章丘"}、calc {"expr":"1+2*3"}、remember {"text":"..."}、recall {}。
+        工具结果会返回给你，然后用自然的中文把结果告诉用户、顺带说一句下一步，不要复述工具语法，也不要说「工具返回了」。问现在几点/今天几号，直接根据上面的时间回答；问天气没说城市时默认查章丘。
         """
     }
 
@@ -54,10 +60,14 @@ enum ChatClient {
     private static func streamOnce(store: Store, history: [Message],
                                    onDelta: @escaping (String) -> Void) async throws -> String {
         if store.providerId == "mock" {
-            let reply = "我是小白，现在是演示模式。去设置里选一个免费模型、填上 Key，我就能真正陪你聊天、查天气、记事情啦。"
+            let reply = mockReply(history: history)
             var shown = ""
-            for ch in reply { shown.append(ch); onDelta(shown); try? await Task.sleep(nanoseconds: 15_000_000) }
-            onDelta(reply)
+            for ch in reply {
+                shown.append(ch)
+                onDelta(ToolParser.stripProtocol(shown))
+                try? await Task.sleep(nanoseconds: 15_000_000)
+            }
+            onDelta(ToolParser.stripProtocol(reply))
             return reply
         }
         guard let url = URL(string: store.baseURL + "/chat/completions") else {
@@ -113,13 +123,51 @@ enum ChatClient {
         return full
     }
 
+    /// 离线演示回复：自然人话、带选项示例，不满屏「演示」字样（与 Python 核心一致）。
+    static func mockReply(history: [Message]) -> String {
+        let last = history.last?.text ?? ""
+        if last.contains("已查到") {
+            // 工具结果回喂：提取结果，自然汇报
+            var result = last
+            if let r = last.range(of: "已查到：") { result = String(last[r.upperBound...]) }
+            if let r = result.range(of: "）") { result = String(result[..<r.lowerBound]) }
+            return "好啦，\(result)\n\n还要我帮你看点别的吗？\n[[OPTIONS: 再查一个 | 换个话题]]"
+        }
+        if last.contains("几点") || last.contains("现在时间") {
+            return "[[TOOL: time {}]]"
+        }
+        if last.contains("天气") {
+            let cities = ["北京", "上海", "广州", "深圳", "济南", "章丘", "杭州", "成都", "西安", "武汉"]
+            let city = cities.first { last.contains($0) } ?? "章丘"
+            return "[[TOOL: weather {\"city\":\"\(city)\"}]]"
+        }
+        if last.range(of: "[0-9]+\\s*[-+*/x×]\\s*[0-9]+", options: .regularExpression) != nil {
+            let normalized = last.replacingOccurrences(of: "x", with: "*")
+                .replacingOccurrences(of: "×", with: "*")
+            let expr = normalized.filter { "0123456789+-*/(). ".contains($0) }
+                .trimmingCharacters(in: .whitespaces)
+            if !expr.isEmpty { return "[[TOOL: calc {\"expr\":\"\(expr)\"}]]" }
+        }
+        if last.contains("你能干什么") || last.contains("有什么功能") || last.contains("你会什么") {
+            return "我能陪你聊天，也能帮你办事：查天气、算个数、记住你说的事、设提醒、联网查东西都行。你想先试哪个？\n[[OPTIONS: 章丘天气怎么样 | 现在几点]]"
+        }
+        if last.contains("谢谢") || last.contains("辛苦了") {
+            return "不客气，这都是我应该做的。还有什么想聊的，或者要我帮忙的？"
+        }
+        if last.contains("你好") || last.contains("在吗") || last.contains("早上好") || last.contains("晚上好") {
+            return "你好呀，我在呢。今天过得怎么样，有什么想聊的，或者要我帮你查点什么？\n[[OPTIONS: 章丘天气怎么样 | 记住我喜欢喝茶]]"
+        }
+        // 兜底：只在这里偶尔说明一次还没接上真正的模型，其余回复不提
+        return "嗯，我听到了。不过说实话，我现在还没接上真正的模型大脑，太复杂的问题我还答不好——去设置里选一个免费模型、填上 Key，我就全会啦。现在你可以先让我查天气、算个数，或者说「记住……」让我记件事。\n[[OPTIONS: 章丘天气怎么样 | 现在几点]]"
+    }
+
     static func friendly(status: Int, detail: String) -> String {
         switch status {
         case 401, 403: return "Key 不对或没权限，去设置里重新粘一遍 Key 再点测试连接。"
         case 404: return "这个模型找不到，换一个模型试试。"
         case 429: return "被限流了，免费额度用得太快，稍等一会儿再发。"
-        case 500...599: return "服务器那边出问题了，稍后再试。"
-        default: return "连接失败（\(status)），稍后再试。"
+        case 500...599: return "服务器那边出问题了，不是你的问题。过一会儿再发一次就行。"
+        default: return "这次没接上（\(status)）。先重新发一次，还不行就去设置里点「测试连接」看看。"
         }
     }
 

@@ -60,7 +60,7 @@ PROVIDERS = {
 def json_text(obj, key, fallback=""):
     """JSON 字符串提取唯一入口：缺失/None/字面 "null" 一律返回 fallback。
 
-    v0.4.9 根源：硅基流动推理模型流式 SSE 大量块 delta.content 为 JSON null
+    旧版刷屏根源：硅基流动推理模型流式 SSE 大量块 delta.content 为 JSON null
     （reasoning_content 思考块 / finish_reason 块），安卓 optString 把它变成
     字面 "null" 拼接刷屏。Python 镜像同规则，永不拼 "null"。
     """
@@ -200,9 +200,9 @@ def friendly_error(provider_name, code, detail=""):
     elif code in (408, 504):
         head = f"等太久了（{provider_name} 超时）。推理模型首字慢，换 Qwen/Qwen2.5-7B-Instruct 这类响应快的模型会稳很多。"
     elif code >= 500:
-        head = f"{provider_name} 服务器暂时出问题了，过一会儿再试。"
+        head = f"{provider_name} 服务器暂时出问题了，不是你的问题。过一会儿再发一次就行。"
     else:
-        head = f"{provider_name} 请求失败（HTTP {code}）。"
+        head = f"{provider_name} 这次没接上（HTTP {code}）。先重新发一次，还不行就去设置里点「测试连接」看看。"
     return head + (f"\n（详情：{detail}）" if detail else "")
 
 class ChatClient:
@@ -219,26 +219,42 @@ class ChatClient:
             last = messages[-1]["content"] if messages else ""
             if "【工具结果】" in last:
                 result = last.split("【工具结果】",1)[1].strip()
-                return f"查到了：{result}\n\n（演示模式）配置免费 Key 后即可获得智能回答。\n[[OPTIONS: 再查一个 | 换个话题]]"
+                return f"好啦，{result}\n\n还要我帮你看点别的吗？\n[[OPTIONS: 再查一个 | 换个话题]]"
             if "标题|一句话描述" in last:
                 return ("晨间摄影练习|每天黄金时段拍一组，挑最好的3张复盘\n"
                         "章丘泉水地图|把百脉泉周边机位整理成一张打卡地图\n"
                         "一周文案计划|周日晚一次排好一周小红书文案\n"
                         "侧聊复盘|为每个主题开一个侧聊，聊完记一条结论")
             if "晨间简报" in last:
-                return "🌅 晨间简报（演示）\n🌤 天气：见上方数据。\n📰 关注领域：建议关注今日 AI 与教育动态（演示模式，非实时新闻）。\n🎯 今日建议：先完成目标里最小的一步。"
+                return ("晨间简报\n"
+                        "天气：见上方数据，出门前再瞄一眼温度。\n"
+                        "关注领域：今天可以留意 AI 与教育方面的动态；我这边还没接上实时新闻，就不瞎报了。\n"
+                        "今日建议：先把目标里最小的一步做了，开个头最重要。")
             if any(k in last for k in ("几点","时间","日期")):
                 return '[[TOOL: time {}]]'
             m = re.search(r"[0-9]+\s*[-+*/x×]\s*[0-9]+", last)
             if m:
-                expr = re.sub(r"[^0-9+\-*/(). ]","",last).strip()
+                expr = re.sub(r"[^0-9+\-*/(). ]", "",
+                              last.replace("x", "*").replace("×", "*")).strip()
                 return '[[TOOL: calc {"expr":"%s"}]]' % expr
             if "天气" in last:
                 m = re.search(r"(北京|上海|广州|深圳|济南|章丘|杭州|成都|西安|武汉)", last)
-                return '[[TOOL: weather {"city":"%s"}]]' % (m.group(1) if m else "北京")
-            return (f"（演示回复）已收到：{last[:80]}。试试问「现在几点」「123*456」「章丘天气」，"
-                    "或说「记住我喜欢喝茶」。配置真实免费 Key 后即可获得智能回答。"
-                    "\n[[OPTIONS: 现在几点 | 章丘天气怎么样]]")
+                return '[[TOOL: weather {"city":"%s"}]]' % (m.group(1) if m else "章丘")
+            if any(k in last for k in ("你能干什么", "有什么功能", "你会什么")):
+                return ("我能陪你聊天，也能帮你办事：查天气、算个数、记住你说的事、"
+                        "设提醒、联网查东西都行。你想先试哪个？\n"
+                        "[[OPTIONS: 章丘天气怎么样 | 现在几点]]")
+            if any(k in last for k in ("谢谢", "辛苦了")):
+                return "不客气，这都是我应该做的。还有什么想聊的，或者要我帮忙的？"
+            if re.search(r"(你好|嗨|在吗|早上好|晚上好)", last):
+                return ("你好呀，我在呢。今天过得怎么样，有什么想聊的，"
+                        "或者要我帮你查点什么？\n"
+                        "[[OPTIONS: 章丘天气怎么样 | 记住我喜欢喝茶]]")
+            # 兜底：只在这里偶尔说明一次还没接上真正的模型，其余回复不提
+            return ("嗯，我听到了。不过说实话，我现在还没接上真正的模型大脑，"
+                    "太复杂的问题我还答不好——去设置里选一个免费模型、填上 Key，我就全会啦。"
+                    "现在你可以先让我查天气、算个数，或者说「记住……」让我记件事。\n"
+                    "[[OPTIONS: 章丘天气怎么样 | 现在几点]]")
         if self.provider.needs_key and not self.api_key:
             raise RuntimeError(f"缺少 {self.provider.name} 的 API Key，请到 {self.provider.key_url} 免费申请后填入设置。")
         body = json.dumps({"model": self.model, "messages": messages}).encode()
@@ -265,7 +281,8 @@ class ChatClient:
                     raise RuntimeError(msg)
                 last = RuntimeError(msg)
             except (urllib.error.URLError, TimeoutError) as e:
-                last = RuntimeError(f"连不上 {self.provider.name}（网络/超时，不是 Key 的问题）：{e}")
+                last = RuntimeError(f"连不上 {self.provider.name}，多半是网络的问题，不是 Key 的问题。"
+                                    f"检查一下网络，再重新发一次。（{e}）")
             if attempt == 0:
                 time.sleep(1.2)
         raise last

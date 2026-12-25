@@ -21,6 +21,19 @@ struct ChatView: View {
     @State private var busy = false
     @State private var status = ""
     @State private var streamingText = ""
+    @State private var options: [String] = []
+    @State private var inCall = false
+
+    // 气泡配色（对齐 Muse 截图）：用户浅蓝右、小白浅灰左，大圆角
+    static let userBubble = Color(red: 0.85, green: 0.92, blue: 1.00)
+    static let assistantBubble = Color(red: 0.95, green: 0.95, blue: 0.96)
+
+    /// 通话状态：聆听中 / 思考中 / 说话中（不显示转写文字）
+    private var callStatus: String {
+        if voice.speaking { return "说话中" }
+        if busy { return "思考中" }
+        return "聆听中"
+    }
 
     var body: some View {
         NavigationStack {
@@ -42,19 +55,23 @@ struct ChatView: View {
                                 HStack(alignment: .top, spacing: 8) {
                                     MascotView(size: 34, working: true)
                                     VStack(alignment: .leading, spacing: 6) {
-                                        if !status.isEmpty {
-                                            Text(status).font(.caption).foregroundColor(.secondary)
-                                                .padding(.horizontal, 10).padding(.vertical, 4)
-                                                .background(Color.gray.opacity(0.12)).clipShape(Capsule())
-                                        }
-                                        if !streamingText.isEmpty {
+                                        if streamingText.isEmpty {
+                                            // 思考中：三点打字气泡
+                                            TypingDots()
+                                                .padding(.horizontal, 14).padding(.vertical, 12)
+                                                .background(Self.assistantBubble)
+                                                .clipShape(RoundedRectangle(cornerRadius: 22))
+                                            if !status.isEmpty {
+                                                Text(status).font(.caption).foregroundColor(.secondary)
+                                            }
+                                        } else {
                                             Text(streamingText)
-                                                .padding(12)
-                                                .background(Color.gray.opacity(0.12))
-                                                .clipShape(RoundedRectangle(cornerRadius: 18))
+                                                .padding(.horizontal, 14).padding(.vertical, 10)
+                                                .background(Self.assistantBubble)
+                                                .clipShape(RoundedRectangle(cornerRadius: 22))
                                         }
                                     }
-                                    Spacer()
+                                    Spacer(minLength: 48)
                                 }
                                 .id("streaming")
                             }
@@ -68,75 +85,149 @@ struct ChatView: View {
                         proxy.scrollTo("streaming", anchor: .bottom)
                     }
                 }
+                if !options.isEmpty && !busy {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(options, id: \.self) { option in
+                                Button(option) {
+                                    options = []
+                                    send(option)
+                                }
+                                .font(.subheadline)
+                                .padding(.horizontal, 14).padding(.vertical, 8)
+                                .background(Self.userBubble)
+                                .foregroundColor(.primary)
+                                .clipShape(Capsule())
+                            }
+                        }
+                        .padding(.horizontal)
+                    }
+                    .padding(.vertical, 6)
+                }
                 inputBar
             }
-            .navigationTitle("小白")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    HStack(spacing: 8) {
+                        MascotView(size: 30)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("小白").font(.headline)
+                            Text(inCall ? callStatus : (busy ? "思考中" : "在线"))
+                                .font(.caption2).foregroundColor(.secondary)
+                        }
+                    }
+                }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button {
-                        voice.onFinalText = { text in send(text) }
-                        if voice.listening { voice.stopListening() } else { voice.startListening() }
+                        startCall()
                     } label: {
-                        Image(systemName: voice.listening ? "stop.circle.fill" : "phone")
+                        Image(systemName: "phone")
                     }
                 }
             }
+            .fullScreenCover(isPresented: $inCall) {
+                CallView(voice: voice, busy: $busy) { endCall() }
+            }
+            .onChange(of: voice.speaking) { speaking in
+                // 通话中：小白说完自动接着听
+                if inCall && !speaking && !busy {
+                    voice.startListening()
+                }
+            }
         }
+    }
+
+    private func startCall() {
+        voice.onFinalText = { text in send(text) }
+        inCall = true
+        voice.startListening()
+    }
+
+    private func endCall() {
+        inCall = false
+        voice.stopListening()
+        voice.stopSpeaking()
     }
 
     @ViewBuilder
     private func bubble(_ m: Message) -> some View {
         if m.role == "user" {
             HStack {
-                Spacer()
-                Text(m.text).padding(12)
-                    .background(Color.gray.opacity(0.18))
-                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                Spacer(minLength: 48)
+                Text(m.text)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(Self.userBubble)
+                    .clipShape(RoundedRectangle(cornerRadius: 22))
             }
         } else {
             HStack(alignment: .top, spacing: 8) {
                 MascotView(size: 34)
-                Text(m.text).padding(12)
-                    .background(Color.gray.opacity(0.10))
-                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                Text(m.text)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(Self.assistantBubble)
+                    .clipShape(RoundedRectangle(cornerRadius: 22))
                     .onTapGesture { voice.speak(m.text) }
-                Spacer()
+                Spacer(minLength: 48)
             }
         }
     }
 
     private var inputBar: some View {
-        HStack(spacing: 10) {
-            Button {
-                voice.onFinalText = { text in input = text }
-                if voice.listening { voice.stopListening() } else { voice.startListening() }
-            } label: {
-                Image(systemName: voice.listening ? "mic.fill" : "mic")
-                    .foregroundColor(voice.listening ? .red : .primary)
+        VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 10) {
+                Button {
+                    voice.onFinalText = { text in input = text }
+                    if voice.listening { voice.stopListening() } else { voice.startListening() }
+                } label: {
+                    Image(systemName: voice.listening ? "mic.fill" : "mic")
+                        .foregroundColor(voice.listening ? .red : .secondary)
+                        .frame(width: 36, height: 36)
+                        .background(Color.gray.opacity(0.10)).clipShape(Circle())
+                }
+                TextField(voice.listening ? "正在听，你说吧…" : "跟小白说点什么", text: $input, axis: .vertical)
+                    .lineLimit(1...4)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(Color.gray.opacity(0.08)).clipShape(Capsule())
+                Button {
+                    send(input)
+                    input = ""
+                } label: {
+                    Image(systemName: "arrow.up")
+                        .font(.body.bold()).foregroundColor(.white)
+                        .frame(width: 36, height: 36)
+                        .background(input.trimmingCharacters(in: .whitespaces).isEmpty || busy
+                                    ? Color.gray.opacity(0.35) : Color.blue)
+                        .clipShape(Circle())
+                }
+                .disabled(busy || input.trimmingCharacters(in: .whitespaces).isEmpty)
             }
-            TextField(voice.listening ? "正在听…\(voice.partialText)" : "跟小白说点什么", text: $input, axis: .vertical)
-                .lineLimit(1...4)
-                .padding(.horizontal, 14).padding(.vertical, 10)
-                .background(Color.gray.opacity(0.10)).clipShape(Capsule())
-            Button {
-                send(input)
-                input = ""
-            } label: {
-                Image(systemName: "arrow.up.circle.fill").font(.title2)
-            }
-            .disabled(busy || input.trimmingCharacters(in: .whitespaces).isEmpty)
+            .padding(.horizontal).padding(.vertical, 8)
         }
-        .padding(.horizontal).padding(.vertical, 8)
     }
 
     private func send(_ raw: String) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !busy else { return }
         store.messages.append(Message(role: "user", text: text))
+        options = []
+        // 「记住……」直接存，不用等模型
+        if text.hasPrefix("记住") {
+            let fact = String(text.dropFirst(2))
+                .trimmingCharacters(in: CharacterSet(charactersIn: "：:，, "))
+            if !fact.isEmpty {
+                store.memories.append(fact)
+                let reply = "好，记下了：\(fact)。以后聊到这事，我会想起来的。"
+                store.messages.append(Message(role: "assistant", text: reply))
+                store.saveMessages()
+                if inCall { voice.speak(reply) }
+                return
+            }
+        }
         store.saveMessages()
         busy = true
-        status = "小白在想"
+        status = ""
         streamingText = ""
         Task { @MainActor in
             var history = store.messages
@@ -153,20 +244,142 @@ struct ChatView: View {
                         history.append(Message(role: "assistant", text: "（已查到：\(result)）请用大白话告诉用户。"))
                         continue
                     }
+                    options = ToolParser.parseOptions(reply)
                     final = TextGuard.clean(reply)
                     break
                 } catch {
-                    final = (error as? ChatClient.ClientError)?.errorDescription ?? "网络好像断了，稍后再试。"
+                    final = (error as? ChatClient.ClientError)?.errorDescription
+                        ?? "网络好像断了，检查一下网络，再重新发一次。"
                     break
                 }
             }
-            if final.isEmpty { final = "我查到了，但没组织好语言，你再问一次试试。" }
+            if final.isEmpty { final = "我查了一下，但没整理出结果，你换个说法再问我一次好吗？" }
             store.messages.append(Message(role: "assistant", text: final))
             store.saveMessages()
             busy = false
             status = ""
             streamingText = ""
+            if inCall { voice.speak(final) }
         }
+    }
+}
+
+// MARK: - 三点打字
+struct TypingDots: View {
+    @State private var animating = false
+
+    var body: some View {
+        HStack(spacing: 5) {
+            ForEach(0..<3, id: \.self) { i in
+                Circle()
+                    .fill(Color.gray.opacity(0.55))
+                    .frame(width: 7, height: 7)
+                    .offset(y: animating ? -3 : 3)
+                    .animation(.easeInOut(duration: 0.45)
+                        .repeatForever(autoreverses: true)
+                        .delay(Double(i) * 0.16), value: animating)
+            }
+        }
+        .onAppear { animating = true }
+    }
+}
+
+// MARK: - 通话状态（大头像 + 状态胶囊，不显示转写）
+struct CallView: View {
+    @ObservedObject var voice: Voice
+    @Binding var busy: Bool
+    let onHangup: () -> Void
+
+    private var status: String {
+        if voice.speaking { return "说话中" }
+        if busy { return "思考中" }
+        return "聆听中"
+    }
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Spacer()
+            MascotView(size: 168, working: status == "思考中")
+            Text("小白").font(.title.bold())
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(status == "聆听中" ? Color.green : Color.orange)
+                    .frame(width: 8, height: 8)
+                Text(status).font(.subheadline)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 8)
+            .background(Color.gray.opacity(0.12))
+            .clipShape(Capsule())
+            Text(status == "聆听中" ? "直接说话就行，我听着呢" : "稍等一下下")
+                .font(.subheadline).foregroundColor(.secondary)
+            Spacer()
+            Button(action: onHangup) {
+                Image(systemName: "phone.down.fill")
+                    .font(.title2).foregroundColor(.white)
+                    .frame(width: 68, height: 68)
+                    .background(Color.red).clipShape(Circle())
+            }
+            .padding(.bottom, 44)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// MARK: - 声音设置卡片（试听与启用分开）
+struct VoiceCardView: View {
+    @ObservedObject var voice: Voice
+    @State private var candidateId = "warm"
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("小白的声音").font(.headline)
+                Text("点播放先试听，喜欢了再点「使用这个声音」。试听不会改变当前声音。")
+                    .font(.caption).foregroundColor(.secondary)
+            }
+            ForEach(VoiceOption.all) { option in
+                HStack(spacing: 12) {
+                    Button {
+                        candidateId = option.id
+                        voice.preview(option)
+                    } label: {
+                        Image(systemName: "play.fill")
+                            .font(.body.bold()).foregroundColor(.primary)
+                            .frame(width: 44, height: 44)
+                            .background(Color.white).clipShape(Circle())
+                            .shadow(color: .black.opacity(0.08), radius: 3, y: 1)
+                    }
+                    .buttonStyle(.plain)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(option.name).font(.body)
+                        Text(option.desc).font(.caption).foregroundColor(.secondary)
+                    }
+                    Spacer()
+                    if candidateId == option.id {
+                        Image(systemName: "checkmark.circle.fill").foregroundColor(.blue)
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { candidateId = option.id }
+            }
+            Button {
+                voice.apply(VoiceOption.byId(candidateId))
+            } label: {
+                Text(candidateId == voice.selectedVoiceId ? "正在使用这个声音" : "使用这个声音")
+                    .font(.body.bold()).foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(candidateId == voice.selectedVoiceId
+                                ? Color.gray.opacity(0.45) : Color.blue)
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+            }
+            .buttonStyle(.plain)
+            .disabled(candidateId == voice.selectedVoiceId)
+        }
+        .padding(18)
+        .background(Color.gray.opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+        .onAppear { candidateId = voice.selectedVoiceId }
     }
 }
 
@@ -208,6 +421,7 @@ struct ConnectorsView: View {
 // MARK: - 设置 / 模型配置
 struct SettingsView: View {
     @EnvironmentObject var store: Store
+    @StateObject private var voice = Voice()
     @State private var keyInput = ""
     @State private var testing = false
     @State private var testResult = ""
@@ -254,6 +468,11 @@ struct SettingsView: View {
                         Text(testResult).font(.caption)
                     }
                 }
+                Section("声音") {
+                    VoiceCardView(voice: voice)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
                 Section("连接诊断") {
                     LabeledContent("当前服务商", value: store.provider.name)
                     LabeledContent("当前模型", value: store.model)
@@ -270,7 +489,7 @@ struct SettingsView: View {
                     }
                 }
                 Section("关于") {
-                    LabeledContent("版本", value: "0.4.9 iOS")
+                    LabeledContent("版本", value: "0.6.0 iOS")
                     Text("小白是开源免费的 AI 助手，Key 只存在你手机的钥匙串里，不经过任何服务器。")
                         .font(.caption).foregroundColor(.secondary)
                 }

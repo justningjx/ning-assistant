@@ -419,7 +419,7 @@ class TestDomesticProviders(unittest.TestCase):
 
 
 class TestToolCallParsing(unittest.TestCase):
-    """v0.4.8：工具调用泄漏修复——智谱丢外壳等全格式解析。"""
+    """工具调用泄漏修复——智谱丢外壳等全格式解析。"""
     def test_screenshot_exact_strings(self):
         self.assertEqual(parse_tool("time {}"), ("time", {}))
         self.assertEqual(parse_tool('weather {"city":"章丘"}'),
@@ -495,7 +495,7 @@ class TestToolCallParsing(unittest.TestCase):
         self.assertIn("example.com", toolmod._parse_search_html(html))
 
 class TestNullSpam(unittest.TestCase):
-    """v0.4.9：硅基流动推理模型 SSE 的 content=null 曾被拼成 null 刷屏。"""
+    """硅基流动推理模型 SSE 的 content=null 曾被拼成 null 刷屏。"""
     def test_siliconflow_sse_reasoning_null_content(self):
         from ning.providers import parse_sse_stream
         def chunk(delta, finish=None):
@@ -551,3 +551,76 @@ class TestNullSpam(unittest.TestCase):
         self.assertNotIn("undefined", out)
         self.assertIn("查询天气", out)
         self.assertIn("说人话", system_prompt(mock_assistant()))
+
+
+class TestChatPersonality(unittest.TestCase):
+    """v0.6.0：像朋友聊天的人格、自然演示回复、工具不泄漏。"""
+    def test_version_unified(self):
+        import ning
+        self.assertEqual(ning.__version__, "0.6.0")
+
+    def test_system_prompt_friend_personality(self):
+        sp = system_prompt(mock_assistant())
+        for key in ("像朋友聊天", "简短自然", "说人话", "接得住上下文",
+                    "自然地提起", "追问", "闲聊和办事分清", "直接调用工具",
+                    "汇报结果", "下一步", "真需要用户二选一", "出错时",
+                    "立刻照做的下一步"):
+            self.assertIn(key, sp, key)
+        a = mock_assistant()
+        self.assertIn("朋友", a.personality)
+        self.assertIn("像朋友发消息", a.system_prompt)
+        self.assertIn("[[OPTIONS:", a.system_prompt)
+
+    def test_system_prompt_memory_natural_reference(self):
+        with tempfile.TemporaryDirectory() as d:
+            m = Memory(os.path.join(d, "m.db"))
+            m.remember_fact("用户喜欢喝茶")
+            sp = system_prompt(mock_assistant(), m)
+            self.assertIn("用户喜欢喝茶", sp)
+            self.assertIn("像朋友记得一样", sp)
+            self.assertIn("不要逐条复述", sp)
+
+    def test_mock_replies_natural_no_demo_label(self):
+        client = ChatClient("mock", "demo")
+        cases = {
+            "你好": "你好呀",
+            "你能干什么": "查天气",
+            "谢谢你": "不客气",
+            "随便聊聊吧": "免费模型",   # 兜底里偶尔一句说明即可
+        }
+        for text, expect in cases.items():
+            out = client.chat([{"role": "user", "content": text}])
+            self.assertIn(expect, out, text)
+            self.assertNotIn("演示回复", out, text)
+            self.assertNotIn("演示模式", out, text)
+        # 打招呼/问能力带选项示例，且选项能被解析、回复正文不含协议
+        r = run_agent(mock_assistant(), "你好")
+        self.assertIn("你好呀", r["reply"])
+        self.assertNotIn("演示", r["reply"])
+        self.assertNotIn("[[", r["reply"])
+        self.assertTrue(r["options"])
+
+    def test_mock_tool_result_and_briefing_natural(self):
+        client = ChatClient("mock", "demo")
+        out = client.chat([{"role": "user",
+                            "content": "【工具结果】123*456 = 56088"}])
+        self.assertIn("56088", out)
+        self.assertNotIn("演示", out)
+        self.assertEqual(parse_options(out), ["再查一个", "换个话题"])
+        briefing = client.chat([{"role": "user",
+                                 "content": "请生成今天的晨间简报"}])
+        self.assertIn("晨间简报", briefing)
+        self.assertNotIn("演示", briefing)
+        import re as _re
+        self.assertIsNone(_re.search(r"[\U0001F000-\U0001FAFF☀-➿]", briefing))
+
+    def test_agent_tool_reply_never_leaks_protocol(self):
+        r = run_agent(mock_assistant(), "123*456")
+        self.assertIn("calc", r["tools_used"])
+        self.assertIn("56088", r["reply"])
+        for leak in ("[[TOOL", "[[OPTIONS", "calc", "null", "演示"):
+            self.assertNotIn(leak, r["reply"], leak)
+        # 工具语法与选项混排时，正文干净、选项可解析
+        dirty = '好啦。\nweather {"city":"章丘"}\n[[OPTIONS: 再查一个 | 换个话题]]'
+        self.assertEqual(strip_protocol(dirty), "好啦。")
+        self.assertEqual(parse_options(dirty), ["再查一个", "换个话题"])

@@ -84,9 +84,22 @@ enum ToolParser {
         return String(t[start...end])
     }
 
+    /// 选项按钮：[[OPTIONS: 甲 | 乙]]，解析成可点的选项。
+    static func parseOptions(_ text: String) -> [String] {
+        guard let r = text.range(of: "\\[\\[OPTIONS:\\s*(.+?)\\s*\\]\\]",
+                                 options: .regularExpression) else { return [] }
+        let body = String(text[r])
+            .replacingOccurrences(of: "[[OPTIONS:", with: "")
+            .replacingOccurrences(of: "]]", with: "")
+        return body.split(separator: "|")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+    }
+
     /// 流式半截工具语法也藏住，不闪给用户看。
     static func stripProtocol(_ text: String) -> String {
         var s = TextGuard.clean(text)
+        if let r = s.range(of: "[[OPT") { s = String(s[..<r.lowerBound]) }
         for name in known + Array(aliases.keys) {
             if s == name || s.hasPrefix(name + " {") || s.hasPrefix(name + "{") { return "" }
         }

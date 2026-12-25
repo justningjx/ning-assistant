@@ -18,13 +18,30 @@ import java.text.SimpleDateFormat;
 /** OpenAI 兼容聊天客户端：支持 SSE 流式输出与图片（视觉模型）。 */
 public class ChatClient {
     public interface OnToken { void token(String partial); }
+    /** 当前进行中的连接，任务卡「停止」时断开（真实取消请求）。 */
+    public static volatile HttpURLConnection activeConnection;
+    /** 取消代次：停止后旧请求不得重试重连（新请求捕获新代次不受影响）。 */
+    public static volatile int cancelEpoch=0;
+    public static void cancelActive(){
+        cancelEpoch++;
+        HttpURLConnection c=activeConnection;
+        if(c!=null){ try{ c.disconnect(); }catch(Exception ignored){} }
+    }
 
     public static String systemPrompt(Store store){
         String now=new SimpleDateFormat("yyyy年M月d日 EEEE HH:mm",Locale.CHINA).format(new Date());
         String city=store.prefs.getString("briefing_city","章丘");
-        return "你是小白，一个白色圆脸、胖乎乎的个人 AI 助手。性格温暖聪明，像朋友一样帮忙。\n"
-            +"你是一个能干活的个人 AI 助手，风格像一位靠谱的朋友：先把事情做完再汇报，"
-            +"能自己查证的先查证，不编造事实；不确定就明说。用中文回答，简洁有用，适当用列表。\n\n"
+        return "你是小白，白色圆脸、胖乎乎，是用户身边的个人 AI 助手，也是能聊天的朋友。\n"
+            +"【像朋友聊天】用自然口语中文，简短、温暖、有来有回：先接住用户的话再展开，"
+            +"别一上来列提纲、别客服腔（不要「您好，请问有什么可以帮您」）、别每句都总结。闲聊就好好聊，"
+            +"可以适度好奇、追问一句、开个小玩笑；用户情绪不好先陪伴再谈解决办法。记住上下文，"
+            +"前面聊过的事自然接上，不要像失忆一样重复问。长期记忆里有用户的事（喜好/家人/目标等）时，"
+            +"在合适的时候自然提起，像朋友记得一样，不要生硬复述记忆条目。\n"
+            +"【闲聊与办事分清】只是聊天、倾诉、问看法：直接聊，不用工具。需要查实时信息或执行动作"
+            +"（查天气新闻、记事、提醒、算数、打开平台等）：别只解释怎么做，能办就直接调用工具办，"
+            +"办完用一两句话汇报结果和下一步。能自己查证的先查证，不编造；不确定就明说并给出查证办法。\n"
+            +"【出错时】用大白话说清卡在哪了，再给一个用户马上能做的下一步（比如换个模型、检查网络、"
+            +"去设置填 Key），不要甩错误码、英文原文或一长串排查清单。\n\n"
             +"【当前上下文】现在是 "+now+"（用户手机本地时间），用户所在城市："+city+"。"
             +"问现在几点/今天几号/星期几，直接根据这里回答，不要调用工具；"
             +"问天气没说城市时默认查"+city+"。\n\n"
@@ -47,7 +64,7 @@ public class ChatClient {
             +"绝对不要展示任何工具语法、函数名、参数 JSON 或反引号代码示例，用户看不懂也不需要看。\n\n"
             +"【说人话】所有回复都用自然、口语化的大白话中文，像朋友聊天一样。绝对不要出现：工具语法、函数名、JSON、参数、代码示例、反引号、英文技术术语、null/undefined 这类词、内部格式说明。报错也用大白话说清发生了什么、用户该怎么办，不要甩错误码和英文原文。介绍能力、解释功能时只说能帮用户做什么，不说内部怎么实现。\n\n"
             +"【选项按钮】当你需要用户在几个选项里选时，在回答最后单独一行写：[[OPTIONS: 选项一 | 选项二]]，"
-            +"界面会变成可点按钮。不要滥用，只在真的需要选择时用。"
+            +"界面会变成可点按钮。真需要用户二选一/几选一时才用，闲聊不要硬塞选项；选项写成用户会说的话，简短。"
             + connectorBlock(store)
             + store.memoryBlock();
     }
@@ -96,17 +113,21 @@ public class ChatClient {
         // 每次请求现读 prefs（provider/model/key 都不缓存），设置改完立刻生效。
         // 瞬时失败（限流/服务器/网络/空回复）自动重试一次，流式再失败改非流式兜底；
         // 401/404 不重试，直接报准原因。
+        final int epoch=cancelEpoch;
         Fail last=null;
         for(int attempt=0;attempt<2;attempt++){
+            if(epoch!=cancelEpoch) throw new Exception("已停止。");
             try{ return attemptOnce(store,prov,base,key,msgs,true,onToken); }
             catch(Fail f){
                 last=f;
+                if(epoch!=cancelEpoch) throw new Exception("已停止。");
                 if(!f.retryable) throw new Exception(f.getMessage());
                 if(attempt==0){ try{ Thread.sleep(1200); }catch(InterruptedException ignored){} }
             }
         }
+        if(epoch!=cancelEpoch) throw new Exception("已停止。");
         try{ return attemptOnce(store,prov,base,key,msgs,false,onToken); }
-        catch(Fail f){ throw new Exception(f.getMessage()); }
+        catch(Fail f){ throw new Exception(epoch!=cancelEpoch?"已停止。":f.getMessage()); }
     }
 
     static class Fail extends Exception {
@@ -118,6 +139,7 @@ public class ChatClient {
                               JSONArray msgs,boolean stream,OnToken onToken) throws Exception {
         JSONObject body = new JSONObject().put("model",store.model()).put("messages",msgs).put("stream",stream);
         HttpURLConnection c = (HttpURLConnection)new URL(base+"/chat/completions").openConnection();
+        activeConnection=c;
         c.setRequestMethod("POST"); c.setConnectTimeout(15000); c.setReadTimeout(120000);
         c.setDoOutput(true);
         c.setRequestProperty("Content-Type","application/json");
@@ -309,7 +331,7 @@ public class ChatClient {
         String out;
         if(last.contains("【工具结果】")){
             String result = last.substring(last.indexOf("【工具结果】")+6).trim();
-            out = "查到了："+result+"\n\n（演示模式）填入免费 Key 后，我会用真正的大模型思考回答。\n[[OPTIONS: 再查一个 | 换个话题]]";
+            out = result+"\n\n还要我帮你查点别的吗？\n[[OPTIONS: 再查一个 | 换个话题]]";
         } else if(last.contains("几点") || last.contains("时间") || last.contains("日期")){
             out = "[[TOOL: time {}]]";
         } else if(last.matches(".*[0-9]+\\s*[-+*/x×]\\s*[0-9]+.*")){
@@ -320,12 +342,22 @@ public class ChatClient {
             if(city.equals(last)) city="北京";
             out = "[[TOOL: weather {\"city\":\""+city+"\"}]]";
         } else if(last.contains("提醒我")){
-            out = "[[TOOL: remind {\"minutes\":1,\"text\":\"演示提醒：你让我提醒你的事\"}]]";
+            out = "[[TOOL: remind {\"minutes\":1,\"text\":\"你让我提醒你的事\"}]]";
         } else {
-            out = "（演示回复）已收到：「"+last.substring(0,Math.min(80,last.length()))+"」。\n"
-                +"我是演示模式，可以试试问我「现在几点」「123*456 等于多少」「章丘天气怎么样」，"
-                +"或说「记住我喜欢喝茶」。去「设置」填入免费 Key 后，我就能真正思考了。\n"
-                +"[[OPTIONS: 现在几点 | 章丘天气怎么样]]";
+            String echo=last.substring(0,Math.min(40,last.length()));
+            if(last.contains("你好")||last.contains("在吗")||last.contains("嗨"))
+                out = "在呢在呢，我是小白。今天想聊点什么，还是有事要我帮忙？\n"
+                    +"[[OPTIONS: 章丘天气怎么样 | 现在几点]]";
+            else if(last.contains("你能干什么")||last.contains("有什么功能")||last.contains("会什么"))
+                out = "我能陪你聊天，也能干活：查天气和新闻、算数、记事、设提醒、记住你的喜好，"
+                    +"还能帮你打开微信淘宝京东这些平台搜东西。你想先试哪个？\n"
+                    +"[[OPTIONS: 章丘天气怎么样 | 记住我喜欢喝茶]]";
+            else if(last.contains("谢谢"))
+                out = "不客气，应该的。还有别的想聊的吗？";
+            else
+                out = "嗯，我听到了，你说的是「"+echo+"」。这个我得接上大模型才能好好跟你聊——"
+                    +"去「设置」选一家免费模型、填上 Key 就行，不花钱。填好之前，先试试让我查天气或算个数？\n"
+                    +"[[OPTIONS: 章丘天气怎么样 | 123*456 等于多少]]";
         }
         // 模拟流式打字
         if(onToken!=null){

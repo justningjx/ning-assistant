@@ -3,7 +3,7 @@ import ast, json, operator, re, urllib.parse, urllib.request
 from datetime import datetime
 
 def fetch_text(url, limit=3000):
-    req = urllib.request.Request(url, headers={"User-Agent":"ning-assistant/0.4"})
+    req = urllib.request.Request(url, headers={"User-Agent":"ning-assistant/0.6.0"})
     html = urllib.request.urlopen(req, timeout=30).read().decode(errors="ignore")
     text = re.sub(r"<(script|style)[^>]*>.*?</\1>","",html,flags=re.S|re.I)
     text = re.sub(r"<[^>]+>"," ",text)
@@ -27,7 +27,7 @@ def calc(expr):
     return int(v) if float(v).is_integer() else v
 
 def _get_json(url):
-    req = urllib.request.Request(url, headers={"User-Agent":"ning-assistant/0.4"})
+    req = urllib.request.Request(url, headers={"User-Agent":"ning-assistant/0.6.0"})
     return json.loads(urllib.request.urlopen(req, timeout=30).read().decode())
 
 def _code_text(code):
@@ -161,7 +161,7 @@ def search(query):
     for url in ("https://html.duckduckgo.com/html/?q=" + urllib.parse.quote(query),
                 "https://cn.bing.com/search?q=" + urllib.parse.quote(query)):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 xiaobai/0.4.8"})
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 xiaobai/0.6.0"})
             html = urllib.request.urlopen(req, timeout=30).read().decode(errors="ignore")
             r = _parse_search_html(html)
             if r:

@@ -87,6 +87,8 @@ enum TextGuard {
         s = s.replacingOccurrences(of: "(\\s*null\\s*)+$", with: "", options: .regularExpression)
         // 工具协议残留 [[TOOL: ...]]
         s = s.replacingOccurrences(of: "\\[\\[TOOL:[^\\]]*\\]\\]", with: "", options: .regularExpression)
+        // 选项协议残留 [[OPTIONS: ...]]（选项单独渲染成按钮，正文不显示）
+        s = s.replacingOccurrences(of: "\\[\\[OPTIONS:[^\\]]*\\]\\]", with: "", options: .regularExpression)
         // （调用 xxx {...}）类说明
         s = s.replacingOccurrences(of: "[（(]调用[^）)]*[）)]", with: "", options: .regularExpression)
         return s.trimmingCharacters(in: .whitespacesAndNewlines)

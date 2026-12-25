@@ -16,9 +16,11 @@ def generate_briefing(assistant, api_keys=None,
         active = [g["title"] for g in memory.goals() if not g["done"]]
         if active:
             goals = "用户当前目标：" + "、".join(active) + "。"
-    prompt = (f"请生成今天的晨间简报，中文，简洁分条。关注领域：{topics}。"
+    prompt = (f"请生成今天的晨间简报，中文，像朋友早上发来的一条消息，简洁分条、说人话。"
+              f"关注领域：{topics}。"
               + (f"本地天气（{city}）：{weather}。" if weather else "") + goals
-              + "结构：🌤 天气一句话；📰 关注领域各一条要点（没有实时新闻源时给出今日值得关注的"
-                "方向并注明是建议关注、非实时新闻）；🎯 结合目标给一句今日建议。不要编造新闻和数据。")
+              + "结构用文字小标题，不要用 emoji 图标：天气一句话；关注领域各一条要点"
+                "（没有实时新闻源时给出今日值得关注的方向，并注明是建议关注、非实时新闻）；"
+                "结合目标给一句今日建议。不要编造新闻和数据。")
     out = assistant.client(api_keys).chat([{"role": "user", "content": prompt}])
     return strip_protocol(out)

@@ -119,7 +119,7 @@ class Memory:
             (conversation_id, limit)).fetchall()
         return [{"role": r, "content": c} for r, c in reversed(rows)]
 
-    # ---------- 键值事实（兼容 v0.1） ----------
+    # ---------- 键值事实（兼容旧版） ----------
     def remember(self, key, value):
         self.db.execute("INSERT OR REPLACE INTO facts VALUES(?,?)", (key, value))
         self.db.commit()
