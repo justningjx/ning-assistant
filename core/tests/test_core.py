@@ -188,19 +188,11 @@ class TestIdeasFeed(unittest.TestCase):
 
 
 class TestConnectors(unittest.TestCase):
-    def test_categorized_services(self):
-        # v0.7.3 分类版：65 个国内常用（设备类 5 个只在手机端）
-        self.assertEqual(len(CONNECTORS), 65)
+    def test_ten_services(self):
+        self.assertEqual(len(CONNECTORS), 10)
         for name in ("微信", "淘宝", "京东", "美团", "支付宝",
-                     "小红书", "抖音", "快手", "微博", "汽水音乐",
-                     "高德地图", "百度地图", "铁路12306", "携程旅行", "滴滴出行",
-                     "拼多多", "哔哩哔哩", "知乎", "网易云音乐", "QQ音乐"):
+                     "小红书", "抖音", "快手", "微博", "汽水音乐"):
             self.assertIsNotNone(by_name(name), name)
-        from ning.connectors import CATEGORIES, in_category
-        self.assertEqual(CATEGORIES[0], "来自你的设备")  # 设备置顶
-        self.assertTrue(in_category("精选"))
-        for cat in CATEGORIES[2:]:
-            self.assertTrue(in_category(cat), cat)
 
     def test_search_links_official(self):
         self.assertIn("s.taobao.com", connector_search("淘宝", "章丘铁锅"))
@@ -781,13 +773,10 @@ class TestLocalBrainBirthdayAndCache(unittest.TestCase):
 class TestV071Fixes(unittest.TestCase):
     def test_call_ack_local_preset(self):
         from ning.local_brain import call_ack
-        self.assertEqual(call_ack("海口的天气怎么样"), "好，我看看天气。")
-        self.assertEqual(call_ack("帮我查一下新闻"), "好，我查一下。")
-        self.assertIsNone(call_ack("现在几点"))  # 直接答时间，不应好嘞
+        self.assertEqual(call_ack("海口的天气怎么样"), "好嘞，我这就查天气。")
+        self.assertEqual(call_ack("帮我查一下新闻"), "好嘞，我这就查。")
+        self.assertIsNone(call_ack("现在几点"))
         self.assertIsNone(call_ack("你好"))
-        self.assertIsNone(call_ack("为什么天空是蓝色的"))
-        self.assertIsNone(call_ack("陪我聊聊天吧"))
-        self.assertEqual(call_ack("提醒我明天开会"), "好嘞，我这就办。")
     def test_pick_place_haikou_is_hainan_city(self):
         # 海口首条地理编码是云南同名镇，必须选海南海口市
         def fake(url):
@@ -803,36 +792,3 @@ class TestV071Fixes(unittest.TestCase):
         self.assertEqual(place["name"], "海口市")
         self.assertAlmostEqual(place["latitude"], 20.03)
 
-
-class TestAutobiography(unittest.TestCase):
-    def test_habit_no_disturb_never_chatty(self):
-        from ning.autobiography import can_prompt_idle, wants_no_disturb, wants_chatty
-        self.assertTrue(wants_no_disturb("别打扰我，安静点"))
-        self.assertTrue(wants_chatty("我喜欢聊天，多陪我聊聊"))
-        # 不想被打扰：分数再高也不主动
-        self.assertFalse(can_prompt_idle(True, 10, 0, 10**10))
-        # 未知/偏安静：不主动话唠
-        self.assertFalse(can_prompt_idle(False, 0, 0, 10**10))
-        self.assertFalse(can_prompt_idle(False, 1, 0, 10**10))
-        # 喜欢聊且不在冷却期：才主动
-        self.assertTrue(can_prompt_idle(False, 3, 0, 10**10))
-        self.assertFalse(can_prompt_idle(False, 3, 10**10 - 3600, 10**10))
-    def test_topics_and_gentle_followup(self):
-        from ning.autobiography import topic_of, gentle_reply, wants_bio, declines
-        self.assertTrue(wants_bio("帮我写自传"))
-        self.assertEqual(topic_of("聊聊童年记忆"), "童年记忆")
-        self.assertEqual(topic_of("我奶奶以前常说"), "家人与朋友")
-        self.assertTrue(declines("不用了"))
-        r = gentle_reply("童年记忆", "小时候我养了两只小兔子，过年时被父亲杀了，我特别伤心", 0)
-        self.assertIn("谢谢你愿意", r)
-        self.assertIn("多大年纪", r)
-    def test_other_topic_companion_and_book(self):
-        from ning.autobiography import is_other_topic, book_text
-        self.assertTrue(is_other_topic("聊聊别的吧"))
-        self.assertTrue(is_other_topic("今天天气怎么样"))
-        self.assertFalse(is_other_topic("小时候家里住在村东头"))
-        book = book_text([("童年记忆", "我的童年", "小时候家里很热闹。"),
-                          ("家人与朋友", "", "奶奶总护着我。")])
-        self.assertIn("## 童年记忆", book)
-        self.assertIn("奶奶总护着我", book)
-        self.assertIn("还没有记下往事", book_text([]))

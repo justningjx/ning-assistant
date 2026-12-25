@@ -78,7 +78,7 @@ public class SttClient {
     static String transcribeMultipart(Providers.Provider prov, String key, byte[] audio, String filename, String mime) throws Exception {
         String boundary = "----xiaobai" + System.currentTimeMillis();
         HttpURLConnection c = (HttpURLConnection)new URL(endpoint(prov)).openConnection();
-        c.setRequestMethod("POST"); c.setConnectTimeout(4000); c.setReadTimeout(15000); // v0.7.5 转写更快超时
+        c.setRequestMethod("POST"); c.setConnectTimeout(8000); c.setReadTimeout(30000);
         c.setDoOutput(true);
         c.setRequestProperty("Authorization","Bearer "+key);
         c.setRequestProperty("Content-Type","multipart/form-data; boundary="+boundary);

@@ -24,11 +24,6 @@ final class Store: ObservableObject {
     @Published var weatherCache: [String: String] { didSet { defaults.set(weatherCache, forKey: "weatherCache") } }
     @Published var lastBirthdayGreet: String { didSet { defaults.set(lastBirthdayGreet, forKey: "lastBirthdayGreet") } }
     @Published var lastTest: String { didSet { defaults.set(lastTest, forKey: "lastTest") } }
-    // v0.7.8 人生大事记：往事 "话题|阶段|原话" 只存本机；习惯判定不想被打扰绝不话唠
-    @Published var lifeStories: [String] { didSet { defaults.set(lifeStories, forKey: "lifeStories") } }
-    @Published var bioNoDisturb: Bool { didSet { defaults.set(bioNoDisturb, forKey: "bioNoDisturb") } }
-    @Published var bioHabitScore: Int { didSet { defaults.set(bioHabitScore, forKey: "bioHabitScore") } }
-    @Published var bioLastPrompt: Double { didSet { defaults.set(bioLastPrompt, forKey: "bioLastPrompt") } }
 
     private let defaults = UserDefaults.standard
 
@@ -44,22 +39,12 @@ final class Store: ObservableObject {
         weatherCache = defaults.dictionary(forKey: "weatherCache") as? [String: String] ?? [:]
         lastBirthdayGreet = defaults.string(forKey: "lastBirthdayGreet") ?? ""
         lastTest = defaults.string(forKey: "lastTest") ?? "还没测过"
-        lifeStories = defaults.stringArray(forKey: "lifeStories") ?? []
-        bioNoDisturb = defaults.bool(forKey: "bioNoDisturb")
-        bioHabitScore = defaults.object(forKey: "bioHabitScore") as? Int ?? 0
-        bioLastPrompt = defaults.double(forKey: "bioLastPrompt")
         if let data = defaults.data(forKey: "messages"),
            let decoded = try? JSONDecoder().decode([Message].self, from: data) {
             messages = decoded.map { Message(id: $0.id, role: $0.role, text: TextGuard.clean($0.text)) }
         }
     }
 
-    func setBioNoDisturb(_ v: Bool) { bioNoDisturb = v; bioHabitScore = v ? -10 : 3 }
-    func bumpHabit(_ d: Int) { bioHabitScore = max(-10, min(10, bioHabitScore + d)) }
-    func addLifeStory(topic: String, text: String) {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !t.isEmpty { lifeStories.append("\(topic)||\(t)") }
-    }
     func addReminder(text: String, due: Date) {
         reminders.append("\(Int(due.timeIntervalSince1970))|\(text)")
     }

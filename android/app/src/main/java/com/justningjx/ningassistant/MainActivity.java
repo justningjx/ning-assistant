@@ -90,7 +90,6 @@ public class MainActivity extends Activity {
     volatile boolean callMuted=false, callExpanded=true, geminiSuspendedByMute=false;
     volatile int callEpoch=0;
     String callStateText="聆听中";
-    String pendingCallGreeting=null; int avatarAskIdx=0; // v0.7.14 点头像说话：先问用户想干什么
     TextView callStatus; XiaobaiView callMascot;
     LiveVoice.GeminiLive geminiLive; LiveVoice.VadListener vadListener;
     volatile boolean vadBusy=false, dictating=false;
@@ -102,11 +101,6 @@ public class MainActivity extends Activity {
     volatile int cancelEpoch=0;
     int activeTasks=0, taskSeq=0;
     String taskTitleText="", taskStepText="";
-    String curActivityId=null, pendingActivityTitle=""; // v0.7.6 活动页记录
-    // v0.7.8 人生大事记：自传回忆模式 + 习惯判定（不想被打扰绝不话唠，喜欢聊才主动）
-    boolean bioActive=false, bioAwaitingConsent=false, bioPromptedThisCall=false;
-    String bioTopic="童年记忆", bioStage=""; int bioTurn=0, bioShortTurns=0;
-    volatile long lastCallActivityMs=0, callStartMs=0;
     final java.util.Set<Thread> taskThreads=Collections.synchronizedSet(new java.util.HashSet<Thread>());
     // 声音设置卡：试听选择与当前启用分开
     String previewVoiceId=null, currentVoiceId=null;
@@ -122,7 +116,6 @@ public class MainActivity extends Activity {
         {"connect","connect","小白互联功能"},
     };
     static final String[][] MORE = {
-        {"autobiography","library","人生大事记"},
         {"library","library","资源库"},
         {"connectors","plug","连接器"},
         {"spaces","space","创建空间"},
@@ -219,41 +212,7 @@ public class MainActivity extends Activity {
     /** 点小白互动：不出字，直接语音说话（受「声音和虚拟形象」里开关控制）。 */
     void speakPhrase(String phrase){
         if(!store.prefs.getBoolean("mascot_voice",true)) return;
-        if(speaker!=null){ // v0.7.6 聊天说话也嘴巴张合摇头晃脑，说完恢复
-            setMascotState(XiaobaiView.State.TALKING);
-            speaker.speakAsync(phrase,new VoiceSpeaker.Listener(){
-                public void onSpeakingStart(){ runOnUiThread(()->setMascotState(XiaobaiView.State.TALKING)); }
-                public void onSpeakingDone(boolean spoke){ runOnUiThread(()->setMascotState(XiaobaiView.State.IDLE)); }
-                public void onError(String msg){ runOnUiThread(()->setMascotState(XiaobaiView.State.IDLE)); }
-            });
-        }
-    }
-    /** v0.7.14 点头像改成跟小白说话（大哥：点头像还是白屏，干脆点一下跟他说话，
-        说话要问用户干什么）：不再出活动菜单/白屏，直接进语音通话，
-        小白先开口问想干什么，说完自动聆听，用户直接回答就行。 */
-    void tapAvatarToTalk(){
-        String[] asks={"在呢，你想干什么？直接说就行。",
-            "嗯，我在。想让我帮你干点什么？",
-            "来啦，今天想聊点什么，或者有什么事交给我？"};
-        String ask=asks[avatarAskIdx++ % asks.length];
-        if(callActive){ // 已在通话：打断当前朗读/思考，问一句再接着听
-            callEpoch++; ChatClient.cancelActive(); earlySpeakSink=null;
-            synchronized(callThreads){ for(Thread t:new java.util.ArrayList<>(callThreads)) t.interrupt(); }
-            if(speaker!=null) speaker.stop();
-            vadBusy=false;
-            if(vadListener!=null) vadListener.setPaused(true);
-            setCallState("说话中"); setMascotState(XiaobaiView.State.TALKING);
-            io.execute(()->{
-                if(speaker!=null) speaker.speakBlocking(ask,callSpeakListener());
-                if(callActive){
-                    if(vadListener!=null) vadListener.setPaused(callMuted);
-                    runOnUiThread(()->{ setCallState("聆听中"); setMascotState(XiaobaiView.State.LISTENING); });
-                }
-            });
-            return;
-        }
-        pendingCallGreeting=ask;
-        showVoiceCall();
+        if(speaker!=null) speaker.speakAsync(phrase,null); // 云端语音优先，华为机也能出声
     }
     /** 底部五页签（与截图一致）：主聊天 / 动态 / 点子 / 目标 / 互联。 */
     View bottomTabs(String active){
@@ -268,7 +227,7 @@ public class MainActivity extends Activity {
             item.setGravity(Gravity.CENTER);
             boolean sel=t[0].equals(active);
             item.addView(icon(t[1],30,sel?TEXT:SUB,sel));
-            item.setContentDescription(t[2]); item.setClickable(true); item.setFocusable(true);
+            item.setContentDescription(t[2]);
             final String id=t[0];
             item.setOnClickListener(v->navigate(id));
             bar.addView(item,new LinearLayout.LayoutParams(0,-2,1));
@@ -293,27 +252,8 @@ public class MainActivity extends Activity {
         if(tabId!=null) root.addView(bottomTabs(tabId));
         return root;
     }
-    /** v0.7.13 图层顺序不变式：content 最底、callLayer 中间、drawerLayer 最上。
-        v0.7.12 showActivity 里 content.bringToFront() 把内容层提到最前，
-        通话层/抽屉层从此被压在底下——打电话状态没了、好多按钮点了没反应。 */
-    void ensureLayerOrder(){
-        if(appRoot==null) return;
-        if(content!=null) content.bringToFront();
-        if(callLayer!=null) callLayer.bringToFront();
-        if(drawerLayer!=null) drawerLayer.bringToFront();
-        appRoot.requestLayout();
-    }
     void setPage(String id, View v){
         pageId=id; content.removeAllViews(); content.addView(v); closeDrawer();
-        ensureLayerOrder();
-        // 通话中切页（活动页除外）通话状态必须还在：恢复通话层并重建（顶栏单头像规则）
-        if(callActive && !"activity".equals(id)){
-            buildCallOverlay();
-            callLayer.setVisibility(View.VISIBLE);
-            ensureLayerOrder();
-        } else if(callActive && "activity".equals(id)){
-            callLayer.setVisibility(View.GONE); // 活动菜单期间暂藏，关菜单/切页恢复
-        }
     }
     void navigate(String id){
         switch(id){
@@ -328,8 +268,6 @@ public class MainActivity extends Activity {
             case "settings": showSettings(); break;
             case "search": showSearch(); break;
             case "gift": showGift(); break;
-            case "activity": showActivity(); break;
-            case "autobiography": showAutobiography(); break;
             default: conv=store.conversation("main"); showChat();
         }
     }
@@ -343,8 +281,7 @@ public class MainActivity extends Activity {
                 != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         ttsOn = store.prefs.getBoolean("tts_on",false);
-        Birthdays.check(this); Birthdays.scheduleDaily(this); ChatClient.warmUp(store);
-        LocalModel.autoEnsure(this); LocalModel.preloadResident(this); // v0.7.4 本地模型常驻内存 // v0.7.2 本地小模型预配置：打开即自动后台下载启用，不用配置 // 生日本机检查：当天问候/提前一天提醒
+        Birthdays.check(this); Birthdays.scheduleDaily(this); ChatClient.warmUp(store); // 生日本机检查：当天问候/提前一天提醒
         speaker = new VoiceSpeaker(this, store); // 云端 CosyVoice 优先，系统朗读兜底
         FrameLayout root=new FrameLayout(this); root.setBackgroundColor(BG);
         appRoot=root;
@@ -508,7 +445,7 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams pp=new FrameLayout.LayoutParams(
             (int)(getResources().getDisplayMetrics().widthPixels*0.86),-1);
         drawerLayer.addView(panelRoot,pp);
-        drawerLayer.setVisibility(View.VISIBLE); ensureLayerOrder();
+        drawerLayer.setVisibility(View.VISIBLE);
     }
     void moveMenu(int idx,int dir){
         List<String[]> menu=orderedMenu();
@@ -611,20 +548,16 @@ public class MainActivity extends Activity {
     int beginTask(String title,String step){
         activeTasks++; taskSeq++;
         taskTitleText=title; taskStepText=step;
-        String at=("小白".equals(title) && !pendingActivityTitle.isEmpty())?pendingActivityTitle:title;
-        curActivityId=store.addActivity(at,step); // v0.7.6 活动页：记一条任务
         refreshTaskCard();
         return cancelEpoch;
     }
     void updateTask(int epoch,String title,String step){
         if(epoch!=cancelEpoch || activeTasks<=0) return;
         taskTitleText=title; taskStepText=step;
-        store.updateActivity(curActivityId,step,false);
         refreshTaskCard();
     }
     void endTask(int epoch){
         if(epoch!=cancelEpoch) return; // 已被「停止」统一复位
-        store.updateActivity(curActivityId,"已完成",true); curActivityId=null;
         if(activeTasks>0) activeTasks--;
         if(activeTasks==0){ taskTitleText=""; taskStepText=""; }
         refreshTaskCard();
@@ -644,7 +577,6 @@ public class MainActivity extends Activity {
         if(speaker!=null) speaker.stop();
         stopPreview();
         activeTasks=0; taskTitleText=""; taskStepText="";
-        store.updateActivity(curActivityId,"已停止",true); curActivityId=null;
         refreshTaskCard();
         setWorkStatus(null);
         setMascotState(XiaobaiView.State.IDLE);
@@ -665,10 +597,10 @@ public class MainActivity extends Activity {
         final int epoch=beginTask("语音朗读",step);
         final boolean[] ended={false};
         Runnable finish=()->runOnUiThread(()->{
-            if(!ended[0]){ ended[0]=true; endTask(epoch); setMascotState(XiaobaiView.State.IDLE); }
+            if(!ended[0]){ ended[0]=true; endTask(epoch); }
         });
         speaker.speakAsync(text,new VoiceSpeaker.Listener(){
-            public void onSpeakingStart(){ runOnUiThread(()->{ updateTask(epoch,"语音朗读",step); setMascotState(XiaobaiView.State.TALKING); }); }
+            public void onSpeakingStart(){ runOnUiThread(()->updateTask(epoch,"语音朗读",step)); }
             public void onSpeakingDone(boolean spoke){ finish.run(); }
             public void onError(String msg){ finish.run(); }
         });
@@ -692,38 +624,30 @@ public class MainActivity extends Activity {
         LinearLayout center=new LinearLayout(this); center.setOrientation(LinearLayout.VERTICAL);
         center.setGravity(Gravity.CENTER_HORIZONTAL);
         headerBaseName=isMain?"小白":conv.title;
-        headerMascot=makeMascot(62,62,false); // v0.7.15 顶栏小白变大整改：84dp→62dp照Ning小巧比例，浅灰圆底+全身占圆高约92%不变
-        headerMascot.setNingStyle(true);
-        // v0.7.14 点小白头像直接跟小白说话：进通话先问想干什么，不再出菜单白屏
-        headerMascot.setListener(new XiaobaiView.Listener(){
-            public void onPoke(String phrase){ tapAvatarToTalk(); }
-            public void onLongPress(){ if(!callActive) showVoiceCall(); }
-        });
-        headerMascot.setContentDescription("点一下跟小白说话");
-        LinearLayout.LayoutParams hmp=new LinearLayout.LayoutParams(dp(62),dp(62));
+        headerMascot=makeMascot(52,64,false); // 全身图 assets/xiaobai.png，不做圆形裁切
+        LinearLayout.LayoutParams hmp=new LinearLayout.LayoutParams(dp(52),dp(64));
         hmp.gravity=Gravity.CENTER_HORIZONTAL;
         center.addView(headerMascot,hmp);
         LinearLayout pill=new LinearLayout(this); pill.setOrientation(LinearLayout.VERTICAL);
         pill.setGravity(Gravity.CENTER_HORIZONTAL);
-        pill.setBackground(round(dark?CARD:0xFFFFFFFF,28)); // v0.7.7 胶囊照 Ning 更窄更圆
+        pill.setBackground(round(dark?CARD:0xFFFFFFFF,24));
         pill.setElevation(dp(4));
-        pill.setPadding(dp(12),dp(4),dp(12),dp(5)); // v0.7.15 胶囊随顶栏小白同步收小
-        TextView namePill=tv(headerBaseName,15,TEXT,true); // v0.7.15
+        pill.setPadding(dp(26),dp(5),dp(26),dp(7));
+        TextView namePill=tv(headerBaseName,16,TEXT,true);
         headerNamePill=namePill;
         namePill.setGravity(Gravity.CENTER);
         namePill.setSingleLine(true);
         namePill.setEllipsize(android.text.TextUtils.TruncateAt.END);
         namePill.setMaxWidth(dp(160));
         pill.addView(namePill);
-        TextView statusPill=tv("",13,SUB,false);
+        TextView statusPill=tv("",12,SUB,false);
         headerStatusPill=statusPill;
         statusPill.setGravity(Gravity.CENTER);
         statusPill.setSingleLine(true);
         statusPill.setVisibility(View.GONE);
         pill.addView(statusPill,lp(-2,-2,1));
-        pill.setClickable(true); pill.setOnClickListener(v->tapAvatarToTalk()); // v0.7.14 点名字胶囊也跟小白说话
         LinearLayout.LayoutParams pillLp=new LinearLayout.LayoutParams(-2,-2);
-        pillLp.gravity=Gravity.CENTER_HORIZONTAL; pillLp.topMargin=dp(-2); // v0.7.7 胶囊只轻压圆底2dp，脚完整露在胶囊上方像 Ning
+        pillLp.gravity=Gravity.CENTER_HORIZONTAL; pillLp.topMargin=dp(-10);
         center.addView(pill,pillLp);
         header.addView(center,new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout rightPill=new LinearLayout(this); rightPill.setGravity(Gravity.CENTER_VERTICAL);
@@ -826,7 +750,6 @@ public class MainActivity extends Activity {
         chatInput.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int a,int b,int c){}
             public void onTextChanged(CharSequence s,int a,int b,int c){
-                if(chatDraft.isEmpty() && s.length()>0){ ChatClient.warmUp(store); LocalModel.preloadResident(MainActivity.this); } // v0.7.4 预测预热：开始打字就预热连接+本地模型
                 chatDraft=s.toString();
                 boolean has=s.toString().trim().length()>0 || pendingImageBase64!=null;
                 micIcon.setIcon(has?"send":"mic",TEXT,has);
@@ -1042,12 +965,6 @@ public class MainActivity extends Activity {
         pendingImageBase64=null; pendingBitmap=null;
         addBubble("我",text,true);
         String trimmed=text.trim();
-        pendingBioUserText=trimmed;
-        noteHabitSignal(trimmed); // v0.7.8 判定习惯：长讲述/明确表态更新习惯分
-        if(handleBioChat(c,trimmed)) return; // v0.7.8 自传回忆/想聊别的陪聊（内部决定是否拦截）
-        if(Autobiography.wantsBio(trimmed)){ c.messages.add(new String[]{"user",text}); store.upsertConversation(c);
-            startBioChat(Autobiography.topicOf(trimmed),""); return; }
-        if(trimmed.equals("先整理成书") && !store.lifeStories().isEmpty()){ exportBook(); return; }
         if(trimmed.startsWith("记住")){
             String fact=trimmed.substring(2).replaceFirst("^[：:，,\\s]+","");
             if(!fact.isEmpty()){
@@ -1066,7 +983,6 @@ public class MainActivity extends Activity {
         setMascotState(XiaobaiView.State.THINKING);
         setWorkStatus("正在思考");
         final ReplyHolder holder=addTypingBubble();
-        pendingActivityTitle=text.trim().length()>24?text.trim().substring(0,24)+"…":text.trim();
         final int epoch=beginTask("小白","正在思考");
         Thread worker=new Thread(()->{
             try{
@@ -1119,7 +1035,6 @@ public class MainActivity extends Activity {
      * holder 非空时流式更新聊天泡（首字前保持三点打字气泡）；
      * trackTask 时同步更新浮动任务卡步骤；通话中同步更新通话状态胶囊。
      */
-    volatile String raceCloudOut=null; // v0.7.4 竞速云端胜出结果
     String agentLoop(Store.Conversation c,String image,ReplyHolder holder,
                      java.util.function.BooleanSupplier cancelled,
                      boolean trackTask,int epoch) throws Exception {
@@ -1136,80 +1051,6 @@ public class MainActivity extends Activity {
                     if(holder!=null) runOnUiThread(()->ensureReplyBubble(holder,direct));
                     return direct;
                 }
-                // v0.7.4 回答缓存：相同问题秒回
-                String cached=ChatClient.cacheGet(store,last[1]);
-                if(cached!=null){
-                    c.messages.add(new String[]{"assistant",cached}); store.upsertConversation(c);
-                    java.util.function.Consumer<String> sinkC=earlySpeakSink; if(sinkC!=null) sinkC.accept(cached);
-                    if(holder!=null) runOnUiThread(()->ensureReplyBubble(holder,cached));
-                    return cached;
-                }
-                // v0.7.4 并行竞速：本地小模型与云端同时跑，谁先回用谁（云端先出首字/本地先答完）
-                if(LocalModel.suitable(last[1]) && LocalModel.ready(this) && ChatClient.cloudReady(store)){
-                    if(trackTask) runOnUiThread(()->updateTask(epoch,"小白","本地与云端竞速中"));
-                    final java.util.concurrent.atomic.AtomicInteger decided=new java.util.concurrent.atomic.AtomicInteger(0); //1本地 2云端
-                    final String[] localOut={null}, cloudOut={null}; final Exception[] cloudErr={null};
-                    final boolean[] localDone={false}, cloudDone={false};
-                    final java.util.List<String[]> histCopy=new ArrayList<>(c.messages);
-                    final long[] lastUiR={0};
-                    Thread cloudTh=new Thread(()->{
-                        try{ cloudOut[0]=ChatClient.chat(store,histCopy,null,partial->{
-                            if(decided.get()==1) return;
-                            if(decided.compareAndSet(0,2)) LocalModel.cancelGenerate(); // 云端先出首字，停本地
-                            if(decided.get()!=2) return;
-                            java.util.function.Consumer<String> sink=earlySpeakSink;
-                            if(sink!=null && !cancelled.getAsBoolean()) sink.accept(partial);
-                            long now=System.currentTimeMillis();
-                            if(lastUiR[0]!=0 && now-lastUiR[0]<30) return; lastUiR[0]=now;
-                            runOnUiThread(()->{ if(cancelled.getAsBoolean()) return;
-                                String d=Tools.stripProtocol(partial);
-                                if(!d.isEmpty()){ setMascotState(XiaobaiView.State.TALKING); setWorkStatus("正在回复");
-                                    if(holder!=null) ensureReplyBubble(holder,d); }
-                                scrollChat(); });
-                        }); }catch(Exception e){ cloudErr[0]=e; }
-                        cloudDone[0]=true;
-                    },"xiaobai-race-cloud"); cloudTh.setDaemon(true);
-                    Thread localTh=new Thread(()->{
-                        String r=LocalModel.answer(this,histCopy,last[1],callActive);
-                        if(r!=null){ localOut[0]=r;
-                            if(decided.compareAndSet(0,1)) ChatClient.cancelActive(); } // 本地先答完，断云端
-                        localDone[0]=true;
-                    },"xiaobai-race-local"); localTh.setDaemon(true);
-                    cloudTh.start(); localTh.start();
-                    while(decided.get()==0 && !(localDone[0]&&cloudDone[0]) && !cancelled.getAsBoolean()){
-                        try{ Thread.sleep(15); }catch(InterruptedException e){ break; } }
-                    if(decided.get()==1){
-                        try{ localTh.join(3000); }catch(Exception ignored){}
-                        String local=localOut[0];
-                        if(local!=null && !cancelled.getAsBoolean()){
-                            ChatClient.cachePut(store,last[1],local);
-                            c.messages.add(new String[]{"assistant",local}); store.upsertConversation(c);
-                            java.util.function.Consumer<String> sink2=earlySpeakSink; if(sink2!=null) sink2.accept(local);
-                            if(holder!=null) runOnUiThread(()->ensureReplyBubble(holder,local));
-                            return local;
-                        }
-                    }
-                    if(decided.get()==2){
-                        try{ cloudTh.join(120000); }catch(Exception ignored){}
-                        if(cloudOut[0]!=null){ raceCloudOut=cloudOut[0]; }
-                        else if(localOut[0]!=null){ // 云端赢了首字却断了，本地兜底
-                            c.messages.add(new String[]{"assistant",localOut[0]}); store.upsertConversation(c);
-                            if(holder!=null) runOnUiThread(()->ensureReplyBubble(holder,localOut[0]));
-                            return localOut[0];
-                        }
-                    }
-                    // 都没赢（本地不适合产出/云端首字前失败）：落到下面正常云端流程
-                } else if(LocalModel.suitable(last[1]) && LocalModel.ready(this)){
-                    // 无云端 Key 时本地直答
-                    String local=LocalModel.answer(this,c.messages,last[1],callActive);
-                    if(local!=null && !cancelled.getAsBoolean()){
-                        ChatClient.cachePut(store,last[1],local);
-                        c.messages.add(new String[]{"assistant",local}); store.upsertConversation(c);
-                        java.util.function.Consumer<String> sink2=earlySpeakSink; if(sink2!=null) sink2.accept(local);
-                        if(holder!=null) runOnUiThread(()->ensureReplyBubble(holder,local));
-                        return local;
-                    }
-                }
             }
         }
         String out="";
@@ -1217,13 +1058,12 @@ public class MainActivity extends Activity {
             if(cancelled.getAsBoolean()) throw new Exception("已停止");
             final boolean first = step==0;
             final long[] lastUi={0};
-            if(first && raceCloudOut!=null){ out=raceCloudOut; raceCloudOut=null; }
-            else out=ChatClient.chat(store,new ArrayList<>(c.messages),first?image:null,partial->{
+            out=ChatClient.chat(store,new ArrayList<>(c.messages),first?image:null,partial->{
                 // v0.6.2：通话逐句早播（不等全文）；聊天 UI 节流 60ms 防逐 token 卡顿，首字立即显示
                 java.util.function.Consumer<String> sink=earlySpeakSink;
                 if(sink!=null && !cancelled.getAsBoolean()) sink.accept(partial);
                 long now=System.currentTimeMillis();
-                if(lastUi[0]!=0 && now-lastUi[0]<30) return; // v0.7.4 流式首字更快上屏
+                if(lastUi[0]!=0 && now-lastUi[0]<60) return;
                 lastUi[0]=now;
                 runOnUiThread(()->{
                     if(cancelled.getAsBoolean()) return;
@@ -1257,7 +1097,6 @@ public class MainActivity extends Activity {
                 }
                 c.messages.add(new String[]{"assistant",out});
                 store.upsertConversation(c);
-                if(first && image==null && c.messages.size()>=2) ChatClient.cachePut(store,c.messages.get(c.messages.size()-2)[1],Tools.stripProtocol(out));
                 return out;
             }
             c.messages.add(new String[]{"assistant",out});
@@ -1314,23 +1153,17 @@ public class MainActivity extends Activity {
         if(callActive) setWorkStatus(s);
     }
     void showVoiceCall(){
-        if(callActive){ // 已在通话：把通话层带回最前显示（v0.7.13 修打电话状态没了）
-            if(!pageId.equals("chat")){ conv=store.conversation("main"); showChat(); }
-            buildCallOverlay();
-            callLayer.setVisibility(View.VISIBLE);
-            ensureLayerOrder();
+        if(callActive){
+            if(callLayer!=null) callLayer.setVisibility(View.VISIBLE);
             return;
         }
         if(!pageId.equals("chat")) showChat(); // 悬浮层叠在聊天界面上方
         callActive=true; callMuted=false; callExpanded=true;
-        bioPromptedThisCall=false; callStartMs=System.currentTimeMillis();
-        lastCallActivityMs=callStartMs; scheduleBioIdleCheck(); // v0.7.8 通话久不聊且喜欢聊才主动问自传
         ChatClient.voiceFast=true; ChatClient.warmUp(store,true); // v0.7.0 进通话预热聊天+转写连接
         geminiSuspendedByMute=false;
         setCallState("思考中");
         buildCallOverlay();
         callLayer.setVisibility(View.VISIBLE);
-        ensureLayerOrder();
         startRealTimeCall();
     }
     /** 顶部居中大圆形小白头像 + 白色名字/状态胶囊 + 右侧竖排白色胶囊按钮。 */
@@ -1339,7 +1172,7 @@ public class MainActivity extends Activity {
         callLayer.removeAllViews();
         // v0.6.2：展开时通话层用不透明背景盖住聊天内容，绝不与空状态/顶栏文字重叠；
         // 收起时透明，只留小头像+胶囊悬浮。展开层吃掉触摸，避免误点背景。
-        callLayer.setBackgroundColor(callExpanded?0xB8FFFFFF:0x00000000); // v0.7.12 照 Ning 对比：半透明白，背景聊天可见
+        callLayer.setBackgroundColor(callExpanded?0x1AFFFFFF:0x00000000); // v0.7.1 更透明，背景气泡可见不被盖死
         callLayer.setClickable(false);
         // v0.6.2 单头像：通话展开时隐藏顶栏小头像，只剩放大的同一个头像，不重叠
         if(headerMascot!=null) headerMascot.setVisibility(callExpanded?View.INVISIBLE:View.VISIBLE);
@@ -1347,14 +1180,14 @@ public class MainActivity extends Activity {
             ((View)headerNamePill.getParent()).setVisibility(callExpanded?View.INVISIBLE:View.VISIBLE);
         // v0.6.3 通话参考图：中间大圆头像（白色圆底毛绒半身），只剩一个不重叠
         int screenDp=(int)(getResources().getDisplayMetrics().widthPixels/getResources().getDisplayMetrics().density);
-        int mascotW=callExpanded?Math.min(200,Math.round(screenDp*0.52f)):72, mascotH=mascotW; // v0.7.12 照 Ning：白色大圆头像约屏宽52%
+        int mascotW=callExpanded?Math.min(184,Math.round(screenDp*0.46f)):72, mascotH=mascotW; // v0.7.1 头像缩小居中（约屏宽46%），不遮挡气泡
         LinearLayout center=new LinearLayout(this); center.setOrientation(LinearLayout.VERTICAL);
         center.setGravity(Gravity.CENTER_HORIZONTAL);
         callMascot=makeMascot(mascotW,mascotH,false);
         callMascot.setCircleAvatar(true);
-        callMascot.setCircleWhite(true); // v0.7.12 照 Ning：白色圆头像，圆圈不动只有小白动
+        callMascot.setCircleWhite(true);
         callMascot.setListener(new XiaobaiView.Listener(){
-            public void onPoke(String phrase){ tapAvatarToTalk(); } // v0.7.14 点通话头像：问用户想干什么再接着听，不出菜单
+            public void onPoke(String phrase){ interruptCall(); } // 点小白打断
             public void onLongPress(){}
         });
         LinearLayout.LayoutParams cmp=new LinearLayout.LayoutParams(dp(mascotW),dp(mascotH));
@@ -1369,27 +1202,27 @@ public class MainActivity extends Activity {
         pill.setGravity(Gravity.CENTER_HORIZONTAL);
         pill.setBackground(round(dark?CARD:0xFFFFFFFF,26));
         pill.setElevation(dp(5));
-        pill.setPadding(dp(20),dp(7),dp(20),dp(9)); // v0.7.12 胶囊照 Ning 收窄
-        TextView name=tv("小白",callExpanded?18:16,TEXT,true);
+        pill.setPadding(dp(30),dp(9),dp(30),dp(11));
+        TextView name=tv("小白",callExpanded?19:16,TEXT,true);
         name.setGravity(Gravity.CENTER);
         pill.addView(name);
         callStatus=tv(callStateText,13,SUB,false);
         callStatus.setGravity(Gravity.CENTER);
         pill.addView(callStatus,lp(-1,-2,2));
         LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-2,-2);
-        pp.gravity=Gravity.CENTER_HORIZONTAL; pp.topMargin=dp(callExpanded?-20:6); // v0.7.12 胶囊轻压圆底像 Ning
+        pp.gravity=Gravity.CENTER_HORIZONTAL; pp.topMargin=dp(callExpanded?-24:6); // v0.6.4 胶囊与头像底部重叠相连
         pill.setTranslationZ(dp(8));
         center.addView(pill,pp);
         FrameLayout.LayoutParams centerLp=new FrameLayout.LayoutParams(-1,-2);
         centerLp.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
-        centerLp.topMargin=dp(callExpanded?64:14); // v0.7.12 头像位置照 Ning 靠上居中
-        center.setClickable(false); callLayer.addView(center,centerLp);
+        centerLp.topMargin=dp(callExpanded?48:14);
+        callLayer.addView(center,centerLp);
         // 右侧竖排白色胶囊：红色挂断 / 静音切换 / 展开收起
         LinearLayout side=new LinearLayout(this); side.setOrientation(LinearLayout.VERTICAL);
         side.setGravity(Gravity.CENTER_HORIZONTAL);
-        side.setBackground(round(dark?CARD:0xFFFFFFFF,34));
-        side.setElevation(dp(6));
-        side.setPadding(dp(4),dp(12),dp(4),dp(12)); side.setBackground(round(dark?CARD:0xFFFFFFFF,32)); GradientDrawable sideBg=(GradientDrawable)side.getBackground(); sideBg.setStroke(Math.max(1,dp(1)),LINE); // v0.7.12 右侧胶囊照 Ning 收窄带描边
+        side.setBackground(round(dark?CARD:0xFFFFFFFF,32));
+        side.setElevation(dp(5));
+        side.setPadding(dp(6),dp(14),dp(6),dp(14));
         side.addView(callSideButton("hangup",0xFFD92D20,true,"挂断",v->endCall()));
         side.addView(callSideButton(callMuted?"micOff":"mic",TEXT,false,
             callMuted?"取消静音":"静音",v->toggleCallMute()));
@@ -1400,9 +1233,8 @@ public class MainActivity extends Activity {
             }));
         FrameLayout.LayoutParams sideLp=new FrameLayout.LayoutParams(-2,-2);
         sideLp.gravity=Gravity.TOP|Gravity.END;
-        sideLp.topMargin=dp(callExpanded?64:14); sideLp.rightMargin=dp(10); // v0.7.12 按钮位置照 Ning 与头像同高
+        sideLp.topMargin=dp(callExpanded?48:14); sideLp.rightMargin=dp(10);
         callLayer.addView(side,sideLp);
-        ensureLayerOrder();
         setMascotState("说话中".equals(callStateText)?XiaobaiView.State.TALKING
             :("努力工作中".equals(callStateText))
                 ?XiaobaiView.State.THINKING:XiaobaiView.State.LISTENING);
@@ -1410,7 +1242,7 @@ public class MainActivity extends Activity {
     FrameLayout callSideButton(String iconName,int color,boolean filled,String desc,
                                View.OnClickListener click){
         FrameLayout f=new FrameLayout(this);
-        f.setLayoutParams(new LinearLayout.LayoutParams(dp(52),dp(62))); // v0.7.12 照 Ning 大小间距
+        f.setLayoutParams(new LinearLayout.LayoutParams(dp(56),dp(64))); // v0.6.4 竖胶囊间距比例照参考图
         Icons i=icon(iconName,30,color,filled);
         FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(dp(30),dp(30));
         ip.gravity=Gravity.CENTER;
@@ -1477,11 +1309,6 @@ public class MainActivity extends Activity {
         callMuted=false; geminiSuspendedByMute=false;
     }
     void endCall(){
-        // v0.7.8 习惯信号：通话久多半喜欢聊，很快挂断则少打扰
-        if(callStartMs>0){ long dur=System.currentTimeMillis()-callStartMs;
-            if(dur>180000) bumpHabit(2); else if(dur<20000 && !bioActive) bumpHabit(-1);
-            callStartMs=0; }
-        bioAwaitingConsent=false;
         callActive=false; callEpoch++; ChatClient.voiceFast=false; earlySpeakSink=null;
         synchronized(callThreads){
             for(Thread t:new ArrayList<>(callThreads)) t.interrupt();
@@ -1544,21 +1371,12 @@ public class MainActivity extends Activity {
                     } else { toast(msg); setCallState("聆听中"); }
                 });}
             });
-            String greetG=pendingCallGreeting; pendingCallGreeting=null;
-            if(greetG!=null){ // v0.7.14 点头像进来：先问想干什么，说完再开实时聆听防回声
-                setCallState("说话中");
-                io.execute(()->{
-                    if(speaker!=null) speaker.speakBlocking(greetG,callSpeakListener());
-                    if(callActive && geminiLive!=null) geminiLive.start(geminiKey);
-                });
-            } else geminiLive.start(geminiKey);
+            geminiLive.start(geminiKey);
         } else if(SttClient.hasUsableKey(store)){
             startVadCall();
         } else {
             toast("还没填能语音的 Key。填 Gemini Key 可真·实时通话，填硅基流动 Key 可近实时通话（设置 → 模型配置）。");
             setCallState("聆听中");
-            String greetN=pendingCallGreeting; pendingCallGreeting=null;
-            if(greetN!=null) speakPhrase(greetN); // v0.7.14 没 Key 也先开口问想干什么
         }
     }
     void saveLiveTurn(){
@@ -1594,8 +1412,7 @@ public class MainActivity extends Activity {
         // 进通话先开口打招呼，让用户确认小白能说话（系统语音优先，云端兜底）
         if(vadListener!=null) vadListener.setPaused(true);
         io.execute(()->{
-            String greetV=pendingCallGreeting; pendingCallGreeting=null;
-            if(speaker!=null) speaker.speakBlocking(greetV!=null?greetV:"你好，直接说就行。",callSpeakListener()); // v0.7.14 点头像先问想干什么
+            if(speaker!=null) speaker.speakBlocking("你好，直接说就行。",callSpeakListener());
             if(callActive && vadListener!=null){
                 vadListener.setPaused(callMuted);
                 runOnUiThread(()->setCallState("聆听中"));
@@ -1634,11 +1451,11 @@ public class MainActivity extends Activity {
                 if(ch=='。'||ch=='！'||ch=='？'||ch=='\n') cut=i; }
             // v0.7.0 首句优先：还没等到句号，先按逗号分句开口（首分句≥8字），
             // 不等整句生成完；攒够24字无标点也先说，避免长句憋着不出声。
-            if(cut<0 && spoken.length()==0 && rest.length()>=9){
-                for(int i=6;i<rest.length();i++){ char ch=rest.charAt(i);
+            if(cut<0 && spoken.length()==0 && rest.length()>=12){
+                for(int i=8;i<rest.length();i++){ char ch=rest.charAt(i);
                     if(ch=='，'||ch=='、'||ch=='；'||ch=='：') cut=i; }
             }
-            if(cut<0 && rest.length()>=22) cut=21;
+            if(cut<0 && rest.length()>=28) cut=27;
             if(cut<0) return;
             String sentence=rest.substring(0,cut+1).trim();
             spoken.append(rest.substring(0,cut+1));
@@ -1659,35 +1476,26 @@ public class MainActivity extends Activity {
         }
         void abandon(){ done=true; q.offer(""); }
     }
-    /** v0.7.5 通话回应人性化：先听懂再回应。问时间/计算/闲聊/普通提问直接答，
-     *  不机械应「好嘞」；问天气应查天气；明确办事才先应一句。 */
-    static int ackVariant=0;
+    /** v0.7.1 通话回应语本机预置分类（纯本地规则，不走大模型）：办事类先应一句；
+     *  时间/计算/闲聊等本机秒答或直接回复的不加，避免拖慢。 */
     static String callAckFor(String text){
         if(text==null) return null;
         String s=text.trim();
         if(s.isEmpty()) return null;
-        if(s.matches(".*(几点|现在.*时间|几号|星期几|什么日期|算一下|计算|等于多少).*")) return null;
-        if(s.matches("[0-9+\\-*/().×÷= ]+")) return null;
-        if(s.length()<=12 && !s.contains("天气") && s.matches(".*(你好|谢谢|再见|拜拜|笑话|你是谁|在吗|你好吗|聊聊|陪我).*")) return null;
-        int v=(ackVariant++)%3; // 轮换说法，像真人，不句句同一句
-        if(s.contains("天气")) return new String[]{"好，我看看天气。","嗯，我查一下天气。","我看看啊。"}[v];
-        if(s.matches(".*(新闻|搜索|查一下|查查|查一查|搜一下|联网|帮我查).*"))
-            return new String[]{"好，我查一下。","嗯，我看看。","稍等，我查查。"}[v];
-        if(s.matches(".*(提醒|闹钟|记一下|记笔记|记住|定个|叫我起床).*"))
-            return new String[]{"好嘞，我这就办。","好，我记下了。","嗯，交给我。"}[v];
-        if(s.matches(".*(打开|淘宝|京东|微信|美团|支付宝|抖音|快手|小红书|微博).*"))
-            return new String[]{"好嘞，我这就打开。","好，我打开看看。","嗯，这就打开。"}[v];
-        if(s.matches(".*(帮我(写|做|生成|整理|翻译|画|制作)|写(一|个|篇)|做(一|个)|生成).*"))
-            return new String[]{"好，我来弄。","嗯，我想想怎么写。","好，交给我。"}[v];
-        return null; // 普通提问/闲聊直接回答
+        if(s.contains("天气")) return "好嘞，我这就查天气。";
+        if(s.matches(".*(新闻|搜索|查一下|查查|查一查|搜一下|联网).*")) return "好嘞，我这就查。";
+        if(s.matches(".*(提醒|闹钟|记一下|记笔记|记住|目标|生日).*")) return "好嘞，我这就办。";
+        if(s.matches(".*(打开|淘宝|京东|微信|美团|支付宝|抖音|快手|小红书|微博).*")) return "好嘞，我这就打开。";
+        if(s.matches(".*(几点|时间|几号|星期|日期).*")) return null; // 本机秒答
+        if(s.matches("[0-9+\\-*/().×÷= ]+") || s.matches(".*(算一下|计算|等于多少).*")) return null;
+        if(s.length()<=8 && s.matches(".*(你好|谢谢|再见|拜拜|笑话|你是谁|在吗).*")) return null;
+        if(s.length()>=10 || s.matches(".*(为什么|怎么|如何|帮我|写|做|分析|推荐|介绍).*"))
+            return "好嘞，我想想，马上回你。";
+        return null;
     }
     void vadTurn(byte[] wav){
         if(vadBusy || !callActive || callMuted) return;
         vadBusy=true;
-        // v0.7.5 人一停说话立马进入思考/聆听反应，但不抢答：先听懂意图再回应，
-        // 问时间直接答时间、问天气应查天气、办事才应好嘞，不机械应声。
-        final EarlySpeaker earlyInstant=new EarlySpeaker(callEpoch);
-        runOnUiThread(()->{ setMascotState(XiaobaiView.State.THINKING); setCallState("思考中"); });
         if(vadListener!=null) vadListener.setPaused(true);
         final int epoch=callEpoch;
         Thread worker=new Thread(()->{
@@ -1696,23 +1504,13 @@ public class MainActivity extends Activity {
                 final String text=heard;
                 if(epoch!=callEpoch || !callActive) return;
                 runOnUiThread(()->setCallState("思考中"));
-                lastCallActivityMs=System.currentTimeMillis();
-                noteHabitSignal(text);
                 Store.Conversation c=store.conversation("main");
                 c.messages.add(new String[]{"user",text});
                 store.upsertConversation(c);
                 runOnUiThread(()->setMascotState(XiaobaiView.State.THINKING));
                 String display="";
-                EarlySpeaker early=earlyInstant;
-                String bioReply=bioVoiceReply(text); // v0.7.8 自传回忆通话：同意/讲述/拒绝/想聊别的
-                if(bioReply!=null){
-                    c.messages.add(new String[]{"assistant",bioReply}); store.upsertConversation(c);
-                    earlySpeakSink=null;
-                    if(callActive && epoch==callEpoch) early.finish(bioReply); else early.abandon();
-                    lastCallActivityMs=System.currentTimeMillis();
-                    return;
-                }
-                early.ack(callAckFor(text)); // 听懂后按意图回应，本地秒答类不加应声
+                EarlySpeaker early=new EarlySpeaker(epoch);
+                early.ack(callAckFor(text)); // 先应一句，再工作（并行播放不阻塞）
                 try{
                     earlySpeakSink=early::accept;
                     String out=agentLoop(c,null,null,()->epoch!=callEpoch || !callActive,false,epoch);
@@ -1730,7 +1528,6 @@ public class MainActivity extends Activity {
                 if(callActive && epoch==callEpoch) early.finish(say);
                 else early.abandon();
             }catch(Exception e){
-                earlyInstant.abandon();
                 if(epoch!=callEpoch || !callActive) return;
                 final String msg=e.getMessage()==null?"没听清，再说一次。":e.getMessage();
                 if(speaker!=null && callActive) speaker.speakBlocking(msg,callSpeakListener());
@@ -1754,21 +1551,6 @@ public class MainActivity extends Activity {
     }
 
     void callTurn(String text){
-        lastCallActivityMs=System.currentTimeMillis(); noteHabitSignal(text);
-        String bioReply=bioVoiceReply(text); // v0.7.8 自传回忆通话
-        if(bioReply!=null){
-            Store.Conversation bc=store.conversation("main");
-            bc.messages.add(new String[]{"user",text});
-            bc.messages.add(new String[]{"assistant",bioReply});
-            store.upsertConversation(bc);
-            final int bepoch=callEpoch;
-            Thread bw=new Thread(()->{
-                if(speaker!=null && callActive) speaker.speakBlocking(bioReply,callSpeakListener());
-                lastCallActivityMs=System.currentTimeMillis();
-                runOnUiThread(()->{ if(callActive && bepoch==callEpoch) setCallState("聆听中"); });
-            },"xiaobai-bio-voice"); bw.setDaemon(true); callThreads.add(bw); bw.start();
-            return;
-        }
         setCallState("思考中");
         Store.Conversation c=store.conversation("main");
         c.messages.add(new String[]{"user",text});
@@ -1806,501 +1588,7 @@ public class MainActivity extends Activity {
         worker.start();
     }
 
-    // ================= 人生大事记 / 自传回忆（v0.7.8 照截图） =================
-    // 判定习惯：不想被打扰绝不话唠，喜欢聊才主动；想聊其他话题也陪聊，不困在自传里。
-    int habitScore(){
-        if(!store.prefs.contains("bio_habit_score")){
-            int cnt=0, chars=0;
-            for(String[] m:store.conversation("main").messages)
-                if(m[0].equals("user")){ cnt++; chars+=m[1].length(); }
-            int init=Autobiography.habitFromHistory(cnt,chars);
-            store.prefs.edit().putInt("bio_habit_score",init).apply();
-            return init;
-        }
-        return store.prefs.getInt("bio_habit_score",0);
-    }
-    void bumpHabit(int delta){
-        int v=Math.max(-10,Math.min(10,habitScore()+delta));
-        store.prefs.edit().putInt("bio_habit_score",v).apply();
-    }
-    void noteHabitSignal(String text){
-        if(text==null) return;
-        if(Autobiography.wantsNoDisturb(text)){
-            store.prefs.edit().putBoolean("bio_no_disturb",true).putInt("bio_habit_score",-10).apply();
-            bioActive=false; bioAwaitingConsent=false; return;
-        }
-        if(Autobiography.wantsChatty(text)){
-            store.prefs.edit().putBoolean("bio_no_disturb",false).apply(); bumpHabit(5); return;
-        }
-        int sig=Autobiography.turnSignal(text);
-        if(sig!=0) bumpHabit(sig);
-    }
-    boolean bioNoDisturb(){ return store.prefs.getBoolean("bio_no_disturb",false); }
-    /** 通话闲置检查：久不聊（60秒）+判定喜欢聊+不在冷却期，才轻轻问一次；问完不催、不重复。 */
-    void scheduleBioIdleCheck(){
-        uiHandler.postDelayed(new Runnable(){ public void run(){
-            if(!callActive) return;
-            long now=System.currentTimeMillis();
-            boolean idle=now-lastCallActivityMs>=60000;
-            if(idle && !bioPromptedThisCall && !bioActive && !callMuted && !vadBusy
-                    && geminiLive==null // Gemini Live 无注入接口，只在近实时通话主动开口
-                    && (speaker==null || !speaker.isSpeaking())
-                    && Autobiography.canPromptIdle(bioNoDisturb(),habitScore(),
-                        store.prefs.getLong("bio_last_prompt_ts",0),now)){
-                bioPromptedThisCall=true; bioAwaitingConsent=true;
-                store.prefs.edit().putLong("bio_last_prompt_ts",now).apply();
-                if(vadListener!=null) vadListener.setPaused(true);
-                io.execute(()->{
-                    if(speaker!=null && callActive)
-                        speaker.speakBlocking(Autobiography.IDLE_PROMPT,callSpeakListener());
-                    lastCallActivityMs=System.currentTimeMillis(); // 说完重新计时，不连环追问
-                    if(callActive && vadListener!=null) vadListener.setPaused(callMuted);
-                    runOnUiThread(()->{ if(callActive) setCallState("聆听中"); });
-                });
-                return; // 本通话只问这一次
-            }
-            uiHandler.postDelayed(this,5000);
-        }},5000);
-    }
-    boolean isOtherTopic(String s){
-        return s.matches(".*(聊聊别的|聊点别的|换个话题|换话题|不想聊这个|别聊这个|聊别的吧).*")
-            || s.matches(".*(天气|几点|新闻|笑话|提醒我|闹钟|打开|搜索|查一下|多少钱|等于多少).*")
-            || (s.endsWith("?")||s.endsWith("？")) && s.length()<=30
-                && !s.matches(".*(小时候|童年|从前|以前|奶奶|爷爷|妈妈|爸爸|老师|同学|工作|家人).*");
-    }
-    boolean isFollowupChip(String s){
-        for(String[] f:Autobiography.FOLLOWUPS) for(String x:f) if(x.equals(s)) return true;
-        return false;
-    }
-    /** 通话中的自传对话：返回要说的话；返回 null 表示走正常陪聊/办事（想聊别的也陪聊）。 */
-    String bioVoiceReply(String text){
-        if(text==null) return null;
-        String s=text.trim();
-        if(Autobiography.wantsNoDisturb(s)){ bioActive=false; bioAwaitingConsent=false;
-            return "好，我安静陪着你，不打扰了。想说话的时候喊我就行。"; }
-        if(bioAwaitingConsent){
-            bioAwaitingConsent=false;
-            if(Autobiography.declines(s)){
-                bumpHabit(-5); // 拒绝后长期不再主动提（冷却由 last_prompt + 低分双重保证）
-                store.prefs.edit().putLong("bio_last_prompt_ts",
-                    System.currentTimeMillis()+27L*24*3600*1000).apply(); // 约30天内不再问
-                return "好，不写也没关系。咱们随便聊聊，或者就这样安安静静待着都行。";
-            }
-            String topic=Autobiography.topicOf(s);
-            if(Autobiography.agrees(s) || topic!=null){
-                bioActive=true; bioTurn=0; bioShortTurns=0;
-                bioTopic=topic!=null?topic:"童年记忆"; bumpHabit(2);
-                return "好，那咱们慢慢聊，想到哪儿说到哪儿，我帮你记下来，最后整理成书。"
-                    +Autobiography.opener(bioTopic);
-            }
-            // 没答应也没拒绝，而是聊别的：陪聊，不硬拉回自传
-            return null;
-        }
-        if(!bioActive){
-            if(Autobiography.wantsBio(s)){
-                bioActive=true; bioTurn=0; bioShortTurns=0;
-                String t=Autobiography.topicOf(s); if(t!=null) bioTopic=t;
-                return Autobiography.INTRO.replace("\n"," ")+" "+Autobiography.opener(bioTopic);
-            }
-            return null;
-        }
-        // 自传模式中
-        if(Autobiography.declines(s) || s.matches(".*(先不聊了|不聊了|停一下|休息一下).*")){
-            bioActive=false;
-            return "好，先聊到这儿。刚才讲的我都记好了，什么时候想接着讲，喊我就行。想聊点别的也可以。";
-        }
-        if(Autobiography.wantsBook(s)){
-            int n=store.lifeStories().size();
-            return n==0?"还没记下往事呢。先讲一小段给我听，攒几段我就能帮你整理成书。"
-                :"好，我把记下的"+n+"段往事按童年、求学、工作、家人、转折整理成书了。"
-                +"挂了电话在「人生大事记」里就能导出。咱们接着聊，或者聊点别的都行。";
-        }
-        String topic=Autobiography.topicOf(s);
-        if(s.length()<=12 && topic!=null && !topic.equals(bioTopic)){
-            bioTopic=topic; bioTurn=0;
-            return "好，换到"+topic+"。"+Autobiography.opener(topic);
-        }
-        if(isOtherTopic(s)){ bioActive=false; return null; } // 想聊其他话题也陪聊，走正常回复
-        if(isFollowupChip(s)) return "好，就说说「"+s+"」。你慢慢讲，我听着。";
-        store.addLifeStory(bioTopic,bioStage,s);
-        if(s.length()<=4){ if(++bioShortTurns>=2){ bioActive=false;
-            return "嗯，我记下了。今天先聊到这儿，不勉强。想聊别的，或者安静待着，都好。"; } }
-        else bioShortTurns=0;
-        return Autobiography.gentleReply(bioTopic,s,bioTurn++);
-    }
-    /** 聊天中的自传对话：true=已处理不走模型；false=正常陪聊/办事。 */
-    boolean handleBioChat(Store.Conversation c,String s){
-        if(Autobiography.wantsNoDisturb(s)){
-            bioActive=false; bioAwaitingConsent=false;
-            bioReplyBubble(c,"好，我安静陪着，不主动打扰你了。想聊的时候喊我就行。",null);
-            return true;
-        }
-        if(!bioActive) return false;
-        if(Autobiography.declines(s) || s.matches(".*(先不聊了|不聊了|休息一下).*")){
-            bioActive=false;
-            bioReplyBubble(c,"好，先聊到这儿。刚才讲的都记好了，什么时候想接着讲喊我就行。想聊点别的也可以。",
-                new String[]{"聊聊别的","看看人生大事记"});
-            return true;
-        }
-        if(s.equals("看看人生大事记")){ bioActive=false; navigate("autobiography"); return true; }
-        if(Autobiography.wantsBook(s)){ exportBook(); 
-            bioReplyBubble(c,"整理好了，书稿已经打开分享，你可以存下来或发给家人。咱们接着聊，或者聊点别的都行。",
-                Autobiography.chips(bioTopic));
-            return true; }
-        String topic=Autobiography.topicOf(s);
-        if(s.length()<=12 && topic!=null){
-            bioTopic=topic; bioTurn=0;
-            bioReplyBubble(c,Autobiography.opener(topic),Autobiography.chips(topic));
-            return true;
-        }
-        if(s.matches(".*(换个话题|聊聊别的|聊点别的).*")){
-            bioActive=false;
-            bioReplyBubble(c,"好，不聊往事了。想聊什么？日常、新闻、笑话，或者有什么事要我办，都行。",
-                new String[]{"讲个笑话","今天有什么新鲜事","帮我列个今日计划"});
-            return true;
-        }
-        if(isOtherTopic(s)){ bioActive=false; return false; } // 想聊其他话题也陪聊
-        if(isFollowupChip(s)){
-            bioReplyBubble(c,"好，就说说「"+s+"」。你慢慢讲，我听着。",null);
-            return true;
-        }
-        store.addLifeStory(bioTopic,bioStage,s);
-        if(s.length()<=4 && ++bioShortTurns>=2){ bioActive=false;
-            bioReplyBubble(c,"嗯，我记下了。今天先聊到这儿，不勉强。想聊别的，或者安静待着，都好。",
-                new String[]{"聊聊别的","先整理成书"});
-            return true; }
-        if(s.length()>4) bioShortTurns=0;
-        bioReplyBubble(c,Autobiography.gentleReply(bioTopic,s,bioTurn++),Autobiography.chips(bioTopic));
-        return true;
-    }
-    void bioReplyBubble(Store.Conversation c,String reply,String[] chips){
-        c.messages.add(new String[]{"user",lastUserText(c)});
-        // 上面 sendMessage 尚未把本条入 conv（拦截在入队前），这里补齐一问一答
-        c.messages.add(new String[]{"assistant",reply});
-        store.upsertConversation(c);
-        addBubble("小白",reply,false);
-        if(chips!=null) addOptions(chips);
-        setMascotState(XiaobaiView.State.HAPPY);
-        scrollChat();
-    }
-    String lastUserText(Store.Conversation c){ return pendingBioUserText; }
-    String pendingBioUserText="";
-    void startBioChat(String topic,String stage){
-        bioActive=true; bioAwaitingConsent=false; bioTurn=0; bioShortTurns=0;
-        if(topic!=null) bioTopic=topic;
-        bioStage=stage==null?"":stage;
-        if(!pageId.equals("chat") || conv==null || !conv.id.equals("main")){
-            conv=store.conversation("main"); showChat();
-        }
-        hideEmptyState();
-        String reply=Autobiography.INTRO+"\n\n"+Autobiography.opener(bioTopic);
-        conv.messages.add(new String[]{"assistant",reply});
-        store.upsertConversation(conv);
-        addBubble("小白",reply,false);
-        addOptions(Autobiography.TOPICS);
-        scrollChat();
-    }
-    void exportBook(){
-        java.util.List<Store.LifeStory> stories=store.lifeStories();
-        String book=Autobiography.bookText(stories);
-        store.addResource("note","人生大事记（自传书稿）",book);
-        Intent send=new Intent(Intent.ACTION_SEND);
-        send.setType("text/plain");
-        send.putExtra(Intent.EXTRA_SUBJECT,"人生大事记");
-        send.putExtra(Intent.EXTRA_TEXT,book);
-        try{ startActivity(Intent.createChooser(send,"导出自传书稿")); }
-        catch(Exception e){ toast("书稿已存入资源库"); }
-    }
-    /** 人生大事记页（照截图：宣纸底、红印、时间线、话题胶囊）。 */
-    void showAutobiography(){
-        final int paper=0xFFF3EDE2, ink=0xFF2B2620, sub=0xFF7A6F63, seal=0xFFB03A2E, chipBg=0xFFE3D2C0;
-        LinearLayout col=new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(22),dp(14),dp(22),dp(30));
-        LinearLayout head=new LinearLayout(this); head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title=tv("人生大事记",30,ink,true);
-        head.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        TextView sealView=tv("记",20,0xFFFFFFFF,true); sealView.setGravity(Gravity.CENTER);
-        sealView.setBackground(round(seal,6)); sealView.setPadding(dp(8),dp(6),dp(8),dp(6));
-        head.addView(sealView);
-        col.addView(head);
-        col.addView(tv("点击故事卡片，翻阅往事",15,sub,false),lp(-1,-2,6));
-        col.addView(tv("从一段往事说起，或聊聊人生感悟，我们整理成书。",21,ink,true),lp(-1,-2,22));
-        // 话题胶囊
-        for(String topic:Autobiography.TOPICS){
-            Button b=btn(topic,chipBg,ink); b.setTextSize(16);
-            b.setBackground(round(chipBg,22)); b.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
-            b.setPadding(dp(20),dp(13),dp(20),dp(13));
-            final String t=topic;
-            b.setOnClickListener(v->startBioChat(t,""));
-            LinearLayout.LayoutParams blp=lp(-2,-2,10); blp.gravity=Gravity.START;
-            col.addView(b,blp);
-        }
-        // 主动陪聊习惯开关：不想被打扰就关，绝不话唠
-        LinearLayout habitRow=new LinearLayout(this); habitRow.setGravity(Gravity.CENTER_VERTICAL);
-        habitRow.setPadding(0,dp(18),0,0);
-        TextView habitLab=tv(bioNoDisturb()
-            ?"主动陪聊：已关（小白不会主动打扰你）"
-            :"主动陪聊：开（通话久不聊、且你喜欢聊时，小白才会轻轻问一句）",13,sub,false);
-        habitRow.addView(habitLab,new LinearLayout.LayoutParams(0,-2,1));
-        Button habitBtn=btn(bioNoDisturb()?"打开":"别打扰我",chipBg,ink); habitBtn.setTextSize(13);
-        habitBtn.setOnClickListener(v->{
-            boolean now=!bioNoDisturb();
-            store.prefs.edit().putBoolean("bio_no_disturb",now)
-                .putInt("bio_habit_score",now?-10:3).apply();
-            toast(now?"好，小白不会主动打扰你":"好，喜欢聊的时候小白会主动陪你");
-            showAutobiography();
-        });
-        habitRow.addView(habitBtn);
-        col.addView(habitRow);
-        // 时间线
-        java.util.List<Store.LifeStory> stories=store.lifeStories();
-        col.addView(tv("人生时间线 · 已记 "+stories.size()+" 段",17,ink,true),lp(-1,-2,26));
-        for(String[] stage:Autobiography.STAGES){
-            LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.TOP);
-            row.setPadding(0,dp(12),0,dp(12));
-            LinearLayout left=new LinearLayout(this); left.setOrientation(LinearLayout.VERTICAL);
-            boolean numeric=stage[0].matches("[0-9]+");
-            TextView age=tv(stage[0],numeric?34:16,ink,false);
-            left.addView(age);
-            if(numeric) left.addView(tv("岁之后",13,sub,false));
-            row.addView(left,new LinearLayout.LayoutParams(dp(92),-2));
-            // 竖线 + 圆点
-            LinearLayout lineCol=new LinearLayout(this); lineCol.setOrientation(LinearLayout.VERTICAL);
-            lineCol.setGravity(Gravity.CENTER_HORIZONTAL);
-            View dot=new View(this); dot.setBackground(circle(seal));
-            lineCol.addView(dot,new LinearLayout.LayoutParams(dp(9),dp(9)));
-            View vline=new View(this); vline.setBackgroundColor(0xFFC9BBA6);
-            lineCol.addView(vline,new LinearLayout.LayoutParams(Math.max(1,dp(1)),dp(44)));
-            row.addView(lineCol,new LinearLayout.LayoutParams(dp(24),-2));
-            TextView q=tv(stage[1],16,ink,false); q.setLineSpacing(dp(3),1f);
-            row.addView(q,new LinearLayout.LayoutParams(0,-2,1));
-            final String stageName=numeric?stage[0]+"岁之后":stage[0];
-            row.setClickable(true);
-            row.setOnClickListener(v->{
-                if(stage[0].equals("未知年岁")){
-                    toast("用法：点话题或时间线，慢慢讲给小白听；每段存本机，攒多了点下方整理成书导出。");
-                    return;
-                }
-                String topic=stage[0].equals("我的童年")||stage[0].equals("10")?"童年记忆"
-                    :stage[0].equals("20")?"工作与选择"
-                    :stage[0].equals("30")||stage[0].equals("40")?"人生的转折":"家人与朋友";
-                startBioChat(topic,stageName);
-            });
-            col.addView(row);
-        }
-        // 已记往事
-        if(!stories.isEmpty()){
-            col.addView(tv("已记下的往事",17,ink,true),lp(-1,-2,24));
-            for(Store.LifeStory st:stories){
-                LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
-                card.setBackground(round(0xFFFFFFFF,16)); card.setPadding(dp(16),dp(12),dp(16),dp(12));
-                card.addView(tv(st.topic+(st.stage.isEmpty()?"":" · "+st.stage)
-                    +" · "+fmtTime(st.ts),12,sub,false));
-                card.addView(tv(st.text,15,ink,false),lp(-1,-2,6));
-                Button del=btn("删除这一段",chipBg,ink); del.setTextSize(12);
-                final String id=st.id;
-                del.setOnClickListener(v->confirm("删除这一段往事？","删掉后书稿里也不会有这一段。",()->{
-                    store.deleteLifeStory(id); showAutobiography(); }));
-                LinearLayout.LayoutParams dlp=lp(-2,-2,8); dlp.gravity=Gravity.START;
-                card.addView(del,dlp);
-                col.addView(card,lp(-1,-2,10));
-            }
-        }
-        Button export=btn(stories.isEmpty()?"先聊一段往事":"整理成书并导出",ink,0xFFFFFFFF);
-        export.setOnClickListener(v->{ if(stories.isEmpty()) startBioChat("童年记忆",""); else exportBook(); });
-        col.addView(export,lp(-1,-2,26));
-        col.addView(tv("往事只存在这台手机上。不想聊自传也没关系，想聊什么小白都陪你聊。",12,sub,false),lp(-1,-2,12));
-        ScrollView scroll=new ScrollView(this); scroll.setBackgroundColor(paper);
-        scroll.addView(col);
-        setPage("autobiography",shell("人生大事记",scroll,null));
-    }
-
     // ================= 今日惊喜（顶栏礼物） =================
-
-    // ================= 活动页（v0.7.6 照 Ning 截图：点头像出活动菜单） =================
-    String fmtActivityTime(long ts){
-        java.util.Calendar c=java.util.Calendar.getInstance(); c.setTimeInMillis(ts);
-        int h=c.get(java.util.Calendar.HOUR_OF_DAY);
-        String ap=h<6?"凌晨":h<12?"上午":h<18?"下午":"晚上";
-        int h12=h%12; if(h12==0) h12=12;
-        return ap+h12+":"+String.format(Locale.CHINA,"%02d",c.get(java.util.Calendar.MINUTE));
-    }
-    String activityDayLabel(long ts){
-        java.util.Calendar now=java.util.Calendar.getInstance();
-        java.util.Calendar c=java.util.Calendar.getInstance(); c.setTimeInMillis(ts);
-        if(now.get(java.util.Calendar.YEAR)==c.get(java.util.Calendar.YEAR)
-            && now.get(java.util.Calendar.DAY_OF_YEAR)==c.get(java.util.Calendar.DAY_OF_YEAR)) return "今天";
-        now.add(java.util.Calendar.DAY_OF_YEAR,-1);
-        if(now.get(java.util.Calendar.YEAR)==c.get(java.util.Calendar.YEAR)
-            && now.get(java.util.Calendar.DAY_OF_YEAR)==c.get(java.util.Calendar.DAY_OF_YEAR)) return "昨天";
-        return new SimpleDateFormat("M月d日",Locale.CHINA).format(new Date(ts));
-    }
-    void showActivity(){
-      // v0.7.12 根治白屏：无条件先藏通话层/抽屉层（通话中点头像也出菜单，通话不中断）
-      if(callLayer!=null) callLayer.setVisibility(View.GONE);
-      if(drawerLayer!=null) drawerLayer.setVisibility(View.GONE);
-      if(content!=null) content.setVisibility(View.VISIBLE); ensureLayerOrder(); // v0.7.13 绝不把 content 提到覆盖层前面
-      try{ showActivityInner(); }
-      catch(Throwable e){ // 防白屏：出任何问题也至少显示头像+胶囊按钮（照 Ning 逻辑）
-        if(callLayer!=null) callLayer.setVisibility(View.GONE);
-        LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BG); root.setPadding(dp(20),dp(24),dp(20),dp(20));
-        TextView name=tv("小白",28,TEXT,true); name.setGravity(Gravity.CENTER); root.addView(name);
-        root.addView(activityCapsule(),lp(-1,-2,22));
-        root.addView(tv("今天",20,TEXT,true),lp(-1,-2,26));
-        root.addView(tv("今天还没有任务。跟小白说一句话，这里就会记下它在忙什么。",15,SUB,false),lp(-1,-2,12));
-        root.addView(new View(this),new LinearLayout.LayoutParams(-1,0,1));
-        root.addView(bottomTabs("chat"));
-        setPage("activity",root);
-      }
-    }
-    /** 活动页胶囊按钮栏（活动/安全/互联/目标/隐私，照 Ning 第四张图） */
-    LinearLayout activityCapsule(){
-        LinearLayout capsule=new LinearLayout(this); capsule.setGravity(Gravity.CENTER_VERTICAL);
-        GradientDrawable capBg=round(BG,36); capBg.setStroke(Math.max(1,dp(1)),LINE);
-        capsule.setBackground(capBg);
-        capsule.setPadding(dp(6),dp(6),dp(6),dp(6));
-        String[][] capIcons={{"list","活动","activity"},{"shield","安全与批准","settings"},
-            {"monitor","互联","connect"},{"clock","目标与提醒","goals"},{"fingerprint","隐私与锁","settings"}};
-        for(int i=0;i<capIcons.length;i++){
-            FrameLayout item=new FrameLayout(this);
-            if(i==0) item.setBackground(round(CARD2,28));
-            LinearLayout inner=new LinearLayout(this); inner.setOrientation(LinearLayout.VERTICAL);
-            inner.setGravity(Gravity.CENTER);
-            Icons ic=icon(capIcons[i][0],26,TEXT,false);
-            LinearLayout.LayoutParams icp=new LinearLayout.LayoutParams(dp(26),dp(26)); icp.gravity=Gravity.CENTER_HORIZONTAL;
-            inner.addView(ic,icp);
-            TextView lab=tv(capIcons[i][1].replace("与批准","").replace("与提醒","").replace("与锁",""),11,TEXT,false);
-            lab.setGravity(Gravity.CENTER); inner.addView(lab,lp(-1,-2,2)); // v0.7.12 按钮带文字，一眼可见
-            FrameLayout.LayoutParams inp=new FrameLayout.LayoutParams(-1,-1); inp.gravity=Gravity.CENTER;
-            item.addView(inner,inp);
-            item.setClickable(true); item.setContentDescription(capIcons[i][1]);
-            final String dest=capIcons[i][2];
-            item.setOnClickListener(v->{ if(!dest.equals("activity")) navigate(dest); });
-            capsule.addView(item,new LinearLayout.LayoutParams(0,dp(64),1));
-        }
-        return capsule;
-    }
-    void showActivityInner(){
-        if(callLayer!=null) callLayer.setVisibility(View.GONE); if(drawerLayer!=null) drawerLayer.setVisibility(View.GONE); // v0.7.12 防覆盖层盖住活动页
-        LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BG);
-        // 顶栏：左 X 关闭 / 右分享（照截图）
-        LinearLayout bar=new LinearLayout(this); bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(16),dp(12),dp(16),dp(0));
-        FrameLayout close=circleIconBtn("close",BG,52,22);
-        GradientDrawable closeBg=circle(BG); closeBg.setStroke(Math.max(1,dp(1)),LINE);
-        close.setBackground(closeBg);
-        close.setContentDescription("关闭");
-        close.setOnClickListener(v->{ navigate("chat"); if(callActive){ buildCallOverlay(); callLayer.setVisibility(View.VISIBLE); ensureLayerOrder(); } }); // v0.7.12 关菜单回通话层
-        bar.addView(close);
-        bar.addView(new View(this),new LinearLayout.LayoutParams(0,-2,1));
-        FrameLayout share=circleIconBtn("share",BG,52,22);
-        GradientDrawable shareBg=circle(BG); shareBg.setStroke(Math.max(1,dp(1)),LINE);
-        share.setBackground(shareBg);
-        share.setContentDescription("分享小白");
-        share.setOnClickListener(v->{
-            Intent it=new Intent(Intent.ACTION_SEND); it.setType("text/plain");
-            it.putExtra(Intent.EXTRA_TEXT,"小白：不用注册、不用登录的免费 AI 助手 https://justningjx.github.io/ning-assistant/");
-            startActivity(Intent.createChooser(it,"分享小白"));
-        });
-        bar.addView(share);
-        root.addView(bar);
-        LinearLayout col=new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(20),dp(2),dp(20),dp(32));
-        // 顶部头像（灰圆工作态照截图）+ 编辑小徽章 / 名字 / 状态
-        FrameLayout avatarWrap=new FrameLayout(this);
-        XiaobaiView avatar=makeMascot(118,118,false);
-        avatar.setCircleAvatar(true);
-        avatar.setState(activeTasks>0?XiaobaiView.State.THINKING:XiaobaiView.State.IDLE);
-        avatar.setListener(new XiaobaiView.Listener(){
-            public void onPoke(String phrase){ speakPhrase(phrase); }
-            public void onLongPress(){ if(!callActive) showVoiceCall(); }
-        });
-        FrameLayout.LayoutParams avp=new FrameLayout.LayoutParams(dp(118),dp(118));
-        avp.gravity=Gravity.CENTER_HORIZONTAL;
-        avatarWrap.addView(avatar,avp);
-        FrameLayout pencil=new FrameLayout(this);
-        GradientDrawable penBg=circle(dark?CARD:0xFFFFFFFF);
-        penBg.setStroke(Math.max(1,dp(1)),LINE);
-        pencil.setBackground(penBg); pencil.setElevation(dp(2));
-        Icons penIcon=icon("pencil",15,TEXT,false);
-        FrameLayout.LayoutParams penIp=new FrameLayout.LayoutParams(dp(15),dp(15));
-        penIp.gravity=Gravity.CENTER; pencil.addView(penIcon,penIp);
-        FrameLayout.LayoutParams penLp=new FrameLayout.LayoutParams(dp(32),dp(32));
-        penLp.gravity=Gravity.CENTER_HORIZONTAL|Gravity.BOTTOM;
-        penLp.leftMargin=dp(86); penLp.bottomMargin=dp(2);
-        pencil.setClickable(true); pencil.setContentDescription("编辑");
-        pencil.setOnClickListener(v->navigate("settings"));
-        avatarWrap.addView(pencil,penLp);
-        col.addView(avatarWrap,lp(-1,-2,0));
-        TextView name=tv("小白",28,TEXT,true); name.setGravity(Gravity.CENTER);
-        col.addView(name,lp(-1,-2,10));
-        TextView status=tv(activeTasks>0?"努力工作中":(taskStepText.isEmpty()?"在线陪你":taskStepText),16,SUB,false);
-        status.setGravity(Gravity.CENTER);
-        col.addView(status,lp(-1,-2,2));
-        // v0.7.11 头像/名字/胶囊按钮固定显示（不随列表滚动），没任务也不白屏
-        root.addView(col);
-        LinearLayout capWrap=new LinearLayout(this); capWrap.setOrientation(LinearLayout.VERTICAL);
-        capWrap.setPadding(dp(20),0,dp(20),0);
-        capWrap.addView(activityCapsule());
-        root.addView(capWrap);
-        ScrollView scroll=new ScrollView(this);
-        LinearLayout listCol=new LinearLayout(this); listCol.setOrientation(LinearLayout.VERTICAL);
-        listCol.setPadding(dp(20),0,dp(20),dp(32));
-        scroll.addView(listCol);
-        col=listCol;
-        // 今天任务列表（时间照截图「下午6:57」）
-        List<Store.ActivityItem> items=store.activities();
-        if(items.isEmpty()){
-            col.addView(tv("今天",20,TEXT,true),lp(-1,-2,26));
-            TextView empty=tv("今天还没有任务。跟小白说一句话，这里就会记下它在忙什么。",15,SUB,false);
-            empty.setLineSpacing(dp(4),1f);
-            col.addView(empty,lp(-1,-2,12));
-        } else {
-            String lastDay="";
-            for(Store.ActivityItem a:items){
-                String day=activityDayLabel(a.ts);
-                if(!day.equals(lastDay)){
-                    lastDay=day;
-                    col.addView(tv(day,20,TEXT,true),lp(-1,-2,26));
-                }
-                LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.TOP);
-                FrameLayout left=new FrameLayout(this);
-                if(a.done){
-                    left.setBackground(circle(0xFF7C7C96)); // 照截图紫灰圆
-                    Icons doneIcon=icon("connect",24,0xFFFFFFFF,true);
-                    FrameLayout.LayoutParams dip=new FrameLayout.LayoutParams(dp(24),dp(24));
-                    dip.gravity=Gravity.CENTER; left.addView(doneIcon,dip);
-                } else {
-                    ProgressBar spin=new ProgressBar(this);
-                    FrameLayout.LayoutParams spp=new FrameLayout.LayoutParams(dp(30),dp(30));
-                    spp.gravity=Gravity.CENTER; left.addView(spin,spp);
-                }
-                row.addView(left,new LinearLayout.LayoutParams(dp(48),dp(48)));
-                LinearLayout texts=new LinearLayout(this); texts.setOrientation(LinearLayout.VERTICAL);
-                TextView title=tv(a.title.isEmpty()?"小白的任务":a.title,18,TEXT,true);
-                title.setSingleLine(true);
-                title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                texts.addView(title);
-                if(!a.step.isEmpty()){
-                    TextView sub=tv(a.step,15,SUB,false);
-                    sub.setMaxLines(2);
-                    sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                    texts.addView(sub,lp(-1,-2,2));
-                }
-                texts.addView(tv(fmtActivityTime(a.ts),14,SUB,false),lp(-1,-2,3));
-                LinearLayout.LayoutParams txp=new LinearLayout.LayoutParams(0,-2,1);
-                txp.leftMargin=dp(14);
-                row.addView(texts,txp);
-                col.addView(row,lp(-1,-2,20));
-            }
-        }
-        root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        root.addView(bottomTabs("chat"));
-        setPage("activity",root);
-    }
-
     void showGift(){
         LinearLayout col=new LinearLayout(this);
         LinearLayout head=new LinearLayout(this); head.setGravity(Gravity.CENTER);
@@ -2609,7 +1897,7 @@ public class MainActivity extends Activity {
     void showConnect(){
         LinearLayout col=new LinearLayout(this);
         LinearLayout head=new LinearLayout(this); head.setGravity(Gravity.CENTER);
-        head.addView(makeMascot(84,102,false)); // v0.7.15 互联页形象收小，胳膊不再变形抢眼
+        head.addView(makeMascot(96,117,false));
         col.addView(head);
         col.addView(tv("小白互联功能",25,TEXT,true),lp(-1,-2,8));
         String connected=store.connectedConnectorsText();
@@ -2617,7 +1905,7 @@ public class MainActivity extends Activity {
             ? "小白可以和你常用的平台互联：连接后，我能帮你在这些平台搜东西、打开页面。"
             : "已互联："+connected+"。聊天时让我帮你搜，我会生成官方链接给你点开。",14,SUB,false),lp(-1,-2,6));
         String[][] cards={
-            {"plug","连接器","日历/联系人置顶，微信/淘宝/京东/美团/支付宝/抖音/高德/12306 等分类直连","connectors"},
+            {"plug","连接器","微信 / 淘宝 / 京东 / 美团 / 支付宝 / 小红书 / 抖音 / 快手 / 微博 / 汽水音乐，直连管理","connectors"},
             {"phone","语音通话","和小白语音聊天，内容记在主聊天里","call"},
             {"gift","今日惊喜","小白为你准备的每日小点子","gift"},
             {"library","资源库","笔记、图片、文件和空间，都收在这里","library"},
@@ -2655,11 +1943,11 @@ public class MainActivity extends Activity {
         setPage("connect",shell("小白互联功能",page(col),"connect"));
     }
 
-    // ================= 连接器（v0.7.3 分类版，设备置顶） =================
+    // ================= 连接器（直连 10 平台） =================
 
     // 连接器真实 App 图标（assets/connectors/<id>.png，商标归各平台所有，仅作识别）
     final java.util.Map<String,Bitmap> connectorIconCache=new java.util.HashMap<>();
-    View connectorIconView(Connectors.Service svc,int sizeDp){
+    ImageView connectorIconView(Connectors.Service svc,int sizeDp){
         ImageView iv=new ImageView(this);
         iv.setScaleType(ImageView.ScaleType.FIT_XY);
         iv.setContentDescription(svc.name);
@@ -2681,104 +1969,36 @@ public class MainActivity extends Activity {
                 }
             }catch(Exception ignored){}
         }
-        if(bmp!=null){ iv.setImageBitmap(bmp);
-            iv.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp),dp(sizeDp)));
-            return iv; }
-        // 无真实图标的服务：品牌色圆角块 + 首字（商标归各平台，仅作识别）
-        TextView fb=tv(svc.name.substring(0,1),Math.max(13,sizeDp*2/5),0xFFFFFFFF,true);
-        fb.setGravity(Gravity.CENTER);
-        int col=CARD2; try{ col=android.graphics.Color.parseColor(svc.color); }catch(Exception ignored){}
-        fb.setBackground(round(col,Math.max(8,sizeDp/4)));
-        fb.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp),dp(sizeDp)));
-        return fb;
+        if(bmp!=null) iv.setImageBitmap(bmp);
+        else iv.setBackground(circle(CARD2));
+        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp),dp(sizeDp)));
+        return iv;
     }
-    String connectorQuery=""; boolean connectorOnlyConnected=false; String connectorExpanded=null;
     void showConnectors(){
         LinearLayout col=new LinearLayout(this);
         col.addView(tv("连接器",25,TEXT,true));
-        col.addView(tv("分类直连你常用的软件：日历/联系人/消息/电话/通知在最前面；"
-            +"点「连接」在官方页面自己登录（会话只存手机本地，我不收集密码）；"
-            +"发布/下单/付款/拨号/发送永远由你在平台或系统里确认。",14,SUB,false),lp(-1,-2,6));
-        // 搜索框（像截图顶部）
-        LinearLayout searchBar=new LinearLayout(this);
-        EditText search=input("搜索连接器…",false);
-        search.setText(connectorQuery); search.setSelection(connectorQuery.length());
-        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
-        search.setOnEditorActionListener((v,a,e)->{ connectorQuery=search.getText().toString(); showConnectors(); return true; });
-        Button searchGo=btn("搜索",CARD2,TEXT); searchGo.setTextSize(13);
-        searchGo.setOnClickListener(v->{ connectorQuery=search.getText().toString(); showConnectors(); });
-        searchBar.addView(search,new LinearLayout.LayoutParams(0,-2,1));
-        LinearLayout.LayoutParams sg=new LinearLayout.LayoutParams(-2,-2); sg.leftMargin=dp(8);
-        searchBar.addView(searchGo,sg);
-        col.addView(searchBar,lp(-1,-2,12));
-        // 可用 / 已连接 切换（像截图）
-        LinearLayout tabs=new LinearLayout(this);
-        Button tabAll=btn("可用",connectorOnlyConnected?CARD2:PRIMARY,connectorOnlyConnected?TEXT:ON_PRIMARY);
-        Button tabConn=btn("已连接",connectorOnlyConnected?PRIMARY:CARD2,connectorOnlyConnected?ON_PRIMARY:TEXT);
-        tabAll.setOnClickListener(v->{ connectorOnlyConnected=false; showConnectors(); });
-        tabConn.setOnClickListener(v->{ connectorOnlyConnected=true; showConnectors(); });
-        tabs.addView(tabAll,new LinearLayout.LayoutParams(0,-2,1));
-        LinearLayout.LayoutParams tc=new LinearLayout.LayoutParams(0,-2,1); tc.leftMargin=dp(8);
-        tabs.addView(tabConn,tc);
-        col.addView(tabs,lp(-1,-2,10));
-        String q=connectorQuery.trim();
-        int shown=0;
-        for(String cat:Connectors.CATEGORIES){
-            java.util.List<Connectors.Service> list=new java.util.ArrayList<>();
-            for(Connectors.Service svc:Connectors.inCategory(cat)){
-                if(!q.isEmpty() && !svc.name.contains(q) && !svc.id.contains(q.toLowerCase())) continue;
-                if(connectorOnlyConnected && !svc.isDevice() && !store.connectorConnected(svc.id)) continue;
-                list.add(svc);
-            }
-            if(list.isEmpty()) continue;
-            shown+=list.size();
-            LinearLayout headRow=new LinearLayout(this); headRow.setGravity(Gravity.CENTER_VERTICAL);
-            TextView catTv=tv(cat,17,TEXT,true);
-            headRow.addView(catTv,new LinearLayout.LayoutParams(0,-2,1));
-            headRow.addView(tv(list.size()+" 个",13,SUB,false));
-            col.addView(headRow,lp(-1,-2,20));
-            LinearLayout group=new LinearLayout(this); group.setOrientation(LinearLayout.VERTICAL);
-            group.setBackground(round(CARD,18)); group.setPadding(dp(14),dp(6),dp(14),dp(6));
-            boolean first=true;
-            for(Connectors.Service svc:list){
-                if(!first){ View div=new View(this); div.setBackgroundColor(LINE);
-                    group.addView(div,new LinearLayout.LayoutParams(-1,Math.max(1,dp(1)/2))); }
-                first=false;
-                group.addView(connectorRow(svc,cat));
-            }
-            col.addView(group,lp(-1,-2,8));
-        }
-        if(shown==0) col.addView(tv(connectorOnlyConnected?"还没有已连接的连接器，点「可用」去连接吧。":"没找到这个连接器，换个关键词试试。",14,SUB,false),lp(-1,-2,16));
-        col.addView(tv("说明：这些平台的个人账号大多没有开放 API，直连方式是官方网页登录（你自己登录）+ App 跳转 + 官方搜索链接。"
-            +"「来自你的设备」只在本机打开/读取，权限按需申请。我不会收集密码、不会绕过验证码，也不会替你下单/付款/发布/拨号/发短信——那些动作都由你确认。",13,SUB,false),lp(-1,-2,16));
-        setPage("connectors",shell("连接器",page(col),"connect"));
-    }
-    View connectorRow(Connectors.Service svc,String cat){
-        boolean connected=svc.isDevice()?deviceGranted(svc):store.connectorConnected(svc.id);
-        LinearLayout wrap=new LinearLayout(this); wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setPadding(0,dp(8),0,dp(8));
-        LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(connectorIconView(svc,42));
-        LinearLayout mid=new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL);
-        mid.addView(tv(svc.name,16,TEXT,true));
-        mid.addView(tv(svc.desc,13,SUB,false));
-        LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(0,-2,1); mp.leftMargin=dp(12);
-        row.addView(mid,mp);
-        String action=svc.isDevice()?(connected?"查看":"授权"):(connected?"查看":"连接");
-        Button act=btn(action,connected?CARD2:PRIMARY,connected?TEXT:ON_PRIMARY); act.setTextSize(13);
-        act.setOnClickListener(v->{
-            if(svc.isDevice()) openDeviceConnector(svc);
-            else showConnectorWeb(svc, connected?svc.homeUrl:svc.loginUrl);
-        });
-        row.addView(act);
-        String key=cat+":"+svc.id;
-        row.setOnClickListener(v->{ connectorExpanded=key.equals(connectorExpanded)?null:key; showConnectors(); });
-        wrap.addView(row);
-        if(key.equals(connectorExpanded) && !svc.isDevice()){
-            LinearLayout row2=new LinearLayout(this);
+        col.addView(tv("直连你常用的平台：点「连接」在官方页面自己登录（会话只存手机本地，我不收集密码）；"
+            +"连接后小白能帮你在这些平台搜东西、打开页面。发布/下单/付款永远由你在平台内确认。",14,SUB,false),lp(-1,-2,6));
+        for(Connectors.Service svc:Connectors.ALL){
+            boolean connected=store.connectorConnected(svc.id);
+            LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(round(CARD,18)); card.setPadding(dp(16),dp(14),dp(16),dp(14));
+            LinearLayout head=new LinearLayout(this); head.setGravity(Gravity.CENTER_VERTICAL);
+            head.addView(connectorIconView(svc,44));
+            TextView svcName=tv(svc.name,18,TEXT,true);
+            LinearLayout.LayoutParams snp=new LinearLayout.LayoutParams(0,-2,1); snp.leftMargin=dp(12);
+            head.addView(svcName,snp);
+            head.addView(tv(connected?"● 已连接":"○ 未连接",13,connected?ACCENT:SUB,true));
+            card.addView(head);
+            card.addView(tv(svc.desc,14,SUB,false),lp(-1,-2,5));
+            LinearLayout row=new LinearLayout(this);
+            Button open=btn(connected?"打开":"连接",PRIMARY,ON_PRIMARY); open.setTextSize(13);
+            open.setOnClickListener(v->showConnectorWeb(svc, connected?svc.homeUrl:svc.loginUrl));
             Button app=btn("打开 App",CARD2,TEXT); app.setTextSize(13);
             app.setOnClickListener(v->openNativeApp(svc));
-            row2.addView(app,new LinearLayout.LayoutParams(0,-2,1));
+            row.addView(open,new LinearLayout.LayoutParams(0,-2,1));
+            LinearLayout.LayoutParams a2=new LinearLayout.LayoutParams(0,-2,1); a2.leftMargin=dp(8);
+            row.addView(app,a2);
             if(connected){
                 Button disc=btn("断开",CARD2,SUB); disc.setTextSize(13);
                 disc.setOnClickListener(v->new AlertDialog.Builder(this)
@@ -2787,55 +2007,27 @@ public class MainActivity extends Activity {
                     .setPositiveButton("断开",(d,w)->{ store.setConnectorConnected(svc.id,false); showConnectors(); })
                     .setNegativeButton("取消",null).show());
                 LinearLayout.LayoutParams d2=new LinearLayout.LayoutParams(0,-2,1); d2.leftMargin=dp(8);
-                row2.addView(disc,d2);
+                row.addView(disc,d2);
             }
-            wrap.addView(row2,lp(-1,-2,10));
+            card.addView(row,lp(-1,-2,12));
             LinearLayout searchRow=new LinearLayout(this);
-            EditText qq=input("在"+svc.name+"搜索…",false);
+            EditText q=input("在"+svc.name+"搜索…",false);
             Button go=btn("搜索",CARD2,TEXT); go.setTextSize(13);
             go.setOnClickListener(v->{
-                String text=qq.getText().toString().trim();
+                String text=q.getText().toString().trim();
                 if(text.isEmpty()){ toast("先输入要搜的内容"); return; }
                 showConnectorWeb(svc, svc.searchLink(text));
             });
-            searchRow.addView(qq,new LinearLayout.LayoutParams(0,-2,1));
+            searchRow.addView(q,new LinearLayout.LayoutParams(0,-2,1));
             LinearLayout.LayoutParams g2=new LinearLayout.LayoutParams(-2,-2); g2.leftMargin=dp(8);
             searchRow.addView(go,g2);
-            wrap.addView(searchRow,lp(-1,-2,8));
+            card.addView(searchRow,lp(-1,-2,10));
+            col.addView(card,lp(-1,-2,14));
         }
-        return wrap;
-    }
-    boolean deviceGranted(Connectors.Service svc){
-        if(svc.id.equals("calendar"))
-            return checkSelfPermission(Manifest.permission.READ_CALENDAR)==PackageManager.PERMISSION_GRANTED;
-        if(svc.id.equals("contacts"))
-            return checkSelfPermission(Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED;
-        return true; // 消息/电话/通知打开系统页面不需要额外权限
-    }
-    void openDeviceConnector(Connectors.Service svc){
-        try{
-            if(svc.id.equals("calendar")){
-                if(!deviceGranted(svc)){ requestPermissions(new String[]{Manifest.permission.READ_CALENDAR},21); return; }
-                Intent i=new Intent(Intent.ACTION_VIEW,Uri.parse("content://com.android.calendar/time"));
-                startActivity(i); return;
-            }
-            if(svc.id.equals("contacts")){
-                if(!deviceGranted(svc)){ requestPermissions(new String[]{Manifest.permission.READ_CONTACTS},22); return; }
-                startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("content://contacts/people/"))); return;
-            }
-            if(svc.id.equals("messages")){
-                Intent i=new Intent(Intent.ACTION_MAIN); i.addCategory(Intent.CATEGORY_APP_MESSAGING);
-                startActivity(i); return;
-            }
-            if(svc.id.equals("phone")){
-                startActivity(new Intent(Intent.ACTION_DIAL)); return; // 只打开拨号盘，不自动拨出
-            }
-            if(svc.id.equals("notifications")){
-                Intent i=new Intent("android.settings.APP_NOTIFICATION_SETTINGS");
-                i.putExtra("android.provider.extra.APP_PACKAGE",getPackageName());
-                startActivity(i); return;
-            }
-        }catch(Exception e){ toast("没能打开"+svc.name+"，请从系统桌面打开"); }
+        col.addView(tv("说明：这些平台的个人账号大多没有开放 API，直连方式是官方网页登录（你自己登录）+ App 跳转 + 官方搜索链接。"
+            +"我不会收集密码、不会绕过验证码，也不会替你下单/付款/发布——那些动作都在平台自己的页面由你确认。"
+            +"微博/淘宝/京东/支付宝的官方 API Key 可在「设置」里选填。",13,SUB,false),lp(-1,-2,16));
+        setPage("connectors",shell("连接器",page(col),"connect"));
     }
     void openNativeApp(Connectors.Service svc){
         Intent launch=getPackageManager().getLaunchIntentForPackage(svc.pkg);
@@ -2852,7 +2044,7 @@ public class MainActivity extends Activity {
         back.setOnClickListener(v->showConnectors());
         bar.addView(back);
         LinearLayout.LayoutParams cip=new LinearLayout.LayoutParams(dp(28),dp(28)); cip.leftMargin=dp(10);
-        View cicon=connectorIconView(svc,28); cicon.setLayoutParams(cip); bar.addView(cicon);
+        ImageView cicon=connectorIconView(svc,28); cicon.setLayoutParams(cip); bar.addView(cicon);
         TextView title=tv(svc.name,16,TEXT,true);
         LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(0,-2,1); tp.leftMargin=dp(8);
         bar.addView(title,tp);
@@ -3244,7 +2436,7 @@ public class MainActivity extends Activity {
             {"star","本机小脑","localbrain","简单问题本机秒答，不走云端；可选端侧小模型说明"},
         });
         settingsGroup(col,new String[][]{
-            {"plug","连接器","connectors","日历/联系人置顶，国内常用软件分类直连"},
+            {"plug","连接器","connectors","微信、淘宝、京东、美团、支付宝等 10 个平台"},
             {"wallet","钱包","wallet","小白不代付款，付款都在平台内由你确认"},
             {"lock","安全凭证存储库","vault","已保存的 API Key（脱敏显示，可删除）"},
             {"shield","权限","permissions","麦克风、通知等权限状态"},
@@ -3869,18 +3061,8 @@ public class MainActivity extends Activity {
                     else requestPermissions(need.toArray(new String[0]),9);
                 });
                 col.addView(authB,lp(-1,-2,14));
-                card.addView(tv("本地小模型（已预配置，打开即用）",16,TEXT,true),lp(-1,-2,14));
-                TextView lmStatus=tv(LocalModel.status(this),14,SUB,false);
-                card.addView(lmStatus,lp(-1,-2,8));
-                card.addView(tv("不用你配置：首次打开小白已在后台自动下载 Qwen2.5-0.5B 本地模型（约491MB，WiFi时下载、断点续传，不花流量钱），下好自动启用。简单问题在手机本地答，更快、没网也能聊（通话也一样）；复杂或需要联网的，自动请云端大模型。下载期间聊天照常。",14,SUB,false),lp(-1,-2,8));
-                Button lmBig=btn("升级更聪明的1.5B（约1.12GB，可选）",BTN,TEXT);
-                lmBig.setOnClickListener(v->{ toast("开始下载1.5B，WiFi下更快，可断点续传");
-                    new Thread(()->{ boolean ok=LocalModel.download(this,true,(d,t,m)->runOnUiThread(()->lmStatus.setText(m+" "+(d/1048576)+"/"+(t/1048576)+"MB")));
-                        runOnUiThread(()->lmStatus.setText(ok?LocalModel.status(this):"下载未完成，下次可续传")); }).start(); });
-                col.addView(lmBig,lp(-1,-2,10));
-                Button lmDel=btn("删除本地模型（释放空间）",BTN,TEXT);
-                lmDel.setOnClickListener(v->{ LocalModel.deleteAll(this); lmStatus.setText(LocalModel.status(this)); toast("已删除，下次打开会重新自动下载"); });
-                col.addView(lmDel,lp(-1,-2,10));
+                card.addView(tv("可选端侧小模型（评估中）",16,TEXT,true),lp(-1,-2,14));
+                card.addView(tv("真·端侧模型如 Qwen2.5-0.5B 量化版约 350-500MB，塞进安装包太大了。方案是以后做成可选下载：愿意装的人点一下下载到手机本地离线用，不装的人安装包还是小小一个。现在先用本机小脑，速度最快。",14,SUB,false),lp(-1,-2,8));
                 break; }
             case "help": {
                 title="帮助与支持"; col=subCol("");
@@ -4111,7 +3293,6 @@ public class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int code,String[] perms,int[] results){
         super.onRequestPermissionsResult(code,perms,results);
-        if(code==21||code==22){ showConnectors(); return; }
         if(code==2 && pendingVoiceForCall!=null){
             boolean forCall=pendingVoiceForCall; pendingVoiceForCall=null;
             if(results.length>0 && results[0]==PackageManager.PERMISSION_GRANTED){

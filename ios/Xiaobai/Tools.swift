@@ -541,18 +541,20 @@ enum LocalBrain {
         return nil
     }
 
-    /// v0.7.5 通话回应人性化：问时间/闲聊/普通提问直接答，不机械应「好嘞」；
-    /// 问天气应查天气；明确办事才先应一句。nil 表示直接回复。
+    /// v0.7.1 通话回应语本机预置（纯本地规则，不走大模型）：办事先应一句，
+    /// 时间/计算/闲聊秒答不加。返回 nil 表示直接回复即可。
     static func callAck(_ text: String) -> String? {
         let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if s.isEmpty { return nil }
-        if ["几点","几号","星期几","什么日期","算一下","计算","等于多少"].contains(where: { s.contains($0) }) { return nil }
-        if s.count <= 12 && !s.contains("天气") && ["你好","谢谢","再见","拜拜","笑话","你是谁","在吗","聊聊","陪我"].contains(where: { s.contains($0) }) { return nil }
-        if s.contains("天气") { return "好，我看看天气。" }
-        if ["新闻","搜索","查一下","查查","搜一下","联网","帮我查"].contains(where: { s.contains($0) }) { return "好，我查一下。" }
-        if ["提醒","闹钟","记一下","记笔记","记住","定个","叫我起床"].contains(where: { s.contains($0) }) { return "好嘞，我这就办。" }
+        if s.contains("天气") { return "好嘞，我这就查天气。" }
+        if ["新闻","搜索","查一下","查查","搜一下","联网"].contains(where: { s.contains($0) }) { return "好嘞，我这就查。" }
+        if ["提醒","闹钟","记一下","记笔记","记住","目标","生日"].contains(where: { s.contains($0) }) { return "好嘞，我这就办。" }
         if ["打开","淘宝","京东","微信","美团","支付宝","抖音","快手","小红书","微博"].contains(where: { s.contains($0) }) { return "好嘞，我这就打开。" }
-        if ["帮我写","帮我做","帮我生成","帮我整理","帮我翻译","写一篇","写一个","生成"].contains(where: { s.contains($0) }) { return "好，我来弄。" }
+        if ["几点","时间","几号","星期","日期","算一下","计算","等于多少"].contains(where: { s.contains($0) }) { return nil }
+        if s.count <= 8 && ["你好","谢谢","再见","拜拜","笑话","你是谁","在吗"].contains(where: { s.contains($0) }) { return nil }
+        if s.count >= 10 || ["为什么","怎么","如何","帮我","写","做","分析","推荐","介绍"].contains(where: { s.contains($0) }) {
+            return "好嘞，我想想，马上回你。"
+        }
         return nil
     }
 
