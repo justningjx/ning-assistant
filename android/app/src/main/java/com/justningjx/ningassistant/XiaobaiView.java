@@ -196,7 +196,7 @@ public class XiaobaiView extends FrameLayout {
         return v;
     }
 
-    private static Bitmap fullBmp, callBmp, workBmp, catBmp, catCallBmp, pangBmp, pangCallBmp;
+    private static volatile Bitmap fullBmp, callBmp, workBmp, catBmp, catCallBmp, pangBmp, pangCallBmp;
     /** v0.7.36 双默认形象：小胖为默认，小白猫为第二默认，随时可切换。 */
     public static boolean isCatSkin(Context c){ return "cat".equals(skin(c)); }
     public static boolean isXiaopangSkin(Context c){ return "xiaopang".equals(skin(c)); }
@@ -232,7 +232,8 @@ public class XiaobaiView extends FrameLayout {
             java.util.Collections.newSetFromMap(new java.util.WeakHashMap<XiaobaiView,Boolean>()));
     public static void setSkin(Context c,String skin){
         String v=normalizeSkin(skin);
-        c.getSharedPreferences("ning",Context.MODE_PRIVATE).edit().putString("mascot_skin",v).commit();
+        preloadAllSkins(c); // 目标形象若未就绪，视图保留旧形象等后台解码完再无缝换，绝不白屏
+        c.getSharedPreferences("ning",Context.MODE_PRIVATE).edit().putString("mascot_skin",v).apply();
         for(final XiaobaiView view:new java.util.ArrayList<>(LIVE_VIEWS))
             view.post(new Runnable(){ public void run(){ view.applySkin(); } });
     }
@@ -254,6 +255,48 @@ public class XiaobaiView extends FrameLayout {
         try (InputStream in = c.getAssets().open(name)) {
             return BitmapFactory.decodeStream(in);
         } catch (Exception e) { return null; }
+    }
+    // v0.7.37 换形象白屏修复：形象图后台预解码，切换时目标图已就绪、无缝替换。
+    // 此前每次新建形象视图都在主线程同步解码 7 张大 PNG（合计约 3.8MB），
+    // 且切换后整页重建，主线程被堵住数百毫秒~数秒，屏幕只剩白色背景。
+    private static volatile boolean preloadStarted = false;
+    private static final Object LOAD_LOCK = new Object();
+    /** 只解码某个形象需要的图（已解码直接返回）。可在任意线程调用。 */
+    private static void ensureSkinBitmaps(Context c, String kind) {
+        synchronized (LOAD_LOCK) {
+            if ("cat".equals(kind)) {
+                if (catBmp == null) catBmp = load(c, "xiaocat.png");
+                if (catCallBmp == null) catCallBmp = load(c, "xiaocat_call.png");
+            } else if ("xiaobai".equals(kind)) {
+                if (fullBmp == null) fullBmp = load(c, "xiaobai.png");
+                if (callBmp == null) callBmp = load(c, "xiaobai_call.png");
+                if (workBmp == null) workBmp = load(c, "xiaobai_working.png");
+            } else if ("dog".equals(kind) || "rabbit".equals(kind) || "robot".equals(kind)) {
+                drawnSkin(kind);
+            } else { // xiaopang 默认
+                if (pangBmp == null) pangBmp = load(c, "xiaopang.png");
+                if (pangCallBmp == null) pangCallBmp = load(c, "xiaopang_call.png");
+            }
+        }
+    }
+    private static boolean skinReady(String kind) {
+        if ("cat".equals(kind)) return catBmp != null;
+        if ("xiaobai".equals(kind)) return fullBmp != null;
+        if ("dog".equals(kind) || "rabbit".equals(kind) || "robot".equals(kind))
+            return drawnSkins.containsKey(kind);
+        return pangBmp != null;
+    }
+    /** 后台预解码全部形象（只跑一次），就绪后通知所有活视图无缝对齐。 */
+    static void preloadAllSkins(final Context c) {
+        if (preloadStarted) return;
+        preloadStarted = true;
+        final Context app = c.getApplicationContext();
+        new Thread(new Runnable() { public void run() {
+            for (String k : new String[]{"xiaopang","cat","xiaobai","dog","rabbit","robot"})
+                ensureSkinBitmaps(app, k);
+            for (final XiaobaiView view : new java.util.ArrayList<>(LIVE_VIEWS))
+                view.post(new Runnable() { public void run() { view.applySkin(); } });
+        } }, "xiaobai-skin-preload").start();
     }
 
     private final MeshImageView img;
@@ -302,7 +345,13 @@ public class XiaobaiView extends FrameLayout {
     }
     /** 按当前保存的形象刷新本视图（顶栏/通话/侧边栏/预览同步切换，即时生效）。 */
     void applySkin(){
-        skinKind = skin(getContext());
+        String target = skin(getContext());
+        if (!skinReady(target)) {
+            preloadAllSkins(getContext());
+            if (img != null && img.hasImage()) return; // 旧形象继续显示，就绪后预加载线程会再通知刷新
+            ensureSkinBitmaps(getContext(), target); // 首次上屏无图可留时才同步解码当前形象一张
+        }
+        skinKind = target;
         catSkin = "cat".equals(skinKind) && catBmp != null;
         pangSkin = "xiaopang".equals(skinKind) && pangBmp != null;
         img.catMode = catSkin; img.pangMode = pangSkin;
@@ -315,14 +364,9 @@ public class XiaobaiView extends FrameLayout {
     }
     public XiaobaiView(Context c) {
         super(c);
-        if (fullBmp == null) fullBmp = load(c, "xiaobai.png");
-        if (callBmp == null) callBmp = load(c, "xiaobai_call.png");
-        if (workBmp == null) workBmp = load(c, "xiaobai_working.png");
-        if (catBmp == null) catBmp = load(c, "xiaocat.png");
-        if (catCallBmp == null) catCallBmp = load(c, "xiaocat_call.png");
-        if (pangBmp == null) pangBmp = load(c, "xiaopang.png");
-        if (pangCallBmp == null) pangCallBmp = load(c, "xiaopang_call.png");
         skinKind = skin(c);
+        ensureSkinBitmaps(c, skinKind); // 主线程只解码当前形象，其余后台预解码（v0.7.37 防白屏）
+        preloadAllSkins(c);
         catSkin = "cat".equals(skinKind) && catBmp != null;
         pangSkin = "xiaopang".equals(skinKind) && pangBmp != null;
         ring = new View(c);
@@ -679,6 +723,7 @@ public class XiaobaiView extends FrameLayout {
         private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.FILTER_BITMAP_FLAG);
         MeshImageView(Context c) { super(c); }
         void setImageBitmap(Bitmap b) { bmp = b; invalidate(); }
+        boolean hasImage() { return bmp != null; }
         void setCrop(boolean c) { crop = c; invalidate(); }
         private static double gauss(double x, double y, double cx, double cy, double rx, double ry) {
             double dx = (x - cx) / rx, dy = (y - cy) / ry;

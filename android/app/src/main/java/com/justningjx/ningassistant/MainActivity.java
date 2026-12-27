@@ -1532,20 +1532,20 @@ public class MainActivity extends Activity {
         try{
             // v0.7.36 双默认形象：小胖（默认）/小白猫（第二默认）随时切换，顺序注意「小白猫」含「小白」须先判
             if(t.matches(".*(变回小胖|变成小胖|换成小胖|换回小胖|小胖形象|变回自己的模样|变回自己).*")){
-                XiaobaiView.setSkin(this,"xiaopang"); showChat();
+                XiaobaiView.setSkin(this,"xiaopang"); // v0.7.37 原地换形象，不整页重建防白屏
                 return "换好啦，我现在是小胖形象，就是我现在的模样。想变小白猫就说「变回小白猫」。";
             }
             if(t.matches(".*(变回小白猫|变成小白猫|换成小白猫|换回小白猫|小白猫形象|换成小猫|变成小猫|小猫形象).*")){
-                XiaobaiView.setSkin(this,"cat"); showChat();
+                XiaobaiView.setSkin(this,"cat"); // v0.7.37 原地换形象，不整页重建防白屏
                 return "喵，换好啦，我现在是小白猫形象。想变回小胖就说「变成小胖」。";
             }
             if(t.matches(".*(换回小白|变回小白|原小白形象|换成小白|变成小白).*")){
-                XiaobaiView.setSkin(this,"xiaobai"); showChat();
+                XiaobaiView.setSkin(this,"xiaobai"); // v0.7.37 原地换形象，不整页重建防白屏
                 return "换回原小白形象啦。想变小胖就说「变成小胖」，想变小白猫就说「变回小白猫」。";
             }
             if(t.matches(".*(换成|变成|换)(小狗|兔子|机器人).*")){
                 String k=t.contains("小狗")?"dog":t.contains("兔子")?"rabbit":"robot";
-                XiaobaiView.setSkin(this,k); showChat();
+                XiaobaiView.setSkin(this,k); // v0.7.37 原地换形象，不整页重建防白屏
                 return "换好啦，我现在是"+XiaobaiView.skinLabel(k)+"。还能换小胖、小白猫、原小白、小狗、兔子、机器人。";
             }
             if(t.matches(".*(声音高一点|音调高|声音尖一点).*")){
@@ -3845,7 +3845,7 @@ public class MainActivity extends Activity {
         settingsGroup(col,new String[][]{
             {"logout","退出","logout","清除连接器会话与 Key，回到演示模式"},
         });
-        col.addView(tv("小白 v0.7.36 · 小胖形象（默认，可换小白猫）· 手机独立运行，配好模型 Key 就能用，不依赖电脑/服务器",12,SUB,false),lp(-1,-2,10));
+        col.addView(tv("小白 v0.7.37 · 小胖形象（默认，可换小白猫）· 手机独立运行，配好模型 Key 就能用，不依赖电脑/服务器",12,SUB,false),lp(-1,-2,10));
         setPage("settings",settingsShell("设置",col,true));
     }
     LinearLayout subCol(String desc){
@@ -5129,15 +5129,27 @@ public class MainActivity extends Activity {
                 card.addView(animBox,lp(-1,-2,8));
                 // v0.7.36 双默认形象置顶：小胖（默认）/小白猫（第二默认），原小白/小狗/兔子/机器人保留在后
                 // 切换即时生效并记住选择，聊天顶栏/通话大圆/侧边栏/设置预览同步
-                card.addView(tv("形象："+XiaobaiView.skinLabel(XiaobaiView.skin(this))+"（小胖为默认，小白猫为第二默认）",15,TEXT,true),lp(-1,-2,14));
+                final TextView skinLab=tv("形象："+XiaobaiView.skinLabel(XiaobaiView.skin(this))+"（小胖为默认，小白猫为第二默认）",15,TEXT,true);
+                card.addView(skinLab,lp(-1,-2,14));
                 String[][] skins={{"xiaopang","小胖形象（默认）"},{"cat","小白猫形象（第二默认）"},
                     {"xiaobai","原小白形象"},{"dog","小狗形象"},{"rabbit","兔子形象"},{"robot","机器人形象"}};
-                for(String[] sk:skins){
+                final Button[] skinBtns=new Button[skins.length];
+                for(int si=0;si<skins.length;si++){
+                    final String[] sk=skins[si];
                     boolean cur=sk[0].equals(XiaobaiView.skin(this));
                     Button b=btn(cur?"✓ "+sk[1]:"换成"+sk[1],cur?PRIMARY:CARD2,cur?ON_PRIMARY:TEXT);
+                    skinBtns[si]=b;
                     final String k=sk[0];
                     b.setOnClickListener(v->{ XiaobaiView.setSkin(this,k);
-                        toast("已换成"+XiaobaiView.skinLabel(k)); showSettingsSub("appearance"); });
+                        toast("已换成"+XiaobaiView.skinLabel(k));
+                        // v0.7.37 原地更新选中态，不整页重建（重建会同步重绘全页造成白屏停顿）
+                        skinLab.setText("形象："+XiaobaiView.skinLabel(k)+"（小胖为默认，小白猫为第二默认）");
+                        for(int j=0;j<skins.length;j++){
+                            boolean c2=skins[j][0].equals(k);
+                            skinBtns[j].setText(c2?"✓ "+skins[j][1]:"换成"+skins[j][1]);
+                            skinBtns[j].setTextColor(c2?ON_PRIMARY:TEXT);
+                            skinBtns[j].setBackground(round(c2?PRIMARY:CARD2,14));
+                        } });
                     card.addView(b,lp(-1,-2,8));
                 }
                 card.addView(tv("聊天里说「变成小胖」「变回小白猫」随时切换（也能换原小白/小狗/兔子/机器人），动作状态对所有形象通用，圆圈背景不动。",12,SUB,false),lp(-1,-2,8));
