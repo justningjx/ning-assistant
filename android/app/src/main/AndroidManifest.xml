@@ -7,6 +7,58 @@
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FLASHLIGHT" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- v0.7.18 不依赖 GMS/Google 服务：无 Firebase、无 Play Services，华为/鸿蒙/卓易通可装可用。
+         queries 只为按名字打开已装应用（启动器可见范围），不申请 QUERY_ALL_PACKAGES。 -->
+    <queries>
+        <!-- v0.7.23 常用 App 包可见性：按名字打开应用需声明，否则 Android 11+ 查不到已装应用 -->
+        <package android:name="cn.wps.moffice_eng" />
+        <package android:name="com.alibaba.android.rimet" />
+        <package android:name="com.autonavi.minimap" />
+        <package android:name="com.baidu.BaiduMap" />
+        <package android:name="com.baidu.searchbox" />
+        <package android:name="com.dianping.v1" />
+        <package android:name="com.eg.android.AlipayGphone" />
+        <package android:name="com.jingdong.app.mall" />
+        <package android:name="com.jingdong.app.mall.lite" />
+        <package android:name="com.kuaishou.nebula" />
+        <package android:name="com.luna.music" />
+        <package android:name="com.netease.cloudmusic" />
+        <package android:name="com.qiyi.video" />
+        <package android:name="com.sankuai.meituan" />
+        <package android:name="com.sankuai.meituan.takeout.new" />
+        <package android:name="com.sdu.didi.psnger" />
+        <package android:name="com.sina.weibo" />
+        <package android:name="com.smile.gifmaker" />
+        <package android:name="com.ss.android.article.lite" />
+        <package android:name="com.ss.android.article.news" />
+        <package android:name="com.ss.android.lark" />
+        <package android:name="com.ss.android.ugc.aweme" />
+        <package android:name="com.ss.android.ugc.aweme.lite" />
+        <package android:name="com.taobao.idlefish" />
+        <package android:name="com.taobao.taobao" />
+        <package android:name="com.tencent.mm" />
+        <package android:name="com.tencent.mobileqq" />
+        <package android:name="com.tencent.qqlive" />
+        <package android:name="com.tencent.qqmusic" />
+        <package android:name="com.tmall.wireless" />
+        <package android:name="com.tongcheng.android" />
+        <package android:name="com.tv.danmaku.bili" />
+        <package android:name="com.xingin.xhs" />
+        <package android:name="com.xunmeng.pinduoduo" />
+        <package android:name="com.youku.phone" />
+        <package android:name="com.zhihu.android" />
+        <package android:name="ctrip.android.view" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
     <application android:label="小白" android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher" android:theme="@style/AppTheme"
         android:usesCleartextTraffic="true" android:allowBackup="true">
@@ -20,5 +72,35 @@
         <receiver android:name=".ReminderReceiver" android:exported="false" />
         <receiver android:name=".BriefingReceiver" android:exported="false" />
         <receiver android:name=".BirthdayReceiver" android:exported="false" />
+        <receiver android:name=".RoutineReceiver" android:exported="false" />
+        <receiver android:name=".BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+        <!-- v0.7.25 文件卡打开/分享：只暴露内部生成文件，临时授权 -->
+        <provider android:name=".FileShareProvider"
+            android:authorities="com.justningjx.ningassistant.files"
+            android:exported="false" android:grantUriPermissions="true" />
+        <!-- 无障碍：必须主人手动开启；鸿蒙/卓易通不可用时优雅降级（其余本机功能照常） -->
+        <service android:name=".XiaobaiAccessibilityService"
+            android:label="@string/accessibility_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+        <!-- 通知监听：必须主人手动授权通知使用权；不可用时降级为动态页提醒 -->
+        <service android:name=".XiaobaiNotificationListener"
+            android:label="@string/notification_listener_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

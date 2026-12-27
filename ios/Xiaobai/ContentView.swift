@@ -1,5 +1,60 @@
 import SwiftUI
 
+// v0.7.24 主人要求：工作细节隐藏——图片 markdown/裸图片链接直接显示图片，
+// 超长/签名 URL 不显示原文；工作中只显示「工作中」+特效。
+enum DisplaySanitize {
+    static func imageURLs(in text: String) -> [URL] {
+        var urls: [URL] = []
+        let patterns = [#"!\[[^\]]*\]\(\s*(https?://[^)\s]+)\s*\)"#,
+                        #"(?<![\w(])https?://[^\s)\]<>]+?\.(?:png|jpe?g|webp|gif)(?:\?[^\s)\]<>]*)?"#]
+        for pat in patterns {
+            if let re = try? NSRegularExpression(pattern: pat, options: [.caseInsensitive]) {
+                for m in re.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+                    let r = m.numberOfRanges > 1 ? m.range(at: 1) : m.range
+                    if let range = Range(r, in: text), let u = URL(string: String(text[range])),
+                       !urls.contains(u) { urls.append(u) }
+                }
+            }
+        }
+        return urls
+    }
+    /// v0.7.25 文件卡路径提取（[[FILE:path]] 只转卡片，不显示路径原文）
+    static func filePaths(in text: String) -> [String] {
+        var paths: [String] = []
+        if let re = try? NSRegularExpression(pattern: #"\[\[FILE:([^\]]+)\]\]"#) {
+            for m in re.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+                if let r = Range(m.range(at: 1), in: text) { paths.append(String(text[r])) }
+            }
+        }
+        return paths
+    }
+    static func text(_ raw: String) -> String {
+        var t = raw
+        t = t.replacingOccurrences(of: #"\[\[(FILE|VIDEO|AUDIO):[^\]]+\]\]"#,
+                                   with: "", options: .regularExpression)
+        t = t.replacingOccurrences(of: #"!\[[^\]]*\]\(https?://[^)\s]+\)"#,
+                                   with: "", options: .regularExpression)
+        t = t.replacingOccurrences(of: #"!\[[^\]]*\]\([^)]*$"#,
+                                   with: "", options: .regularExpression)
+        if let re = try? NSRegularExpression(pattern: #"https?://[^\s)\]<>]+"#) {
+            var out = ""; var last = t.startIndex
+            for m in re.matches(in: t, range: NSRange(t.startIndex..., in: t)) {
+                guard let r = Range(m.range, in: t) else { continue }
+                out += t[last..<r.lowerBound]
+                let url = String(t[r])
+                let low = url.lowercased()
+                let hidden = url.count > 80 || low.contains("x-amz-") || low.contains("signature=")
+                    || low.contains("security-token") || low.contains("token=")
+                out += hidden ? "[链接已隐藏]" : url
+                last = r.upperBound
+            }
+            out += t[last...]
+            t = out
+        }
+        return t.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
 struct ContentView: View {
     var body: some View {
         TabView {
@@ -31,7 +86,7 @@ struct ChatView: View {
     /// 通话状态：聆听中 / 思考中 / 说话中（不显示转写文字）
     private var callStatus: String {
         if voice.speaking { return "说话中" }
-        if busy { return "思考中" }
+        if busy { return "工作中" }
         return "聆听中"
     }
 
@@ -65,24 +120,9 @@ struct ChatView: View {
                             }
                             ForEach(store.messages.filter { !$0.text.hasPrefix("【工具结果】") && !$0.text.hasPrefix("【系统】") }) { m in bubble(m) }
                             if busy {
+                                // v0.7.24 只显示「工作中」+特效，不显示步骤/流式半截内容
                                 HStack(alignment: .top, spacing: 8) {
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        if streamingText.isEmpty {
-                                            // 思考中：三点打字气泡
-                                            TypingDots()
-                                                .padding(.horizontal, 14).padding(.vertical, 12)
-                                                .background(Self.assistantBubble)
-                                                .clipShape(RoundedRectangle(cornerRadius: 22))
-                                            if !status.isEmpty {
-                                                Text(status).font(.caption).foregroundColor(.secondary)
-                                            }
-                                        } else {
-                                            Text(streamingText)
-                                                .padding(.horizontal, 14).padding(.vertical, 10)
-                                                .background(Self.assistantBubble)
-                                                .clipShape(RoundedRectangle(cornerRadius: 22))
-                                        }
-                                    }
+                                    WorkingBubble()
                                     Spacer(minLength: 48)
                                 }
                                 .id("streaming")
@@ -144,7 +184,7 @@ struct ChatView: View {
     /// v0.6.3 顶栏（按 Muse 参考图）：左菜单圆钮 / 中央全身站立吉祥物+
     /// 下方白色胶囊「小白」+状态行 / 右电话+礼物胶囊。进通话同一形象放大。
     private var headerStatus: String? {
-        if busy { return status.isEmpty ? "正在思考" : status }
+        if busy { return "工作中" } // v0.7.24 不显示具体步骤
         if !options.isEmpty { return "需要批准" }
         if voice.listening { return "聆听中" }
         return nil
@@ -206,11 +246,58 @@ struct ChatView: View {
             }
         } else {
             HStack(alignment: .top, spacing: 8) {
-                Text(ToolParser.stripProtocol(m.text))
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(Self.assistantBubble)
-                    .clipShape(RoundedRectangle(cornerRadius: 22))
-                    .onTapGesture { voice.speak(m.text) }
+                VStack(alignment: .leading, spacing: 6) {
+                    let clean = DisplaySanitize.text(ToolParser.stripProtocol(m.text))
+                    if !clean.isEmpty {
+                        Text(clean)
+                            .padding(.horizontal, 14).padding(.vertical, 10)
+                            .background(Self.assistantBubble)
+                            .clipShape(RoundedRectangle(cornerRadius: 22))
+                            .onTapGesture { voice.speak(clean) }
+                    }
+                    ForEach(DisplaySanitize.imageURLs(in: m.text), id: \.absoluteString) { url in
+                        AsyncImage(url: url) { phase in
+                            switch phase {
+                            case .success(let img):
+                                img.resizable().scaledToFit()
+                            case .failure:
+                                Text("图片没加载出来").font(.caption).foregroundColor(.secondary)
+                                    .frame(width: 200, height: 120)
+                            default:
+                                ProgressView().frame(width: 200, height: 120)
+                            }
+                        }
+                        .frame(maxWidth: 240, maxHeight: 300)
+                        .clipShape(RoundedRectangle(cornerRadius: 18))
+                    }
+                    // v0.7.25 真文件卡：文件名+大小，点按分享/打开，不显示路径链接
+                    ForEach(DisplaySanitize.filePaths(in: m.text), id: \.self) { path in
+                        let url = URL(fileURLWithPath: path)
+                        let exists = FileManager.default.fileExists(atPath: path)
+                        let size = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? Int) ?? nil
+                        HStack(spacing: 12) {
+                            Text(FileMaker.icon(url.lastPathComponent)).font(.title2)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(url.lastPathComponent).font(.subheadline).bold()
+                                Text(exists
+                                     ? "\(ByteCountFormatter.string(fromByteCount: Int64(size ?? 0), countStyle: .file)) · 点按打开/分享"
+                                     : "文件不在了，再让我生成一次")
+                                    .font(.caption).foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            Text("›").foregroundColor(.secondary)
+                        }
+                        .padding(12)
+                        .background(Color.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 18))
+                        .shadow(color: .black.opacity(0.06), radius: 3, y: 1)
+                        .overlay {
+                            if exists {
+                                ShareLink(item: url) { Color.clear }
+                            }
+                        }
+                    }
+                }
                 Spacer(minLength: 48)
             }
         }
@@ -272,6 +359,38 @@ struct ChatView: View {
             }
             return
         }
+        // v0.7.25 生成文件直达：本机真文件交付，不给链接（工作中只显示特效）
+        if text.range(of: #"(可以|能|会不会|能不能).*(生成|做).*(?i:ppt|word|excel|pdf|文档|表格|文件)"#,
+                      options: .regularExpression) != nil, text.count <= 22 {
+            let reply = "能，我本机直接做成真文件发你，点卡片就能打开，不用下载链接。支持 PPT、Word、Excel、PDF、文本/Markdown。比如说「生成一个包含佛汝德数实验内容的PPT」。"
+            store.messages.append(Message(role: "assistant", text: reply))
+            store.saveMessages()
+            if inCall { voice.speak(reply) }
+            return
+        }
+        if let fileIntent = FileMaker.parseIntent(text) {
+            store.saveMessages()
+            busy = true
+            status = "工作中"
+            Task { @MainActor in
+                let reply = await Task.detached {
+                    FileMaker.generate(type: fileIntent.type, topic: fileIntent.topic)
+                }.value
+                store.messages.append(Message(role: "assistant", text: reply))
+                store.saveMessages()
+                busy = false
+                status = ""
+                if inCall { voice.speak("文件做好了，点卡片就能打开。") }
+            }
+            return
+        }
+        // v0.7.18 确定性直达：任务/例行/审计本机直办（零模型往返）
+        if let agent = NoModelGuide.agentIntent(text, store: store) {
+            store.messages.append(Message(role: "assistant", text: agent))
+            store.saveMessages()
+            if inCall { voice.speak(agent) }
+            return
+        }
         // v0.6.9 本机小脑：短句明确意图本地直答（问候/时间/计算/换算/
         // 提醒/笔记/记忆/目标），匹配不上返回 nil 走云端，防误答。
         if let local = LocalBrain.reply(to: text, store: store) {
@@ -280,6 +399,14 @@ struct ChatView: View {
             if inCall { voice.speak(local) }
             return
         }
+        // v0.7.18 没配置模型：友好引导配置，不报错不装死（本机能办的上面已办完）
+        if !store.hasUsableModel {
+            store.messages.append(Message(role: "assistant", text: NoModelGuide.text(store: store)))
+            store.saveMessages()
+            if inCall { voice.speak("我还没配置大模型，去设置里配一下免费 Key 就能接着办。") }
+            return
+        }
+        if store.messages.count > 60 { store.compressConversation() } // 长对话自动摘要压缩
         store.saveMessages()
         busy = true
         status = ""
@@ -341,6 +468,32 @@ struct ChatView: View {
 }
 
 // MARK: - 三点打字
+/// v0.7.24 工作中气泡：「工作中」+ 跳动圆点 + 流光条，不显示具体工作内容。
+struct WorkingBubble: View {
+    @State private var sweep = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 8) {
+                Text("工作中").font(.subheadline).foregroundColor(.secondary)
+                TypingDots()
+            }
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.gray.opacity(0.18)).frame(width: 118, height: 4)
+                Capsule()
+                    .fill(LinearGradient(colors: [.blue.opacity(0), .blue, .blue.opacity(0)],
+                                         startPoint: .leading, endPoint: .trailing))
+                    .frame(width: 46, height: 4)
+                    .offset(x: sweep ? 72 : 0)
+                    .animation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true), value: sweep)
+            }
+        }
+        .padding(.horizontal, 18).padding(.vertical, 13)
+        .background(ChatView.assistantBubble)
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+        .onAppear { sweep = true }
+    }
+}
+
 struct TypingDots: View {
     @State private var animating = false
 
@@ -370,7 +523,7 @@ struct CallView: View {
 
     private var status: String {
         if voice.speaking { return "说话中" }
-        if busy { return "努力工作中" }
+        if busy { return "工作中" }
         return "聆听中"
     }
 
@@ -571,6 +724,11 @@ struct SettingsView: View {
                     LabeledContent("Key", value: store.keyTail)
                     LabeledContent("上次测试", value: store.lastTest)
                 }
+                Section("小白管家") {
+                    NavigationLink("任务/例行/记忆/审批/审计") { AgentHubView() }
+                    Text("全本机：手机独立运行，不依赖电脑/服务器。")
+                        .font(.caption).foregroundColor(.secondary)
+                }
                 Section("记忆") {
                     if store.memories.isEmpty {
                         Text("还没记住什么。在聊天里说「记住……」就行。")
@@ -581,7 +739,7 @@ struct SettingsView: View {
                     }
                 }
                 Section("关于") {
-                    LabeledContent("版本", value: "0.6.9 iOS")
+                    LabeledContent("版本", value: "0.7.18 iOS（源码同步，未编译验证）")
                     Text("小白是开源免费的 AI 助手，Key 只存在你手机的钥匙串里，不经过任何服务器。")
                         .font(.caption).foregroundColor(.secondary)
                 }

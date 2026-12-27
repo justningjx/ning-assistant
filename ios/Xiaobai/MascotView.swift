@@ -1,15 +1,18 @@
 import SwiftUI
 
-/// 小白形象 v0.6.8：真实毛茸茸全身图样子不变，按状态像真人来回变。
+/// 小白形象 v0.7.19：默认小猫（mascot_cat），原小白保留可切换（UserDefaults mascot_skin=xiaobai）。
 /// 闲时全身无道具、说话张嘴手势、工作(working)小圆圈戴耳机抱电脑打字、开心蹦跳；平滑交叉淡入。
 /// 动画只做整图变换，样子不变；v0.6.7 动作自然化：非对称呼吸、相位错开、
 /// 伪随机小动作（歪头/小跳/伸懒腰/点头/挥手感）、说话音节包络，缓入缓出不生硬。
 struct MascotView: View {
     var size: CGFloat = 44
     var working: Bool = false
+    // v0.7.18 逐帧状态机（与安卓同帧表）：idle/listening/speaking/thinking/working/happy/wave/sleepy
+    var state: MascotState = .idle
     var fullBody: Bool = false
     var whiteCircle: Bool = false
     @State private var start = Date()
+    private var catSkin: Bool { UserDefaults.standard.string(forKey: "mascot_skin") != "xiaobai" }
 
     var body: some View {
         TimelineView(.periodic(from: start, by: 1.0 / 30.0)) { ctx in
@@ -59,11 +62,14 @@ struct MascotView: View {
                 }
             }
         }
-        // 真图切片层参数：眨眼/嘴巴/手臂，全部裁自同一张真图，绝不重绘
+        // v0.7.18 逐帧姿态采样（帧表见 AgentHub.swift MascotFrames），圆圈背景不动
+        let pose = MascotFrames.sample(working ? .working : state, time: t)
+        // 真图切片层参数：眨眼/弯眼/嘴巴/双臂，全部裁自同一张真图，绝不重绘
         let blinkP = (t.truncatingRemainder(dividingBy: 3.7)) / 0.22
-        let blink = blinkP < 1 ? sin(blinkP * .pi) : 0.0
-        let mouth = 0.08 // 说话张嘴由安卓/通话层驱动；iOS working=思考工作，嘴巴安静
-        let armSwing = sin(t * 1.55 + 0.9) * 4.0
+        let blink = max(blinkP < 1 ? sin(blinkP * .pi) : 0.0, 1 - pose.eyeOpen)
+        let mouth = pose.mouth
+        let armSwing = pose.armL * 8.0
+        let armSwingR = pose.armR * 8.0
         return ZStack {
           Group {
             if !fullBody {
@@ -79,20 +85,39 @@ struct MascotView: View {
                 .rotationEffect(.degrees(rot), anchor: UnitPoint(x: 0.5, y: 0.92))
                 .scaleEffect(x: 1, y: sy, anchor: UnitPoint(x: 0.5, y: 0.92))
             // 眼睛切片：眨眼压扁（裁自真图）
-            patch(x: 0.30, y: fullBody ? 0.17 : 0.28, w: 0.40, h: 0.11)
+            patch(x: catSkin ? 0.20 : 0.30, y: fullBody ? (catSkin ? 0.255 : 0.17) : 0.28,
+                  w: catSkin ? 0.34 : 0.40, h: 0.11)
                 .scaleEffect(x: 1, y: 1 - blink * 0.8, anchor: UnitPoint(x: 0.5, y: 0.5))
                 .offset(x: tx, y: ty + (fullBody ? 0 : size * 0.06))
             // 嘴巴切片：说话张合
-            patch(x: 0.42, y: fullBody ? 0.235 : 0.38, w: 0.16, h: 0.06)
+            patch(x: catSkin ? 0.30 : 0.42, y: fullBody ? (catSkin ? 0.37 : 0.235) : 0.38,
+                  w: catSkin ? 0.15 : 0.16, h: 0.06)
                 .scaleEffect(x: 1 + mouth * 0.08, y: 1 + mouth * 0.5, anchor: UnitPoint(x: 0.5, y: 0.3))
                 .offset(x: tx, y: ty + (fullBody ? 0 : size * 0.06))
-            // 左臂切片：肩部为轴摆动
-            patch(x: 0.0, y: fullBody ? 0.44 : 0.58, w: 0.20, h: 0.36)
+            // 小猫双耳切片：竖起/耷拉独立（原小白无此层，catSkin 才显示）
+            if catSkin {
+                patch(x: 0.06, y: fullBody ? 0.03 : 0.10, w: 0.22, h: 0.20)
+                    .rotationEffect(.degrees(-pose.earL * 7), anchor: UnitPoint(x: 0.7, y: 0.95))
+                    .offset(x: tx, y: ty - pose.earL * size * 0.012 + (fullBody ? 0 : size * 0.06))
+                patch(x: 0.47, y: fullBody ? 0.03 : 0.10, w: 0.22, h: 0.20)
+                    .rotationEffect(.degrees(pose.earR * 7), anchor: UnitPoint(x: 0.3, y: 0.95))
+                    .offset(x: tx, y: ty - pose.earR * size * 0.012 + (fullBody ? 0 : size * 0.06))
+                // 小猫尾巴切片：摆动/抬起（全身才有尾）
+                if fullBody {
+                    patch(x: 0.68, y: 0.68, w: 0.32, h: 0.30)
+                        .rotationEffect(.degrees(pose.tail * 9), anchor: UnitPoint(x: 0.05, y: 0.75))
+                        .offset(x: tx, y: ty - pose.tailLift * size * 0.02)
+                }
+            }
+            // 左臂/左前爪切片：肩部为轴摆动
+            patch(x: catSkin ? 0.13 : 0.0, y: fullBody ? (catSkin ? 0.66 : 0.44) : 0.58,
+                  w: catSkin ? 0.20 : 0.20, h: catSkin ? 0.32 : 0.36)
                 .rotationEffect(.degrees(armSwing), anchor: UnitPoint(x: 0.85, y: 0.05))
                 .offset(x: tx, y: ty + (fullBody ? 0 : size * 0.06))
             // 右臂切片：反相摆动
-            patch(x: 0.80, y: fullBody ? 0.44 : 0.58, w: 0.20, h: 0.36)
-                .rotationEffect(.degrees(-armSwing), anchor: UnitPoint(x: 0.15, y: 0.05))
+            patch(x: catSkin ? 0.38 : 0.80, y: fullBody ? (catSkin ? 0.66 : 0.44) : 0.58,
+                  w: 0.20, h: catSkin ? 0.32 : 0.36)
+                .rotationEffect(.degrees(armSwingR - pose.wave * sin(t * 9) * 10), anchor: UnitPoint(x: 0.15, y: 0.05))
                 .offset(x: tx, y: ty + (fullBody ? 0 : size * 0.06))
           }
           .opacity(working ? 0 : 1)
@@ -128,7 +153,7 @@ struct MascotView: View {
     }
 
     private var workingImage: Image {
-        if let path = Bundle.main.path(forResource: "mascot_working", ofType: "png"),
+        if let path = Bundle.main.path(forResource: catSkin ? "mascot_cat_working" : "mascot_working", ofType: "png"),
            let ui = UIImage(contentsOfFile: path) {
             return Image(uiImage: ui)
         }
@@ -136,7 +161,7 @@ struct MascotView: View {
     }
 
     private var mascotImage: Image {
-        if let path = Bundle.main.path(forResource: "mascot", ofType: "png"),
+        if let path = Bundle.main.path(forResource: catSkin ? "mascot_cat" : "mascot", ofType: "png"),
            let ui = UIImage(contentsOfFile: path) {
             return Image(uiImage: ui)
         }
