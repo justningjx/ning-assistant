@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// 小白形象 v0.7.19：默认小猫（mascot_cat），原小白保留可切换（UserDefaults mascot_skin=xiaobai）。
+/// 小白形象：默认小胖（mascot_pang，纯白绒毛、原脸粉腮红），第二形象小白猫（mascot_cat）
+/// 设置里可切换（UserDefaults mascot_skin=xiaopang 默认 / xiaocat；旧值 xiaobai=原小白保留）。
 /// 闲时全身无道具、说话张嘴手势、工作(working)小圆圈戴耳机抱电脑打字、开心蹦跳；平滑交叉淡入。
 /// 动画只做整图变换，样子不变；v0.6.7 动作自然化：非对称呼吸、相位错开、
 /// 伪随机小动作（歪头/小跳/伸懒腰/点头/挥手感）、说话音节包络，缓入缓出不生硬。
@@ -12,7 +13,9 @@ struct MascotView: View {
     var fullBody: Bool = false
     var whiteCircle: Bool = false
     @State private var start = Date()
-    private var catSkin: Bool { UserDefaults.standard.string(forKey: "mascot_skin") != "xiaobai" }
+    private var skin: String { UserDefaults.standard.string(forKey: "mascot_skin") ?? "xiaopang" }
+    private var catSkin: Bool { skin == "xiaocat" }
+    private var pangSkin: Bool { skin != "xiaocat" && skin != "xiaobai" }
 
     var body: some View {
         TimelineView(.periodic(from: start, by: 1.0 / 30.0)) { ctx in
@@ -153,7 +156,7 @@ struct MascotView: View {
     }
 
     private var workingImage: Image {
-        if let path = Bundle.main.path(forResource: catSkin ? "mascot_cat_working" : "mascot_working", ofType: "png"),
+        if let path = Bundle.main.path(forResource: catSkin ? "mascot_cat_working" : (pangSkin ? "mascot_pang_working" : "mascot_working"), ofType: "png"),
            let ui = UIImage(contentsOfFile: path) {
             return Image(uiImage: ui)
         }
@@ -161,7 +164,7 @@ struct MascotView: View {
     }
 
     private var mascotImage: Image {
-        if let path = Bundle.main.path(forResource: catSkin ? "mascot_cat" : "mascot", ofType: "png"),
+        if let path = Bundle.main.path(forResource: catSkin ? "mascot_cat" : (pangSkin ? "mascot_pang" : "mascot"), ofType: "png"),
            let ui = UIImage(contentsOfFile: path) {
             return Image(uiImage: ui)
         }

@@ -4,6 +4,14 @@
 > 小白管家（任务/例行本地通知/记忆/审批模式/黑名单/花费上限/审计/长对话摘要）、相关记忆召回、没配置模型本机兜底+友好引导。
 > 手机独立运行、配好模型 Key 就能用，不依赖电脑/服务器；iOS 系统不开放读屏点按，读屏操作只有安卓版有。
 > 安装仍是下面的**未签名 IPA** 自签流程，说明保留不变。
+> 源码同步（未编译验证，IPA 仍为现有 v0.7.1 未签名版）：默认形象改小胖
+> （`Resources/mascot_pang.png` 纯白绒毛、原脸粉腮红，工作图 `mascot_pang_working.png`），
+> 设置「形象」可切换第二形象小白猫；新增 `StatsReport.swift` 匿名报到
+> （无开关、无按钮，首次启动自动一次，UserDefaults 持久保存随机匿名机器标识、
+> 成功后记账去重，同一机器只报到一次；主题 `xiaobai/v1/stats-heartbeat` 与安卓一致，
+> JSON 含 `id_hash`+`os=ios`+`ver`+`ts`，另以保留消息发子主题
+> `xiaobai/v1/stats-heartbeat/<id_hash>`），App 启动时调用。
+
 
 原生 SwiftUI 应用，iOS 16+，Bundle ID `com.justningjx.ningassistant`。
 功能与安卓版对齐核心部分：流式聊天、免费模型配置（智谱/硅基流动/魔搭/阿里百炼/火山方舟/百度千帆/腾讯混元/Gemini/Groq/OpenRouter/Ollama/演示模式）、

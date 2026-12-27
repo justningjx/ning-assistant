@@ -668,6 +668,7 @@ struct SettingsView: View {
     @EnvironmentObject var store: Store
     @StateObject private var voice = Voice()
     @State private var keyInput = ""
+    @AppStorage("mascot_skin") private var mascotSkin = "xiaopang"
     @State private var testing = false
     @State private var testResult = ""
 
@@ -713,6 +714,12 @@ struct SettingsView: View {
                         Text(testResult).font(.caption)
                     }
                 }
+                Section("形象") {
+                    Picker("形象", selection: $mascotSkin) {
+                        Text("小胖（默认）").tag("xiaopang")
+                        Text("小白猫").tag("xiaocat")
+                    }
+                }
                 Section("声音") {
                     VoiceCardView(voice: voice)
                         .listRowInsets(EdgeInsets())
@@ -745,7 +752,10 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("设置")
-            .onAppear { keyInput = store.currentKey }
+            .onAppear {
+                keyInput = store.currentKey
+                if mascotSkin != "xiaopang" && mascotSkin != "xiaocat" { mascotSkin = "xiaopang" }
+            }
         }
     }
 
