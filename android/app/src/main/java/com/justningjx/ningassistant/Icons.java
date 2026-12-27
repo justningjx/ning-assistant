@@ -369,6 +369,16 @@ public class Icons extends View {
             case "stop": // 停止方块
                 rrect(c, 7, 7, 17, 17, 2, true);
                 break;
+            case "trash": // 垃圾桶
+                line(c, 4.5f, 6.5f, 19.5f, 6.5f);
+                line(c, 9.5f, 6.5f, 9.5f, 4.5f); line(c, 14.5f, 6.5f, 14.5f, 4.5f);
+                line(c, 9.5f, 4.5f, 14.5f, 4.5f);
+                path(c, poly(6.5f, 6.5f, 7.5f, 20f, 16.5f, 20f, 17.5f, 6.5f), false);
+                line(c, 10f, 10f, 10.4f, 16.5f); line(c, 14f, 10f, 13.6f, 16.5f);
+                break;
+            case "spark": // 星星技能
+                path(c, poly(12, 3.5f, 13.8f, 10.2f, 20.5f, 12, 13.8f, 13.8f, 12, 20.5f, 10.2f, 13.8f, 3.5f, 12, 10.2f, 10.2f, 12, 3.5f), false);
+                break;
             default:
                 circle(c, 12, 12, 7, false);
         }

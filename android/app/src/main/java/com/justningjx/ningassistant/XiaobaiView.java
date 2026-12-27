@@ -14,7 +14,8 @@ import java.io.InputStream;
 import java.util.Random;
 
 /**
- * 小白动态形象 v0.6.8：真实毛茸茸全身图样子绝对不变，按状态像真人来回变。
+ * 小白动态形象 v0.7.19：主人最新指令全面换装小猫（默认小猫，原小白保留可切换，设置→外观）。
+ * 小猫真图 assets/xiaocat.png / xiaocat_call.png，只扭曲网格顶点驱动眼/嘴/耳/爪/尾，不重绘。
  * 闲时全身无道具、聆听侧头、说话张嘴手势、思考歪头、工作(THINKING)小圆圈戴耳机抱电脑打字、开心蹦跳；状态平滑交叉淡入。
  * 缓动曲线+姿态平滑衔接（状态切换不跳变）、呼吸/重心/点头相位错开且周期互质、
  * 随机小动作（歪头看/小跳/伸懒腰/点头/挥手感）、说话律动跟语音节奏（onRangeStart 脉冲）。
@@ -24,7 +25,165 @@ import java.util.Random;
  * 互动：点戳压扁回弹+爱心/星光（不出文字），可拖动松手弹簧落位，长按回调。
  */
 public class XiaobaiView extends FrameLayout {
-    public enum State { IDLE, THINKING, TALKING, HAPPY, SLEEPY, LISTENING }
+    // v0.7.18 状态机：idle/listening/speaking(TALKING)/thinking/working/happy/wave/sleepy
+    public enum State { IDLE, THINKING, WORKING, TALKING, HAPPY, SLEEPY, LISTENING, WAVE }
+
+    /**
+     * v0.7.18 动作逐帧拆解：参数化关键帧表 + 帧间平滑插值（smootherstep）。
+     * 每帧参数：t=时刻(秒) eyeOpen=眼睛开合 eyeCurve=弯眼 lookX/lookY=眼神
+     * mouth=嘴张合 headTilt=头倾斜 headNod=点头 armL/armR=左右臂肩角
+     * liftL/liftR=左右臂抬起 wave=挥手 legL/legR=腿抬脚 breath=呼吸重心
+     * hop=蹦跳 squash=压扁。形象永远小白本尊真图，只扭曲网格顶点不重绘；
+     * 圆圈背景不动（ring/底色不参与帧表）。参数全零时拼回原图一模一样。
+     */
+    static class Keyframe {
+        final double t; final float eyeOpen, eyeCurve, lookX, lookY, mouth, headTilt, headNod;
+        final float armL, armR, liftL, liftR, wave, legL, legR, breath, hop, squash;
+        Keyframe(double t,double eyeOpen,double eyeCurve,double lookX,double lookY,double mouth,
+                 double headTilt,double headNod,double armL,double armR,double liftL,double liftR,
+                 double wave,double legL,double legR,double breath,double hop,double squash){
+            this.t=t; this.eyeOpen=(float)eyeOpen; this.eyeCurve=(float)eyeCurve;
+            this.lookX=(float)lookX; this.lookY=(float)lookY; this.mouth=(float)mouth;
+            this.headTilt=(float)headTilt; this.headNod=(float)headNod;
+            this.armL=(float)armL; this.armR=(float)armR; this.liftL=(float)liftL; this.liftR=(float)liftR;
+            this.wave=(float)wave; this.legL=(float)legL; this.legR=(float)legR;
+            this.breath=(float)breath; this.hop=(float)hop; this.squash=(float)squash;
+        }
+    }
+    static class Pose {
+        float eyeOpen=1, eyeCurve=0, lookX=0, lookY=0, mouth=0, headTilt=0, headNod=0;
+        float armL=0, armR=0, liftL=0, liftR=0, wave=0, legL=0, legR=0, breath=0, hop=0, squash=0;
+        // v0.7.19 小猫专属帧参数：左右耳独立（-1耷拉..1竖起/抖动）、尾巴摆动/抬起
+        float earL=0, earR=0, tail=0, tailLift=0;
+    }
+    // 帧表：每状态一个循环（时长=末帧 t），关键帧之间平滑插值、首尾相接
+    private static final Keyframe[] F_IDLE = { // 呼吸眨眼(另行)+眼神游走+重心左右+小臂摆
+        new Keyframe(0.0, 1,0, 0,0, .06, 0,0, .25,-.25, 0,0, 0, .18,0, 0,0,0),
+        new Keyframe(1.0, 1,0, .45,.1, .08, .3,0, -.1,.1, 0,0, 0, 0,.1, .7,0,0),
+        new Keyframe(2.0, 1,0, .1,-.1, .06, .1,.15, -.3,.3, 0,0, 0, 0,.3, 1,0,-.2),
+        new Keyframe(3.0, 1,0, -.45,.15, .08, -.3,0, .1,-.1, 0,0, 0, .25,0, .2,0,0),
+        new Keyframe(4.0, 1,0, 0,0, .06, 0,0, .25,-.25, 0,0, 0, .18,0, 0,0,0)};
+    private static final Keyframe[] F_LISTENING = { // 侧头+眼神跟随+点头有停顿
+        new Keyframe(0.0, 1,0, .5,0, .05, .75,0, .1,-.1, 0,0, 0, .1,0, 0,0,0),
+        new Keyframe(0.6, 1,0, .65,-.1, .05, .85,.5, .1,-.1, 0,0, 0, .1,0, .4,0,0),
+        new Keyframe(1.2, 1,0, .4,.15, .07, .7,0, .15,-.15, 0,0, 0, 0,.1, .8,0,0),
+        new Keyframe(1.8, 1,0, .6,0, .05, .8,.45, .1,-.1, 0,0, 0, .1,0, .3,0,0),
+        new Keyframe(2.4, 1,0, .5,0, .05, .75,0, .1,-.1, 0,0, 0, .1,0, 0,0,0)};
+    private static final Keyframe[] F_SPEAKING = { // 张嘴音节包络+摇头+双手交替手势
+        new Keyframe(0.0, 1,.15, 0,0, .15, 0,0, .3,.3, 0,0, 0, .1,.1, 0,0,0),
+        new Keyframe(0.15,1,.2, .2,0, .85, .35,.2, .95,-.2, .15,0, 0, .15,0, .3,0,.2),
+        new Keyframe(0.3, 1,.15, -.1,.1, .3, 0,0, .2,.2, 0,0, 0, 0,.15, .5,0,0),
+        new Keyframe(0.45,1,.2, -.25,0, .95, -.35,.2, -.2,.95, 0,.15, 0, 0,.15, .7,0,.2),
+        new Keyframe(0.6, 1,.15, 0,-.1, .35, 0,0, .3,.3, 0,0, 0, .1,.1, .9,0,0),
+        new Keyframe(0.75,1,.25, .15,0, .75, .3,.15, .85,-.15, .12,0, 0, .15,0, .6,0,.15),
+        new Keyframe(0.9, 1,.15, -.15,.1, .25, -.2,0, .15,.15, 0,0, 0, 0,.12, .3,0,0),
+        new Keyframe(1.05,1,.2, 0,0, .65, 0,.2, -.15,.8, 0,.12, 0, .1,0, .1,0,.1),
+        new Keyframe(1.2, 1,.15, 0,0, .15, 0,0, .3,.3, 0,0, 0, .1,.1, 0,0,0)};
+    private static final Keyframe[] F_THINKING = { // 歪头托腮+眼神上飘+慢呼吸
+        new Keyframe(0.0, .92,0, -.3,-.55, .08, -.8,0, .1,.4, 0,.75, 0, .08,0, 0,0,0),
+        new Keyframe(0.9, .88,0, .35,-.7, .1, -.95,.15, .1,.45, 0,.85, 0, .08,0, .6,0,0),
+        new Keyframe(1.8, .95,0, .55,-.4, .06, -.7,0, .15,.4, 0,.8, 0, 0,.08, 1,0,-.15),
+        new Keyframe(2.4, .9,0, -.1,-.65, .12, -.9,.2, .1,.45, 0,.85, 0, .08,0, .4,0,0),
+        new Keyframe(3.0, .92,0, -.3,-.55, .08, -.8,0, .1,.4, 0,.75, 0, .08,0, 0,0,0)};
+    private static final Keyframe[] F_WORKING = { // 戴耳机抱电脑：眼看屏幕+头轻点+双手交替打字(爪部另行细化)
+        new Keyframe(0.0, .95,0, -.25,.65, .08, -.15,0, .5,.5, .2,.2, 0, 0,0, 0,0,0),
+        new Keyframe(0.125,.95,0, -.2,.7, .08, 0,.3, .75,.3, .3,.12, 0, 0,0, .2,0,.1),
+        new Keyframe(0.25, .95,0, -.3,.6, .1, .15,0, .5,.5, .2,.2, 0, 0,0, .4,0,0),
+        new Keyframe(0.375,.95,0, -.2,.7, .08, 0,.3, .3,.75, .12,.3, 0, 0,0, .6,0,.1),
+        new Keyframe(0.5, .95,0, -.25,.65, .08, -.15,0, .5,.5, .2,.2, 0, 0,0, .8,0,0),
+        new Keyframe(0.625,.95,0, -.3,.6, .1, 0,.25, .8,.35, .32,.14, 0, 0,0, .6,0,.1),
+        new Keyframe(0.75, .95,0, -.2,.7, .08, .12,0, .5,.5, .2,.2, 0, 0,0, .4,0,0),
+        new Keyframe(0.875,.95,0, -.25,.65, .08, 0,.25, .35,.8, .14,.32, 0, 0,0, .2,0,.1),
+        new Keyframe(1.0, .95,0, -.25,.65, .08, -.15,0, .5,.5, .2,.2, 0, 0,0, 0,0,0)};
+    private static final Keyframe[] F_HAPPY = { // 弯眼+举手+蹦跳压扁+交替抬脚
+        new Keyframe(0.0, .55,.9, 0,0, .5, 0,0, -1.2,1.2, .85,.85, 0, 0,0, 0,0,.7),
+        new Keyframe(0.25,.5,1, 0,-.1, .6, .3,0, -1.5,1.5, 1,1, 0, .7,0, .5,1,-.4),
+        new Keyframe(0.5, .55,.9, 0,0, .5, 0,.2, -1.2,1.2, .85,.85, 0, 0,0, .8,0,.7),
+        new Keyframe(0.75,.5,1, 0,-.1, .6, -.3,0, -1.5,1.5, 1,1, 0, 0,.7, .5,1,-.4),
+        new Keyframe(1.0, .55,.9, 0,0, .5, 0,0, -1.2,1.2, .85,.85, 0, 0,0, 0,0,.7)};
+    private static final Keyframe[] F_WAVE = { // 右手举起左右挥+歪头+微笑
+        new Keyframe(0.0, .9,.5, .3,0, .4, .45,0, .2,.6, 0,.55, .4, .1,0, 0,0,0),
+        new Keyframe(0.2, .85,.65, .4,-.1, .5, .55,.1, .2,1.1, 0,.9, .85, .15,0, .3,.25,0),
+        new Keyframe(0.4, .9,.5, .3,0, .45, .45,0, .2,.2, 0,.9, 1, .1,0, .5,0,.1),
+        new Keyframe(0.6, .85,.65, .4,-.1, .5, .55,.1, .2,1.1, 0,.9, .85, .15,0, .7,.25,0),
+        new Keyframe(0.8, .9,.5, .3,0, .45, .45,0, .2,.2, 0,.9, 1, .1,0, .9,0,.1),
+        new Keyframe(1.0, .85,.65, .4,-.1, .5, .55,.1, .2,1.1, 0,.9, .85, .15,0, .7,.25,0),
+        new Keyframe(1.2, .9,.5, .3,0, .45, .45,0, .2,.2, 0,.9, 1, .1,0, .5,0,.1),
+        new Keyframe(1.4, .92,.4, .25,0, .4, .4,0, .2,.7, 0,.7, .6, .1,0, .25,.12,0),
+        new Keyframe(1.6, .95,.3, .2,0, .35, .3,0, .2,.4, 0,.4, .25, .1,0, 0,0,0)};
+    private static final Keyframe[] F_SLEEPY = { // 慢呼吸+半闭眼+打盹点头
+        new Keyframe(0.0, .3,0, 0,.35, .05, .55,.3, .1,-.1, 0,0, 0, .05,0, 0,0,.15),
+        new Keyframe(1.4, .18,0, -.1,.45, .04, .75,.85, .1,-.1, 0,0, 0, .05,0, .8,0,.3),
+        new Keyframe(2.2, .5,0, 0,.2, .08, .35,.1, .12,-.12, 0,0, 0, 0,.05, 1,0,0),
+        new Keyframe(3.6, .2,0, .1,.45, .04, .7,.8, .1,-.1, 0,0, 0, .05,0, .5,0,.25),
+        new Keyframe(5.0, .3,0, 0,.35, .05, .55,.3, .1,-.1, 0,0, 0, .05,0, 0,0,.15)};
+    private static Keyframe[] framesFor(State st){
+        switch(st){
+            case LISTENING: return F_LISTENING;
+            case TALKING: return F_SPEAKING;
+            case THINKING: return F_THINKING;
+            case WORKING: return F_WORKING;
+            case HAPPY: return F_HAPPY;
+            case WAVE: return F_WAVE;
+            case SLEEPY: return F_SLEEPY;
+            default: return F_IDLE;
+        }
+    }
+    private static float lerp(float a,float b,double k){ return (float)(a+(b-a)*k); }
+    /** 按状态循环时刻采样姿态：定位关键帧区间，smootherstep 平滑插值。 */
+    static Pose samplePose(State st,double timeSec){
+        Keyframe[] f=framesFor(st);
+        double dur=f[f.length-1].t;
+        double tt=dur<=0?0:((timeSec%dur)+dur)%dur;
+        int i=0;
+        while(i<f.length-2 && tt>f[i+1].t) i++;
+        Keyframe a=f[i], b=f[i+1];
+        double span=Math.max(0.0001,b.t-a.t);
+        double k=smoother((tt-a.t)/span);
+        Pose p=new Pose();
+        p.eyeOpen=lerp(a.eyeOpen,b.eyeOpen,k); p.eyeCurve=lerp(a.eyeCurve,b.eyeCurve,k);
+        p.lookX=lerp(a.lookX,b.lookX,k); p.lookY=lerp(a.lookY,b.lookY,k);
+        p.mouth=lerp(a.mouth,b.mouth,k); p.headTilt=lerp(a.headTilt,b.headTilt,k);
+        p.headNod=lerp(a.headNod,b.headNod,k); p.armL=lerp(a.armL,b.armL,k);
+        p.armR=lerp(a.armR,b.armR,k); p.liftL=lerp(a.liftL,b.liftL,k);
+        p.liftR=lerp(a.liftR,b.liftR,k); p.wave=lerp(a.wave,b.wave,k);
+        p.legL=lerp(a.legL,b.legL,k); p.legR=lerp(a.legR,b.legR,k);
+        p.breath=lerp(a.breath,b.breath,k); p.hop=lerp(a.hop,b.hop,k);
+        p.squash=lerp(a.squash,b.squash,k);
+        // 小猫耳/尾逐帧派生（与助手状态一一对应，同一帧表时刻 tt 采样）：
+        // idle 耳微动尾慢摆 / listening 双耳竖起朝声源、尾尖轻 flick /
+        // speaking 耳随音节微抖、尾随节奏摆 / thinking 一耳歪一耳竖、尾慢扫 /
+        // working 双耳向前、尾尖随打字节奏轻点 / happy 双耳竖起、尾高举快 wag /
+        // wave 双耳竖起、尾高举 wag / sleepy 双耳耷拉、尾慢卷低垂。
+        double ph=tt*6.28318/Math.max(0.2,dur); // 本状态循环相位
+        switch(st){
+            case LISTENING:
+                p.earL=0.85f+(float)Math.sin(ph*2)*0.12f; p.earR=0.95f+(float)Math.sin(ph*2+0.7)*0.12f;
+                p.tail=(float)Math.sin(ph*3)*0.45f; p.tailLift=0.25f; break;
+            case TALKING:
+                p.earL=0.35f+p.mouth*0.35f; p.earR=0.35f+(1-p.mouth)*0.3f;
+                p.tail=(float)Math.sin(ph*4)*0.6f; p.tailLift=0.35f+p.mouth*0.2f; break;
+            case THINKING:
+                p.earL=-0.35f; p.earR=0.8f+(float)Math.sin(ph)*0.15f;
+                p.tail=(float)Math.sin(ph)*0.7f; p.tailLift=0.1f; break;
+            case WORKING:
+                p.earL=0.7f; p.earR=0.7f;
+                p.tail=(float)Math.sin(ph*8)*0.35f; p.tailLift=0.3f; break;
+            case HAPPY:
+                p.earL=1f; p.earR=1f;
+                p.tail=(float)Math.sin(ph*6)*0.95f; p.tailLift=1f; break;
+            case WAVE:
+                p.earL=0.9f; p.earR=0.9f;
+                p.tail=(float)Math.sin(ph*5)*0.85f; p.tailLift=0.85f; break;
+            case SLEEPY:
+                p.earL=-0.85f; p.earR=-0.85f;
+                p.tail=(float)Math.sin(ph)*0.25f; p.tailLift=-0.5f; break;
+            default: // IDLE
+                p.earL=0.25f+(float)Math.sin(ph*2+1)*0.18f; p.earR=0.25f+(float)Math.sin(ph*2+2.4)*0.18f;
+                p.tail=(float)Math.sin(ph*1.5)*0.55f; p.tailLift=0.2f; break;
+        }
+        return p;
+    }
     public interface Listener { void onPoke(String phrase); void onLongPress(); }
 
     public static View avatarView(Context c, int sizeDp) {
@@ -35,7 +194,16 @@ public class XiaobaiView extends FrameLayout {
         return v;
     }
 
-    private static Bitmap fullBmp, callBmp, workBmp;
+    private static Bitmap fullBmp, callBmp, workBmp, catBmp, catCallBmp;
+    /** v0.7.19 形象皮肤：默认小猫（主人最新指令），原小白保留可切换。 */
+    public static boolean isCatSkin(Context c){
+        return !"xiaobai".equals(c.getSharedPreferences("ning",Context.MODE_PRIVATE)
+            .getString("mascot_skin","cat"));
+    }
+    public static void setCatSkin(Context c,boolean cat){
+        c.getSharedPreferences("ning",Context.MODE_PRIVATE).edit()
+            .putString("mascot_skin",cat?"cat":"xiaobai").commit();
+    }
     private static Bitmap load(Context c, String name) {
         try (InputStream in = c.getAssets().open(name)) {
             return BitmapFactory.decodeStream(in);
@@ -75,11 +243,15 @@ public class XiaobaiView extends FrameLayout {
         public void run() { step(); handler.postDelayed(this, 33); }
     };
 
+    private boolean catSkin = true;
     public XiaobaiView(Context c) {
         super(c);
         if (fullBmp == null) fullBmp = load(c, "xiaobai.png");
         if (callBmp == null) callBmp = load(c, "xiaobai_call.png");
         if (workBmp == null) workBmp = load(c, "xiaobai_working.png");
+        if (catBmp == null) catBmp = load(c, "xiaocat.png");
+        if (catCallBmp == null) catCallBmp = load(c, "xiaocat_call.png");
+        catSkin = isCatSkin(c) && catBmp != null; // 小猫图缺失时兜底原小白，不白屏
         ring = new View(c);
         android.graphics.drawable.GradientDrawable rd = new android.graphics.drawable.GradientDrawable();
         rd.setShape(android.graphics.drawable.GradientDrawable.OVAL);
@@ -91,11 +263,13 @@ public class XiaobaiView extends FrameLayout {
         rp.leftMargin = dp(2); rp.rightMargin = dp(2); rp.topMargin = dp(2); rp.bottomMargin = dp(2);
         addView(ring, rp);
         img = new MeshImageView(c);
-        img.setImageBitmap(fullBmp);
+        img.catMode = catSkin;
+        img.setImageBitmap(catSkin ? catBmp : fullBmp);
         img.setCrop(false);
         addView(img, new LayoutParams(-1, -1));
         workImg = new MeshImageView(c);
-        workImg.setImageBitmap(workBmp);
+        workImg.catMode = catSkin;
+        workImg.setImageBitmap(catSkin ? catBmp : workBmp); // 小猫工作态：同一小猫双前爪交替打字+尾尖点，不重绘道具
         workImg.setCrop(false);
         workImg.workingImg = true;
         workImg.setAlpha(0f);
@@ -160,7 +334,9 @@ public class XiaobaiView extends FrameLayout {
     /** 头像模式：圆圈底 + 圆形裁切，真实形象半身图。 */
     public void setCircleAvatar(boolean circle) {
         circleAvatar = circle;
-        img.setImageBitmap(circle && callBmp != null ? callBmp : fullBmp);
+        img.setImageBitmap(circle
+            ? (catSkin && catCallBmp != null ? catCallBmp : callBmp)
+            : (catSkin ? catBmp : fullBmp));
         img.setCrop(circle);
         if (circle) {
             android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
@@ -191,12 +367,16 @@ public class XiaobaiView extends FrameLayout {
         switch (state) {
             case SLEEPY: badge.setTextSize(12); badge.setTextColor(0xFFB0B0B6); badge.setText("\u263E"); badge.setVisibility(VISIBLE); break;
             case HAPPY: badge.setTextSize(15); badge.setTextColor(0xFFF28BA8); badge.setText("♥"); badge.setVisibility(VISIBLE); break;
+            case WAVE: badge.setTextSize(15); badge.setTextColor(0xFFF28BA8); badge.setText("✦"); badge.setVisibility(VISIBLE); break;
             default: badge.setVisibility(GONE);
         }
     }
     public void poke() {
         lastInteract = System.currentTimeMillis();
-        String phrase = PHRASES[rnd.nextInt(PHRASES.length)];
+        String phrase = catSkin
+            ? new String[]{"喵，我在呢","戳我干嘛呀，喵","今天也要加油哦","有什么事交给我？喵",
+                "我白白软软的，很可靠","想我了吗？喵","陪你聊天最开心了"}[rnd.nextInt(7)]
+            : PHRASES[rnd.nextInt(PHRASES.length)];
         badge.setTextSize(17); badge.setTextColor(0xFFF28BA8);
         badge.setText(rnd.nextBoolean() ? "♥" : "✦"); badge.setVisibility(VISIBLE);
         state = State.HAPPY; stateSince = System.currentTimeMillis();
@@ -204,6 +384,14 @@ public class XiaobaiView extends FrameLayout {
             if (state == State.HAPPY) { state = State.IDLE; updateBadge(); }
         } }, 1800);
         if (listener != null) listener.onPoke(phrase);
+    }
+    /** v0.7.18 挥手打招呼：WAVE 帧表播约 3.2 秒自动回 idle。 */
+    public void waveHello(){
+        lastInteract=System.currentTimeMillis();
+        state=State.WAVE; stateSince=System.currentTimeMillis(); updateBadge();
+        handler.postDelayed(new Runnable(){ public void run(){
+            if(state==State.WAVE){ state=State.IDLE; updateBadge(); }
+        } },3200);
     }
     private void springHome() {
         if (homeX < 0) return;
@@ -233,7 +421,8 @@ public class XiaobaiView extends FrameLayout {
         lastStepMs = now;
         if (state == State.IDLE && now - lastInteract > 90000) { state = State.SLEEPY; updateBadge(); }
         if (state == State.HAPPY && now - stateSince > 2000) { state = State.IDLE; updateBadge(); }
-        boolean working = (state == State.THINKING || state == State.TALKING);
+        if (state == State.WAVE && now - stateSince > 3400) { state = State.IDLE; updateBadge(); }
+        boolean working = (state == State.THINKING || state == State.WORKING || state == State.TALKING);
         ring.setVisibility(working && circleAvatar ? VISIBLE : GONE);
         double t = animate ? (now - startMs) / 1000.0 + seed : 0.6;
         double e = (now - stateSince) / 1000.0;
@@ -290,6 +479,7 @@ public class XiaobaiView extends FrameLayout {
                 ty += (float) (nod * H * 0.011);
                 break;
             }
+            case WORKING:
             case THINKING: {
                 rot += -2.6f + (float) (Math.sin(t * 0.62 + 2.0) * 1.4);    // 歪头思考
                 tx += (float) (Math.sin(t * 0.53) * W * 0.01);
@@ -318,42 +508,63 @@ public class XiaobaiView extends FrameLayout {
                 sy += (float) (Math.sin(e * 10.4) * 0.025 * decay);
                 break;
             }
+            case WAVE: {
+                rot += 2.2f + (float)(Math.sin(e*6.28)*1.6); // 挥手时身体跟着轻轻晃
+                ty -= H*0.012f*(float)Math.abs(Math.sin(e*3.14));
+                break;
+            }
             case SLEEPY: {
                 rot += 3.4f + (float) (Math.sin(t * 0.71) * 2.0);            // 打盹点头
                 ty += H * 0.008f + (float) (Math.pow(Math.max(0, Math.sin(t * 1.42)), 2) * H * 0.008);
                 break;
             }
         }
-        // ---- 切片分层动作（真图网格形变，静止恒等=原图）----
+        // ---- v0.7.18 逐帧姿态（帧表采样）+ 随机小动作/眨眼/语音包络叠加 ----
+        // 真图网格形变，静止恒等=原图；眼睛/嘴/胳膊/腿/手独立，圆圈背景不动。
+        Pose pose = samplePose(state, state==State.HAPPY||state==State.WAVE ? e : t);
         if (t > nextBlinkAt) { blinkStart = t; nextBlinkAt = t + 2.2 + rnd.nextDouble() * 3.2; }
         double blinkP = (t - blinkStart) / 0.22;
-        img.blink = (blinkP >= 0 && blinkP < 1) ? (float) Math.sin(blinkP * Math.PI) : 0f;
-        if (state == State.HAPPY) img.blink = Math.max(img.blink, 0.55f); // 开心弯眼
-        if (state == State.SLEEPY) img.blink = Math.max(img.blink, 0.8f);
-        img.mouth = state == State.TALKING ? (float) Math.max(voiceLevel, 0.35 + 0.4 * Math.abs(Math.sin(t * 6.1))) : (state == State.HAPPY ? 0.45f : 0.06f + (float) Math.max(0, Math.sin(t * 0.9)) * 0.05f);
-        img.lookX = (float) (Math.sin(t * 0.37 + seed) * 0.5 + (gestureKind == 0 ? gestureDir * gestureEnv : 0));
-        img.lookY = (float) (Math.sin(t * 0.53) * 0.3 + (state == State.THINKING ? -0.5 : 0));
-        float swing = (float) Math.sin(t * 1.55 + 0.9); // 手臂自然摆动，与重心错相
-        img.armL = swing * 0.5f; img.armR = -swing * 0.5f;
-        if (state == State.TALKING) { img.armL += (float) Math.sin(t * 3.4) * 0.7f; img.armR += (float) Math.sin(t * 3.4 + 2.4) * 0.7f; }
-        if (state == State.HAPPY) { img.armL = -1.4f; img.armR = 1.4f; } // 双手举高
-        img.wave = (gestureKind == 4) ? (float) gestureEnv : 0f;          // 挥手：右臂抬起摆动
-        img.waveSwing = (float) Math.sin(t * 9);
-        double stepPh = state == State.HAPPY ? Math.sin(e * 5.2) : Math.sin(t * 0.83 + 0.55);
-        img.legL = (float) Math.max(0, stepPh) * (state == State.HAPPY ? 1f : 0.35f);
-        img.legR = (float) Math.max(0, -stepPh) * (state == State.HAPPY ? 1f : 0.35f);
-        img.headTilt = (float) (Math.sin(t * 0.83 + 1.3) * 0.4 + (state == State.LISTENING ? 0.7 : state == State.THINKING ? -0.8 : 0));
+        float blinkNow = (blinkP >= 0 && blinkP < 1) ? (float) Math.sin(blinkP * Math.PI) : 0f;
+        img.blink = Math.max(blinkNow, 1f - pose.eyeOpen); // 帧表眼开合（半闭眼/弯眼基础）
+        img.eyeCurve = pose.eyeCurve;                       // 弯眼弧度（开心/挥手）
+        img.mouth = state == State.TALKING
+            ? Math.max(pose.mouth, voiceLevel)              // 说话：帧表音节包络与真实语音取大
+            : pose.mouth;
+        img.lookX = pose.lookX + (gestureKind == 0 ? gestureDir * (float) gestureEnv * 0.6f : 0);
+        img.lookY = pose.lookY;
+        img.armL = pose.armL; img.armR = pose.armR;         // 左右臂肩角独立
+        img.liftL = pose.liftL; img.liftR = pose.liftR;     // 举手/托腮抬臂
+        if (gestureKind == 2) { img.liftL = Math.max(img.liftL,(float)gestureEnv*0.7f); // 伸懒腰双臂上举
+                                img.liftR = Math.max(img.liftR,(float)gestureEnv*0.7f); }
+        img.wave = Math.max(pose.wave, (gestureKind == 4) ? (float) gestureEnv : 0f);
+        img.waveSwing = (float) Math.sin((state==State.WAVE?e:t) * 9);
+        img.legL = pose.legL; img.legR = pose.legR;         // 双腿/后爪独立抬脚
+        img.earL = pose.earL; img.earR = pose.earR;         // 小猫双耳独立
+        img.tail = pose.tail; img.tailLift = pose.tailLift; // 小猫尾巴摆动/抬起
+        img.headTilt = pose.headTilt + (float)(Math.sin(t * 0.83 + 1.3) * 0.18);
+        // 帧表呼吸/蹦跳/压扁叠加到身体变换（与状态机整图变换衔接）
+        ty += (float)(pose.headNod * H * 0.008 - pose.hop * H * 0.035 * (state==State.HAPPY?Math.exp(-e*1.2):1));
+        sy += pose.squash * 0.03f + pose.breath * 0.006f;
+        sx -= pose.squash * 0.018f;
         img.invalidate();
         // 工作圆圈平滑进出：THINKING 淡入戴耳机抱电脑，闲时淡出恢复全身无道具
-        workMix = approach(workMix, state == State.THINKING && workBmp != null ? 1f : 0f, dt, 5.5);
-        if (workMix < 0.01f) workMix = state == State.THINKING ? workMix : 0f;
+        boolean showWork = (state == State.THINKING || state == State.WORKING)
+            && (catSkin ? catBmp != null : workBmp != null);
+        workMix = approach(workMix, showWork ? 1f : 0f, dt, 5.5);
+        if (workMix < 0.01f) workMix = showWork ? workMix : 0f;
         workImg.setVisibility(workMix > 0.01f ? VISIBLE : GONE);
         workImg.setAlpha(workMix);
         img.setAlpha(1f - workMix);
-        workImg.blink = img.blink; workImg.mouth = 0.08f;
-        workImg.lookX = -0.25f; workImg.lookY = 0.65f; // 眼睛看屏幕/键盘
-        workImg.headTilt = img.headTilt * 0.6f;
-        workImg.typing = state == State.THINKING ? (float) (0.65 + 0.35 * Math.sin(t * 2.3 + 1.0)) : 0f;
+        Pose workPose = samplePose(State.WORKING, t); // 工作帧表：看屏幕/点头/双手交替
+        workImg.blink = img.blink; workImg.eyeCurve = 0f; workImg.mouth = workPose.mouth;
+        workImg.lookX = workPose.lookX; workImg.lookY = workPose.lookY; // 眼睛看屏幕/键盘
+        workImg.headTilt = workPose.headTilt + workPose.headNod * 0.4f;
+        workImg.earL = workPose.earL; workImg.earR = workPose.earR;
+        workImg.tail = workPose.tail; workImg.tailLift = workPose.tailLift;
+        workImg.armL = workPose.armL; workImg.armR = workPose.armR;
+        workImg.liftL = workPose.liftL; workImg.liftR = workPose.liftR;
+        workImg.legL = workPose.legL; workImg.legR = workPose.legR;
+        workImg.typing = showWork ? (float) (0.65 + 0.35 * Math.sin(t * 2.3 + 1.0)) : 0f;
         workImg.typingPhase = t * 10.5;
         workImg.invalidate();
         // 姿态平滑衔接：状态切换/小动作起落都不跳变；位移比旋转稍慢，带跟随感
@@ -388,9 +599,10 @@ public class XiaobaiView extends FrameLayout {
      */
     static class MeshImageView extends View {
         private Bitmap bmp; private boolean crop = false;
-        float blink = 0, mouth = 0, lookX = 0, lookY = 0;
-        float armL = 0, armR = 0, wave = 0, waveSwing = 0, legL = 0, legR = 0, headTilt = 0;
-        boolean workingImg = false; float typing = 0; double typingPhase = 0;
+        float blink = 0, eyeCurve = 0, mouth = 0, lookX = 0, lookY = 0;
+        float armL = 0, armR = 0, liftL = 0, liftR = 0, wave = 0, waveSwing = 0, legL = 0, legR = 0, headTilt = 0;
+        float earL = 0, earR = 0, tail = 0, tailLift = 0; // v0.7.19 小猫耳/尾
+        boolean workingImg = false, catMode = false; float typing = 0; double typingPhase = 0;
         private static final int COLS = 26, ROWS = 34;
         private final float[] verts = new float[(COLS + 1) * (ROWS + 1) * 2];
         private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.FILTER_BITMAP_FLAG);
@@ -412,7 +624,7 @@ public class XiaobaiView extends FrameLayout {
             float scale = crop ? Math.max(vw / bw, vh / bh) : Math.min(vw / bw, vh / bh);
             float dw = bw * scale, dh = bh * scale;
             float ox = (vw - dw) / 2f, oy = (vh - dh) / 2f;
-            if (workingImg) { // 工作图：同一毛茸茸小白戴耳机抱电脑，只动眼/嘴/双手打字
+            if (workingImg && !catMode) { // 工作图：同一毛茸茸小白戴耳机抱电脑，只动眼/嘴/双手打字
                 int j = 0;
                 for (int r = 0; r <= ROWS; r++) for (int c = 0; c <= COLS; c++) {
                     double x = (double) c / COLS, y = (double) r / ROWS;
@@ -439,6 +651,68 @@ public class XiaobaiView extends FrameLayout {
                 canvas.drawBitmapMesh(bmp, COLS, ROWS, verts, 0, null, 0, paint);
                 return;
             }
+            if (catMode) { // v0.7.19 小猫真图网格：眼/嘴/耳/前爪/后爪/尾独立，圆圈背景不动
+                // 特征点（归一化，实测图）：全身 xiaocat.png / 通话头图 xiaocat_call.png
+                double eyeLX = crop ? 0.353 : 0.272, eyeRX = crop ? 0.603 : 0.473;
+                double cEyeY = crop ? 0.456 : 0.307, cMouthX = crop ? 0.480 : 0.374, cMouthY = crop ? 0.598 : 0.407;
+                double earLX = crop ? 0.230 : 0.173, earRX = crop ? 0.740 : 0.584, earY = crop ? 0.211 : 0.135;
+                double chinY = crop ? 0.72 : 0.50;
+                int ci = 0;
+                for (int r = 0; r <= ROWS; r++) for (int c = 0; c <= COLS; c++) {
+                    double x = (double) c / COLS, y = (double) r / ROWS;
+                    double dx = 0, dy = 0;
+                    double headW = smoothBand(chinY - y, 0, 0.3);
+                    dx += headTilt * headW * 0.012; // 头倾斜（耳随头走）
+                    // 双耳独立：竖起上提外展 / 耷拉下垂内收 / 抖动
+                    double gEL = gauss(x, y, earLX, earY, 0.085, 0.11);
+                    double gER = gauss(x, y, earRX, earY, 0.085, 0.11);
+                    dy -= earL * 0.014 * gEL; dx -= earL * 0.008 * gEL;
+                    dy -= earR * 0.014 * gER; dx += earR * 0.008 * gER;
+                    // 眼睛：眨眼/弯眼/眼神跟随
+                    double[] exs = {eyeLX, eyeRX};
+                    for (int sIdx = 0; sIdx < 2; sIdx++) {
+                        double ex = exs[sIdx];
+                        double g = gauss(x, y, ex, cEyeY, 0.05, 0.042);
+                        dy += (cEyeY - y) * blink * 0.85 * g;
+                        double arc = Math.max(0, 1 - Math.pow((x - ex) / 0.05, 2));
+                        dy -= eyeCurve * 0.010 * g * arc;
+                        dx += lookX * 0.008 * g; dy += lookY * 0.006 * g;
+                    }
+                    // 嘴巴（鼻下小嘴）：说话张合/微笑
+                    double gm = gauss(x, y, cMouthX, cMouthY, 0.06, 0.035);
+                    dy += mouth * 0.011 * gm * (y >= cMouthY ? 1 : 0.25);
+                    dx += (x - cMouthX) * mouth * 0.10 * gm;
+                    if (!crop) {
+                        // 前爪独立：arm/lift/wave 映射为抬爪（说话交替/举爪/挥爪/打字）
+                        double pawLiftL = Math.max(0, Math.min(1.2, liftL + Math.max(0, armL) * 0.32));
+                        double pawLiftR = Math.max(0, Math.min(1.2, liftR + Math.max(0, armR) * 0.32 + wave * 0.55));
+                        double gPL = gauss(x, y, 0.232, 0.945, 0.085, 0.07);
+                        double gPR = gauss(x, y, 0.477, 0.945, 0.085, 0.07);
+                        double colL = gauss(x, y, 0.232, 0.82, 0.07, 0.16);
+                        double colR = gauss(x, y, 0.477, 0.82, 0.07, 0.16);
+                        dy -= pawLiftL * (0.052 * gPL + 0.026 * colL);
+                        dy -= pawLiftR * (0.052 * gPR + 0.026 * colR);
+                        dx -= pawLiftL * 0.008 * gPL; dx += pawLiftR * 0.008 * gPR;
+                        if (wave > 0) dx += wave * waveSwing * 0.022 * gPR; // 挥爪左右摆
+                        if (workingImg && typing > 0) { // 工作打字：双前爪交替敲
+                            dy -= Math.max(0, Math.sin(typingPhase)) * 0.013 * typing * gPL;
+                            dy -= Math.max(0, Math.sin(typingPhase + Math.PI)) * 0.013 * typing * gPR;
+                        }
+                        // 后爪独立抬脚
+                        dy -= legL * 0.015 * gauss(x, y, 0.359, 0.941, 0.08, 0.07);
+                        dy -= legR * 0.015 * gauss(x, y, 0.627, 0.941, 0.08, 0.07);
+                        // 尾巴：绕尾根摆动+抬起/低垂（尾在画面右侧）
+                        double gT = gauss(x, y, 0.856, 0.835, 0.17, 0.14);
+                        dx += tail * 0.030 * gT * Math.max(0, x - 0.68);
+                        dy -= tailLift * 0.020 * gT;
+                        dx += tail * 0.010 * gT;
+                    }
+                    verts[ci++] = ox + (float) ((x + dx) * dw);
+                    verts[ci++] = oy + (float) ((y + dy) * dh);
+                }
+                canvas.drawBitmapMesh(bmp, COLS, ROWS, verts, 0, null, 0, paint);
+                return;
+            }
             // 特征点（归一化）：全身图 / 通话半身图
             double eyeY = crop ? 0.36 : 0.226, mouthY = crop ? 0.42 : 0.267;
             double shoulderY = crop ? 0.62 : 0.47;
@@ -455,6 +729,9 @@ public class XiaobaiView extends FrameLayout {
                         double ex = sIdx == 0 ? 0.372 : 0.628;
                         double g = gauss(x, y, ex, eyeY, 0.055, 0.045);
                         dy += (eyeY - y) * blink * 0.85 * g;
+                        // 弯眼：眼区中部上提成弧（开心眼），两端不动
+                        double arc = Math.max(0, 1 - Math.pow((x - ex) / 0.055, 2));
+                        dy -= eyeCurve * 0.010 * g * arc;
                         dx += lookX * 0.008 * g; dy += lookY * 0.006 * g;
                     }
                     // 嘴巴：说话张合（下唇下拉）/开心微笑上提两角
@@ -469,6 +746,16 @@ public class XiaobaiView extends FrameLayout {
                     dy -= Math.abs(armL) * lever * 0.03 * armMaskL;
                     dx += armR * lever * 0.10 * armMaskR;
                     dy -= Math.abs(armR) * lever * 0.03 * armMaskR;
+                    if (liftL > 0) { // 左臂抬起（举手/伸懒腰）
+                        double lift = liftL * armMaskL;
+                        dy -= lift * lever * 0.8;
+                        dx -= lift * 0.05;
+                    }
+                    if (liftR > 0) { // 右臂抬起（举手/托腮：向脸靠拢）
+                        double lift = liftR * armMaskR;
+                        dy -= lift * lever * 0.8;
+                        dx -= lift * 0.045;
+                    }
                     if (wave > 0) { // 右手举起左右摆
                         double lift = wave * armMaskR;
                         dy -= lift * lever * 0.85;

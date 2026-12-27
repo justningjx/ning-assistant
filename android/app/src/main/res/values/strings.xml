@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_desc">小白读屏与操作：开启后小白能读当前屏幕文字、打开应用、返回/主页/滑动、点普通按钮，帮你办事。付款、登录、发送类永远不代点。所有记录只存在这台手机上，可随时在系统设置里关闭。</string>
+    <string name="accessibility_label">小白读屏与操作</string>
+    <string name="notification_listener_label">小白通知记录</string>
+</resources>

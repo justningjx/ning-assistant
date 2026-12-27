@@ -42,6 +42,78 @@ public class LocalBrain {
         }catch(Exception ignored){ return null; }
     }
 
+    /**
+     * v0.7.18 没配置模型时的本机兜底（借鉴 PokeClaw：没云端也能处理任务）。
+     * 在 answer() 之上再扩：联网搜索/抓网页（免费接口）、天气、长句笔记提醒、
+     * 情绪陪聊、日期推算。实在需要大模型的，返回 null，由上层友好引导配置，绝不报错装死。
+     */
+    public static String answerFallback(Context ctx, Store store, String q){
+        if(q==null) return null;
+        String s=q.trim();
+        String r=answer(ctx,store,q);
+        if(r!=null) return r;
+        try{
+            // 联网搜索（免 Key 免费接口）：搜一下X / 搜索X / 查一下X（非图片、非记忆）
+            Matcher m=Pattern.compile("^(?:帮我)?(?:搜一下|搜索|查一下|查查|找一下)[:：\\s]*(.+)$").matcher(s);
+            if(m.find()){
+                String kw=m.group(1).trim();
+                if(!kw.isEmpty() && !kw.contains("图片") && !kw.contains("照片") && !kw.contains("记忆")){
+                    JSONObject a=new JSONObject().put("query",kw);
+                    return "我还没配置大模型，先用免费搜索帮你查「"+kw+"」：\n"
+                        +Tools.execute(ctx,store,Tools.makeCall("search",a));
+                }
+            }
+            // 抓网页：消息里带网址就抓正文摘要
+            m=Pattern.compile("(https?://[^\\s]+)").matcher(s);
+            if(m.find()){
+                JSONObject a=new JSONObject().put("url",m.group(1));
+                String body=Tools.execute(ctx,store,Tools.makeCall("fetch",a));
+                return "我把这个网页抓下来了（免费接口，没走大模型）：\n"
+                    +(body.length()>900?body.substring(0,900)+"…":body);
+            }
+            // 天气（任意长句，含缓存兜底）
+            if(s.contains("天气")){
+                String city=store.prefs.getString("briefing_city","章丘");
+                Matcher cm=Pattern.compile("([\\u4e00-\\u9fa5]{2,6}?)(?:的)?天气").matcher(s);
+                if(cm.find()){
+                    String c=cm.group(1).replaceAll("^(查|看|问|今天|明天|现在|一下|的|帮我)+","");
+                    if(c.length()>=2) city=c;
+                }
+                JSONObject a=new JSONObject().put("city",city);
+                return Tools.execute(ctx,store,Tools.makeCall("weather",a));
+            }
+            // 长句记笔记/提醒（answer 的 60 字限制外）
+            m=Pattern.compile("^(记笔记|记一下|记录一下)[:：]?(.+)$").matcher(s);
+            if(m.find()){ store.addNote(m.group(2).trim()); return "记下了："+m.group(2).trim()+"。"; }
+            if((r=reminder(ctx,s))!=null) return r;
+            if((r=alarm(ctx,s))!=null) return r;
+            // 情绪陪聊（本机，不装懂）
+            if(s.matches(".*(累了|好累|疲惫|压力大|烦|难过|不开心|伤心|郁闷).*"))
+                return "听着就累。先歇口气，喝口水。想聊聊就跟我说说，不想聊我陪你安静待会儿也行。"
+                    +"（我还没配置大模型，深度聊天配好 Key 后更顺；记事、提醒、查天气这些我现在就能办。）";
+            if(s.matches(".*(开心|高兴|太棒了|成功了|搞定了).*"))
+                return "太好了，我也替你开心！要不要我把这件好事记进笔记里留个纪念？说「记一下：…」就行。";
+            if(s.matches(".*(你能干什么|你会什么|你能做什么|技能).*"))
+                return Tools.skillsText();
+        }catch(Exception ignored){}
+        return null;
+    }
+    /** 没配置模型时需要大模型才办得了的事：友好引导，不报错、不装死。 */
+    public static String noModelGuide(Store store){
+        Providers.Provider p=Providers.byId(store.providerId());
+        return "这件事需要大模型想一想，我还没配置好，所以先不装懂。\n"
+            +"配一下很简单（免费，手机上就能弄，不用电脑不用服务器）：\n"
+            +"1）点下面「去配置模型」，选硅基流动或智谱（国内直连、免费）；\n"
+            +"2）在它官网免费申请一个 Key，粘贴回来保存；\n"
+            +"3）回来再跟我说这件事，我立刻接着办。\n"
+            +"没配之前我也能本机干很多活：打开应用（说「打开我的淘宝」）、打电话发短信草稿、查/加联系人、"
+            +"闹钟提醒计时器日程、手电筒音量亮度、相机相册截图、笔记任务记忆、剪贴板分享、导航地图、"
+            +"计算换算汇率、时间日期、电量设备、通知查看、读屏滑动、删聊天记录、天气（带缓存）、"
+            +"搜图片、生成视频（本机合成）、联网搜索。说「自检」看哪些能用、缺什么权限。\n"
+            +"当前选择："+p.name+"（还没填 Key）\n"
+            +"[[OPTIONS: 去配置模型 | 看看你能做什么]]";
+    }
+
     // ---------- 闹钟：定闹钟明天7点 / 设个7点半的闹钟（本机系统闹钟） ----------
     static String alarm(Context ctx,String s){
         if(!s.contains("闹钟")) return null;
@@ -310,7 +382,7 @@ public class LocalBrain {
         if(s.matches(".*(我是谁|我叫什么).*"))
             return "你是大哥呀，我最重要的人。";
         if(s.matches("^(嗯|哦|好|好的|知道了|行|可以|没问题)$"))
-            return pick("好嘞。","嗯嗯，我在听。","好，有事喊我。");
+            return pick("嗯，我在听。","好，有事喊我。","行。");
         if(s.matches(".*(无聊|没意思|陪我聊天|聊聊天).*"))
             return "那咱们聊聊：大哥最近在忙什么？或者我给你讲个笑话、查查天气也行。";
         if(s.matches(".*(吃饭了吗|吃了没).*"))
@@ -366,7 +438,15 @@ public class LocalBrain {
 
     // ---------- 简单翻译（常用词） ----------
     static String translate(String s){
-        Matcher m=Pattern.compile("(.+?)(用)?英语怎么说|(.+?)的英文(是|怎么说)").matcher(s);
+        s=s.replaceAll("^(帮我|请|麻烦|给我)+","").replaceAll("(一下|吧|呀)+$","");
+        Matcher m=Pattern.compile("把(.+?)翻译成?(中文|英文|英语)").matcher(s);
+        if(m.find()){
+            String w=m.group(1).trim();
+            String[][] d0={{"hello","你好"},{"thank you","谢谢"},{"goodbye","再见"},{"你好","hello"},{"谢谢","thank you"}};
+            for(String[] p:d0) if(p[0].equalsIgnoreCase(w)) return "「"+w+"」翻译成"+m.group(2)+"是 "+p[1]+"。";
+            return null;
+        }
+        m=Pattern.compile("(.+?)(用)?英语怎么说|(.+?)的英文(是|怎么说)").matcher(s);
         String word=null;
         if(m.find()) word=(m.group(1)!=null?m.group(1):m.group(3)).trim();
         if(word==null){
