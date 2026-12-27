@@ -14,7 +14,7 @@ public class Store {
     public Store(Context c){ prefs = c.getSharedPreferences("ning", Context.MODE_PRIVATE); }
 
     // ---- 小白的模型（单助手，设置里选） ----
-    public String providerId(){ return prefs.getString("provider","gemini"); }
+    public String providerId(){ return prefs.getString("provider","siliconflow"); }
     public String model(){
         String m = prefs.getString("model","");
         Providers.Provider prov=Providers.byId(providerId());
@@ -40,6 +40,14 @@ public class Store {
         return "已保存 ••••"+k.substring(Math.max(0,k.length()-4));
     }
     public String apiKey(String providerId){ return cleanKey(prefs.getString("key_"+providerId,"")); }
+    /** v0.7.18 是否已配置可用模型：演示模式/没填 Key 都算没配置，小白走本机兜底+友好引导，不装死。 */
+    public boolean hasUsableModel(){
+        Providers.Provider p=Providers.byId(providerId());
+        if(p.id.equals("mock")) return false;
+        if(!p.needsKey) return true; // Ollama 本地（用户自选）
+        if(!apiKey(p.id).isEmpty()) return true;
+        return !apiKey("siliconflow").isEmpty(); // 填了硅基 Key 会自动切换（ChatClient 已有逻辑）
+    }
     /** 单个 Key 立即保存（commit 同步落盘），输入框失焦时调用，不依赖保存按钮。 */
     public boolean saveKey(String providerId,String raw){
         return prefs.edit().putString("key_"+providerId,cleanKey(raw)).commit();
@@ -289,6 +297,26 @@ public class Store {
         if(!found) list.add(0,c);
         saveConversations(list);
     }
+    /** v0.7.17 删除聊天记录：清空某会话 / 按关键词删 / 删最后几条。返回删除条数。 */
+    public int clearConversationMessages(String id){
+        List<Conversation> list=conversations(); int n=0;
+        for(Conversation c:list) if(c.id.equals(id)){ n=c.messages.size(); c.messages.clear(); }
+        saveConversations(list); return n;
+    }
+    public int deleteMessagesMatching(String id,String keyword){
+        if(keyword==null||keyword.trim().isEmpty()) return 0;
+        List<Conversation> list=conversations(); int n=0;
+        for(Conversation c:list) if(c.id.equals(id))
+            for(int i=c.messages.size()-1;i>=0;i--)
+                if(c.messages.get(i)[1].contains(keyword.trim())){ c.messages.remove(i); n++; }
+        saveConversations(list); return n;
+    }
+    public int deleteLastMessages(String id,int count){
+        List<Conversation> list=conversations(); int n=0;
+        for(Conversation c:list) if(c.id.equals(id))
+            while(n<count && !c.messages.isEmpty()){ c.messages.remove(c.messages.size()-1); n++; }
+        saveConversations(list); return n;
+    }
     public void deleteConversation(String id){
         List<Conversation> list=conversations();
         for(int i=list.size()-1;i>=0;i--) if(list.get(i).id.equals(id)) list.remove(i);
@@ -400,5 +428,245 @@ public class Store {
                 sb.append(svc.name);
             }
         return sb.toString();
+    }
+
+    // ================= v0.7.18 小白管家：审批/黑名单/花费上限/审计/任务/例行/摘要 =================
+    // 借鉴思路（不抄代码）：Rakazo Ask/Auto/Never+黑白名单+花费上限+审计+历史压缩；
+    // nanoMuse 长记忆可查看编辑、后台持续工作、审批路由；OpenMuse 任务清单/持续任务卡/文件工作区。
+    public String approvalMode(){ return prefs.getString("approval_mode","ask"); }
+    public void setApprovalMode(String mode){
+        prefs.edit().putString("approval_mode",mode).commit();
+        addAudit("审批模式","改为 "+AgentGuard.modeLabel(mode),"已保存");
+    }
+    public String blacklistText(){ return prefs.getString("agent_blacklist",""); }
+    public void setBlacklistText(String t){
+        prefs.edit().putString("agent_blacklist",t==null?"":t.trim()).commit();
+        addAudit("黑名单","更新为："+(t==null?"":t.trim()),"已保存");
+    }
+    public List<String> blacklistWords(){
+        List<String> out=new ArrayList<>();
+        for(String w:blacklistText().split("[,，、;；\\s]+")) if(!w.trim().isEmpty()) out.add(w.trim());
+        return out;
+    }
+    /** 花费上限（元），默认 0 = 零花费铁律。 */
+    public int spendCapYuan(){ return prefs.getInt("spend_cap_yuan",0); }
+    public void setSpendCapYuan(int v){
+        prefs.edit().putInt("spend_cap_yuan",Math.max(0,v)).commit();
+        addAudit("花费上限","设为 "+Math.max(0,v)+" 元","已保存");
+    }
+
+    // ---- 操作审计日志（本机，最多保留 300 条） ----
+    public static class AuditItem {
+        public String action, detail, result; public long ts;
+        AuditItem(String a,String d,String r,long t){action=a;detail=d;result=r;ts=t;}
+    }
+    public synchronized void addAudit(String action,String detail,String result){
+        try{
+            JSONArray a=new JSONArray(prefs.getString("audit_log","[]"));
+            JSONObject o=new JSONObject().put("a",action==null?"":action)
+                .put("d",detail==null?"":detail).put("r",result==null?"":result)
+                .put("ts",System.currentTimeMillis());
+            JSONArray out=new JSONArray(); out.put(o);
+            for(int i=0;i<a.length() && out.length()<300;i++) out.put(a.get(i));
+            prefs.edit().putString("audit_log",out.toString()).apply();
+        }catch(Exception ignored){}
+    }
+    public List<AuditItem> auditLog(){
+        List<AuditItem> out=new ArrayList<>();
+        try{ JSONArray a=new JSONArray(prefs.getString("audit_log","[]"));
+            for(int i=0;i<a.length();i++){ JSONObject o=a.getJSONObject(i);
+                out.add(new AuditItem(JsonText.str(o,"a"),JsonText.str(o,"d"),JsonText.str(o,"r"),o.optLong("ts"))); }
+        }catch(Exception ignored){}
+        return out;
+    }
+    public void clearAuditLog(){ prefs.edit().remove("audit_log").commit(); }
+
+    // ---- 任务清单 / 持续任务卡 ----
+    public static class TaskItem {
+        public String id, title, detail, status; public long ts; // status: todo/doing/done
+        TaskItem(String id,String t,String d,String st,long ts){this.id=id;title=t;detail=d;status=st;this.ts=ts;}
+    }
+    public List<TaskItem> tasks(){
+        List<TaskItem> out=new ArrayList<>();
+        try{ JSONArray a=new JSONArray(prefs.getString("agent_tasks","[]"));
+            for(int i=0;i<a.length();i++){ JSONObject o=a.getJSONObject(i);
+                out.add(new TaskItem(JsonText.str(o,"id"),JsonText.str(o,"title"),JsonText.str(o,"detail"),
+                    JsonText.str(o,"status","todo"),o.optLong("ts"))); }
+        }catch(Exception ignored){}
+        return out;
+    }
+    public void saveTasks(List<TaskItem> list){
+        try{ JSONArray a=new JSONArray();
+            for(TaskItem t:list) a.put(new JSONObject().put("id",t.id).put("title",t.title)
+                .put("detail",t.detail).put("status",t.status).put("ts",t.ts));
+            prefs.edit().putString("agent_tasks",a.toString()).apply();
+        }catch(Exception ignored){}
+    }
+    public TaskItem addTask(String title,String detail){
+        List<TaskItem> list=tasks();
+        TaskItem t=new TaskItem(UUID.randomUUID().toString().substring(0,8),
+            title==null?"":title.trim(),detail==null?"":detail.trim(),"todo",System.currentTimeMillis());
+        list.add(0,t); saveTasks(list); addAudit("新建任务",t.title,"成功"); return t;
+    }
+    public void setTaskStatus(String id,String status){
+        List<TaskItem> list=tasks();
+        for(TaskItem t:list) if(t.id.equals(id)){ t.status=status; addAudit("任务状态",t.title,"改为 "+status); }
+        saveTasks(list);
+    }
+    public void deleteTask(String id){
+        List<TaskItem> list=tasks();
+        for(int i=list.size()-1;i>=0;i--) if(list.get(i).id.equals(id)) list.remove(i);
+        saveTasks(list);
+    }
+
+    // ---- 例行任务 / 定时例行（AlarmManager 每天触发，见 RoutineReceiver） ----
+    public static class Routine {
+        public String id, title, action; public int hour, minute; public boolean enabled; public long ts;
+        Routine(String id,String t,String a,int h,int m,boolean e,long ts){
+            this.id=id;title=t;action=a;hour=h;minute=m;enabled=e;this.ts=ts;}
+        public String timeText(){ return String.format(java.util.Locale.CHINA,"%02d:%02d",hour,minute); }
+        public String actionLabel(){
+            if("briefing".equals(action)) return "生成简报";
+            if("checklist".equals(action)) return "看任务清单";
+            return "提醒我";
+        }
+    }
+    public List<Routine> routines(){
+        List<Routine> out=new ArrayList<>();
+        try{ JSONArray a=new JSONArray(prefs.getString("agent_routines","[]"));
+            for(int i=0;i<a.length();i++){ JSONObject o=a.getJSONObject(i);
+                out.add(new Routine(JsonText.str(o,"id"),JsonText.str(o,"title"),
+                    JsonText.str(o,"action","remind"),o.optInt("hour",8),o.optInt("minute",0),
+                    o.optBoolean("enabled",true),o.optLong("ts"))); }
+        }catch(Exception ignored){}
+        return out;
+    }
+    public void saveRoutines(List<Routine> list){
+        try{ JSONArray a=new JSONArray();
+            for(Routine r:list) a.put(new JSONObject().put("id",r.id).put("title",r.title)
+                .put("action",r.action).put("hour",r.hour).put("minute",r.minute)
+                .put("enabled",r.enabled).put("ts",r.ts));
+            prefs.edit().putString("agent_routines",a.toString()).apply();
+        }catch(Exception ignored){}
+    }
+    public Routine addRoutine(String title,String action,int hour,int minute){
+        List<Routine> list=routines();
+        Routine r=new Routine(UUID.randomUUID().toString().substring(0,8),
+            title==null||title.trim().isEmpty()?"例行提醒":title.trim(),
+            action==null?"remind":action,Math.max(0,Math.min(23,hour)),Math.max(0,Math.min(59,minute)),
+            true,System.currentTimeMillis());
+        list.add(r); saveRoutines(list);
+        addAudit("新建例行",r.title+" 每天 "+r.timeText(),"成功");
+        return r;
+    }
+    public void deleteRoutine(String id){
+        List<Routine> list=routines();
+        for(int i=list.size()-1;i>=0;i--) if(list.get(i).id.equals(id)) list.remove(i);
+        saveRoutines(list);
+    }
+
+    // ---- 记忆可编辑（查看/修改/删除入口在小白管家与目标页） ----
+    public void updateMemory(String id,String text){
+        if(text==null||text.trim().isEmpty()) return;
+        List<MemoryItem> list=memories();
+        for(MemoryItem m:list) if(m.id.equals(id)){ m.text=text.trim(); m.ts=System.currentTimeMillis(); }
+        saveMemories(list); addAudit("编辑记忆",text.trim(),"已保存");
+    }
+    public void updateNote(int idx,String text){
+        List<String> list=notes();
+        if(idx>=0 && idx<list.size() && text!=null && !text.trim().isEmpty()){
+            list.set(idx,text.trim());
+            prefs.edit().putString("notes",new JSONArray(list).toString()).apply();
+        }
+    }
+    /** v0.7.18 记忆检索：按与当前问题的相关性（中文二元组重叠+整词命中）挑最相关的几条，
+     *  不再无脑带前 10 条；没相关时带最近的。借鉴 nanoMuse/Rakazo「相关记忆召回」思路，本机实现。 */
+    public List<MemoryItem> relevantMemories(String query,int limit){
+        List<MemoryItem> all=memories();
+        if(all.size()<=limit || query==null || query.trim().isEmpty())
+            return all.size()<=limit?all:new ArrayList<>(all.subList(all.size()-limit,all.size()));
+        String q=query.trim();
+        java.util.Set<String> grams=new java.util.HashSet<>();
+        for(int i=0;i+1<q.length();i++) grams.add(q.substring(i,i+2));
+        final java.util.Map<String,Integer> score=new java.util.HashMap<>();
+        for(MemoryItem m:all){
+            int sc=0;
+            for(String g:grams) if(m.text.contains(g)) sc+=2;
+            if(q.length()>=2 && m.text.contains(q)) sc+=10;
+            score.put(m.id,sc);
+        }
+        List<MemoryItem> sorted=new ArrayList<>(all);
+        java.util.Collections.sort(sorted,new java.util.Comparator<MemoryItem>(){
+            public int compare(MemoryItem a,MemoryItem b){
+                int d=score.get(b.id)-score.get(a.id);
+                return d!=0?d:(b.ts>a.ts?1:-1);
+            }});
+        List<MemoryItem> out=new ArrayList<>();
+        for(MemoryItem m:sorted){ if(out.size()>=limit) break; if(score.get(m.id)>0) out.add(m); }
+        if(out.isEmpty()) out.addAll(all.subList(all.size()-limit,all.size()));
+        return out;
+    }
+    public String memoryBlock(String query){
+        List<MemoryItem> list=relevantMemories(query,8);
+        if(list.isEmpty()) return "";
+        StringBuilder sb=new StringBuilder("\n\n【你记住的用户信息（长期记忆，自然地用上，不要逐条复述）】\n");
+        for(MemoryItem m:list) sb.append("- ").append(m.text).append("\n");
+        return sb.toString();
+    }
+
+    // ---- 长对话摘要压缩（借鉴 Rakazo history compaction 思路，本机抽取式、零花费） ----
+    public String conversationSummary(String convId){
+        return prefs.getString("conv_summary_"+convId,"");
+    }
+    /** 把较早的消息压成摘要存好，只保留最近 keep 条原文。返回被压缩条数（0=没压）。 */
+    public int compressConversation(Conversation c,int keep){
+        if(c==null || c.messages.size()<=keep+10) return 0;
+        int cut=c.messages.size()-keep;
+        StringBuilder sb=new StringBuilder();
+        String prev=conversationSummary(c.id);
+        if(!prev.isEmpty()) sb.append(prev).append("\n");
+        int added=0;
+        for(int i=0;i<cut;i++){
+            String[] m=c.messages.get(i);
+            String text=m[1]==null?"":m[1].trim();
+            if(text.isEmpty() || text.startsWith("【工具结果】") || text.startsWith("【系统】")) continue;
+            if(text.length()>90) text=text.substring(0,90)+"…";
+            sb.append("user".equals(m[0])?"主人：":"小白：").append(text).append("\n");
+            if(++added>=40) break;
+        }
+        String summary=sb.toString().trim();
+        if(summary.length()>2400) summary="…"+summary.substring(summary.length()-2400);
+        prefs.edit().putString("conv_summary_"+c.id,summary).commit();
+        c.messages=new ArrayList<>(c.messages.subList(cut,c.messages.size()));
+        upsertConversation(c);
+        addAudit("对话压缩","会话 "+c.id+" 压缩了 "+cut+" 条旧消息","摘要已保存，保留最近 "+keep+" 条");
+        return cut;
+    }
+    public String summaryBlock(String convId){
+        String s=conversationSummary(convId);
+        if(s.isEmpty()) return "";
+        return "\n\n【更早对话的摘要（压缩保存的上下文，自然衔接，不要复述）】\n"+s+"\n";
+    }
+
+    // ---- 通知监听记录（只存来源+标题，本机） ----
+    public void addNotificationNote(String app,String title){
+        try{
+            JSONArray a=new JSONArray(prefs.getString("notif_notes","[]"));
+            JSONArray out=new JSONArray();
+            out.put(new JSONObject().put("app",app==null?"":app).put("title",title==null?"":title)
+                .put("ts",System.currentTimeMillis()));
+            for(int i=0;i<a.length() && out.length()<50;i++) out.put(a.get(i));
+            prefs.edit().putString("notif_notes",out.toString()).apply();
+        }catch(Exception ignored){}
+    }
+    public List<String> notificationNotes(){
+        List<String> out=new ArrayList<>();
+        try{ JSONArray a=new JSONArray(prefs.getString("notif_notes","[]"));
+            java.text.SimpleDateFormat f=new java.text.SimpleDateFormat("MM-dd HH:mm",java.util.Locale.CHINA);
+            for(int i=0;i<a.length();i++){ JSONObject o=a.getJSONObject(i);
+                out.add(f.format(new java.util.Date(o.optLong("ts")))+" · "
+                    +JsonText.str(o,"app")+"："+JsonText.str(o,"title")); }
+        }catch(Exception ignored){}
+        return out;
     }
 }

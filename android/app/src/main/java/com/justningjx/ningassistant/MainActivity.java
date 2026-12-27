@@ -83,6 +83,7 @@ public class MainActivity extends Activity {
     LinearLayout chatMsgs; ScrollView chatScroll; EditText chatInput;
     XiaobaiView chatMascot, headerMascot;
     TextView headerNamePill; TextView headerStatusPill; String headerBaseName="小白";
+    Runnable statusAnim; int statusDots=0; // v0.7.24 顶栏「工作中」省略号动画
     View emptyHero; View emptyOptions; // v0.6.2 有消息后隐藏空状态
     boolean inSettingsSub=false, unlocked=false;
     // 语音通话（悬浮层，叠在聊天界面上方）
@@ -96,9 +97,11 @@ public class MainActivity extends Activity {
     volatile java.util.function.Consumer<String> earlySpeakSink=null; // v0.6.2 通话逐句早播
     final StringBuilder liveUserBuf=new StringBuilder(), liveAsstBuf=new StringBuilder();
     final java.util.Set<Thread> callThreads=Collections.synchronizedSet(new java.util.HashSet<Thread>());
-    // 浮动任务卡 + 真实取消：cancelEpoch 失效旧任务结果，工作线程可中断
-    LinearLayout taskCard; TextView taskTitleView, taskStepView;
+    // 小停止按钮 + 真实取消：状态只在顶栏胶囊显示，不再叠大任务卡（主人截图要求）
+    Button stopTaskBtn;
     volatile int cancelEpoch=0;
+    // v0.7.18 审批范围：本次聊天都允许的工具（借鉴 nanoMuse 审批作用域思路，本机内存，关 App 失效）
+    final java.util.Set<String> sessionGrants=Collections.synchronizedSet(new java.util.HashSet<String>());
     int activeTasks=0, taskSeq=0;
     String taskTitleText="", taskStepText="";
     final java.util.Set<Thread> taskThreads=Collections.synchronizedSet(new java.util.HashSet<Thread>());
@@ -268,6 +271,7 @@ public class MainActivity extends Activity {
             case "settings": showSettings(); break;
             case "search": showSearch(); break;
             case "gift": showGift(); break;
+            case "agent": showAgentHub(); break;
             default: conv=store.conversation("main"); showChat();
         }
     }
@@ -282,6 +286,8 @@ public class MainActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         ttsOn = store.prefs.getBoolean("tts_on",false);
         Birthdays.check(this); Birthdays.scheduleDaily(this); ChatClient.warmUp(store); // 生日本机检查：当天问候/提前一天提醒
+        RoutineReceiver.scheduleAll(this); // v0.7.18 例行任务续上（本机 AlarmManager，无服务器）
+        proactiveCheck(); // v0.7.18 主动性：每天首次打开汇总未完成任务/例行到动态
         speaker = new VoiceSpeaker(this, store); // 云端 CosyVoice 优先，系统朗读兜底
         FrameLayout root=new FrameLayout(this); root.setBackgroundColor(BG);
         appRoot=root;
@@ -459,14 +465,40 @@ public class MainActivity extends Activity {
     }
     void closeDrawer(){ drawerLayer.setVisibility(View.GONE); reorderMode=false; }
 
-    /** v0.6.3 顶栏胶囊：名字 + 状态行（需要批准蓝字/正在思考·聆听中灰字），闲时只显示名字。 */
+    /**
+     * 顶栏胶囊状态行。v0.7.24 主人要求：工作时不显示工具名/步骤等具体内容，
+     * 只显示简短状态词——干活一律「工作中」（省略号动画），另保留需要批准/聆听中/说话中/朗读中。
+     */
     void setWorkStatus(String activity){
         if(headerNamePill!=null) headerNamePill.setText(headerBaseName);
+        if(statusAnim!=null){ uiHandler.removeCallbacks(statusAnim); statusAnim=null; }
         if(headerStatusPill==null) return;
         if(activity==null || activity.isEmpty()){ headerStatusPill.setVisibility(View.GONE); return; }
-        headerStatusPill.setText(activity);
-        headerStatusPill.setTextColor(activity.contains("批准")?0xFF0A66E8:SUB);
+        final String label;
+        if(activity.contains("批准")) label="需要批准";
+        else if(activity.contains("聆听")) label="聆听中";
+        else if(activity.contains("说话")) label="说话中";
+        else if(activity.contains("朗读")) label="朗读中";
+        else label="工作中";
+        headerStatusPill.setTextColor("需要批准".equals(label)?0xFF0A66E8:SUB);
         headerStatusPill.setVisibility(View.VISIBLE);
+        if("工作中".equals(label)){
+            statusDots=0;
+            statusAnim=new Runnable(){
+                public void run(){
+                    if(headerStatusPill==null || headerStatusPill.getVisibility()!=View.VISIBLE) return;
+                    statusDots=(statusDots+1)%4;
+                    StringBuilder dots=new StringBuilder("工作中");
+                    for(int i=0;i<statusDots;i++) dots.append('·');
+                    headerStatusPill.setText(dots.toString());
+                    uiHandler.postDelayed(this,380);
+                }
+            };
+            headerStatusPill.setText("工作中");
+            uiHandler.postDelayed(statusAnim,380);
+        } else {
+            headerStatusPill.setText(label);
+        }
     }
     /** 模型短名：deepseek-ai/DeepSeek-V3 -> DeepSeek-V3，不截断。 */
     static String shortModel(String m){
@@ -488,6 +520,12 @@ public class MainActivity extends Activity {
             case "calc": return "正在计算";
             case "weather": return "正在查"+JsonText.str(call.args,"city","")+"天气";
             case "search": return "正在联网搜索";
+            case "generate_image": return "正在生成图片";
+            case "generate_video": return "正在生成视频（要等一会儿）";
+            case "generate_file": return "正在生成文件";
+            case "search_images": return "正在搜图片";
+            case "delete_chat": return "正在删记录";
+            case "skills": return "正在翻技能清单";
             case "recall": return "正在翻记忆";
             case "fetch": return "正在抓网页";
             case "note": return "正在记笔记";
@@ -501,66 +539,49 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ================= 白色浮动任务卡（真实停止） =================
-    FrameLayout.LayoutParams taskCardParams(){
-        FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(-1,-2);
-        p.gravity=Gravity.TOP; p.leftMargin=dp(14); p.rightMargin=dp(14); p.topMargin=dp(8);
+    // ================= 小停止按钮（真实停止，状态只看顶栏） =================
+    FrameLayout.LayoutParams stopBtnParams(){
+        FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(-2,-2);
+        p.gravity=Gravity.TOP|Gravity.END; p.rightMargin=dp(14); p.topMargin=dp(8);
         return p;
     }
-    /** 浮在聊天上方的白卡：任务名粗体 + 当前步骤灰字 + 浅灰「停止」。 */
-    LinearLayout buildTaskCard(){
-        LinearLayout card=new LinearLayout(this); card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setBackground(round(dark?CARD:0xFFFFFFFF,22));
-        card.setElevation(dp(6));
-        card.setPadding(dp(16),dp(12),dp(12),dp(12));
-        LinearLayout texts=new LinearLayout(this); texts.setOrientation(LinearLayout.VERTICAL);
-        taskTitleView=tv("",16,TEXT,true);
-        taskTitleView.setSingleLine(true);
-        taskTitleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        taskStepView=tv("",13,SUB,false);
-        taskStepView.setSingleLine(true);
-        taskStepView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        texts.addView(taskTitleView);
-        texts.addView(taskStepView,lp(-1,-2,2));
-        card.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
-        Button stop=btn("停止",dark?CARD2:0xFFECECEC,TEXT);
-        stop.setTextSize(15);
-        stop.setBackground(round(dark?CARD2:0xFFECECEC,16));
-        stop.setPadding(dp(18),dp(9),dp(18),dp(9));
+    /** 右上角小「停止」胶囊：不再有下面那张重复的大提示框，状态统一显示在顶栏名字下方。 */
+    Button buildStopButton(){
+        Button stop=btn("■ 停止",dark?CARD2:0xFFECECEC,TEXT);
+        stop.setTextSize(13);
+        stop.setBackground(round(dark?CARD2:0xFFECECEC,18));
+        stop.setElevation(dp(4));
+        stop.setPadding(dp(14),dp(7),dp(14),dp(7));
+        stop.setMinWidth(0); stop.setMinimumWidth(0);
+        stop.setMinHeight(0); stop.setMinimumHeight(0);
+        stop.setContentDescription("停止当前任务");
         stop.setOnClickListener(v->stopCurrentTask());
-        LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-2,-2);
-        sp.leftMargin=dp(12);
-        card.addView(stop,sp);
-        card.setVisibility(View.GONE);
-        taskCard=card;
-        return card;
+        stop.setVisibility(View.GONE);
+        stopTaskBtn=stop;
+        return stop;
     }
-    void refreshTaskCard(){
-        if(taskCard==null) return;
-        boolean show=activeTasks>0;
-        taskCard.setVisibility(show?View.VISIBLE:View.GONE);
-        if(show){
-            if(taskTitleView!=null) taskTitleView.setText(taskTitleText);
-            if(taskStepView!=null) taskStepView.setText(taskStepText);
-        }
+    void refreshStopButton(){
+        if(stopTaskBtn!=null) stopTaskBtn.setVisibility(activeTasks>0?View.VISIBLE:View.GONE);
     }
     /** 开始一个可停止任务（模型请求/工具/朗读），返回当时的取消代次。须在主线程调用。 */
     int beginTask(String title,String step){
         activeTasks++; taskSeq++;
         taskTitleText=title; taskStepText=step;
-        refreshTaskCard();
+        setWorkStatus(step);
+        refreshStopButton();
         return cancelEpoch;
     }
     void updateTask(int epoch,String title,String step){
         if(epoch!=cancelEpoch || activeTasks<=0) return;
         taskTitleText=title; taskStepText=step;
-        refreshTaskCard();
+        setWorkStatus(step);
+        refreshStopButton();
     }
     void endTask(int epoch){
         if(epoch!=cancelEpoch) return; // 已被「停止」统一复位
         if(activeTasks>0) activeTasks--;
-        if(activeTasks==0){ taskTitleText=""; taskStepText=""; }
-        refreshTaskCard();
+        if(activeTasks==0){ taskTitleText=""; taskStepText=""; setWorkStatus(null); }
+        refreshStopButton();
     }
     /**
      * 「停止」真实取消：失效旧结果 + 断开模型连接 + 中断工作线程 + 停 TTS/朗读，
@@ -577,7 +598,7 @@ public class MainActivity extends Activity {
         if(speaker!=null) speaker.stop();
         stopPreview();
         activeTasks=0; taskTitleText=""; taskStepText="";
-        refreshTaskCard();
+        refreshStopButton();
         setWorkStatus(null);
         setMascotState(XiaobaiView.State.IDLE);
         if(chatInput!=null) chatInput.setEnabled(true);
@@ -591,7 +612,7 @@ public class MainActivity extends Activity {
         },"xiaobai-cancel-watch");
         watcher.setDaemon(true); watcher.start();
     }
-    /** 朗读并挂任务卡（自动朗读/长按朗读），停止按钮可真实打断。 */
+    /** 朗读并挂小停止按钮（自动朗读/长按朗读），可真实打断；状态显示在顶栏。 */
     void speakWithTask(String text,String step){
         if(speaker==null || text==null || text.trim().isEmpty()) return;
         final int epoch=beginTask("语音朗读",step);
@@ -624,7 +645,7 @@ public class MainActivity extends Activity {
         LinearLayout center=new LinearLayout(this); center.setOrientation(LinearLayout.VERTICAL);
         center.setGravity(Gravity.CENTER_HORIZONTAL);
         headerBaseName=isMain?"小白":conv.title;
-        headerMascot=makeMascot(52,64,false); // 全身图 assets/xiaobai.png，不做圆形裁切
+        headerMascot=makeMascot(52,64,false); // 全身形象（默认小猫 xiaocat.png，可切换原小白），不做圆形裁切
         LinearLayout.LayoutParams hmp=new LinearLayout.LayoutParams(dp(52),dp(64));
         hmp.gravity=Gravity.CENTER_HORIZONTAL;
         center.addView(headerMascot,hmp);
@@ -679,8 +700,8 @@ public class MainActivity extends Activity {
         chatScroll.addView(chatMsgs);
         FrameLayout chatFrame=new FrameLayout(this);
         chatFrame.addView(chatScroll,new FrameLayout.LayoutParams(-1,-1));
-        chatFrame.addView(buildTaskCard(),taskCardParams());
-        refreshTaskCard();
+        chatFrame.addView(buildStopButton(),stopBtnParams());
+        refreshStopButton();
         chatMascot=null; // 按用户要求去掉右下角悬浮小白
         root.addView(chatFrame,new LinearLayout.LayoutParams(-1,0,1));
         if(conv.messages.isEmpty()){
@@ -747,6 +768,7 @@ public class MainActivity extends Activity {
             chatInput.setText("");
             sendMessage(text.isEmpty()?"请看看这张图片":text);
         });
+        chatInput.setOnFocusChangeListener((v,has)->{ if(has) ChatClient.warmUp(store); }); // v0.7.18 输入即预热，首字更快
         chatInput.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int a,int b,int c){}
             public void onTextChanged(CharSequence s,int a,int b,int c){
@@ -780,6 +802,11 @@ public class MainActivity extends Activity {
             {ttsOn?"speakerOff":"speaker",ttsOn?"关闭朗读回复":"开启朗读回复","小白读出回答"},
             {"phone","语音通话","和小白语音聊天"},
             {"gift","今日惊喜","小白的每日小点子"},
+            {"image","生成图片","说一句话，小白画给你"},
+            {"search","搜图片","联网搜图，直接显示"},
+            {"spark","技能菜单","小白会的都在这儿"},
+            {"goal","小白管家","任务/例行/记忆/审批/审计/读屏"},
+            {"trash","清空聊天记录","只清当前会话"},
         };
         for(int i=0;i<rows.length;i++){
             final int idx=i;
@@ -812,7 +839,16 @@ public class MainActivity extends Activity {
                 else if(idx==2){ ttsOn=!ttsOn; store.prefs.edit().putBoolean("tts_on",ttsOn).apply(); if(!ttsOn && speaker!=null) speaker.stop();
                     toast(ttsOn?"朗读已开启":"朗读已关闭"); }
                 else if(idx==3) showVoiceCall();
-                else navigate("gift");
+                else if(idx==4) navigate("gift");
+                else if(idx==5){ if(chatInput!=null){ chatInput.setText("帮我生成一张图片："); chatInput.setSelection(chatInput.getText().length()); } }
+                else if(idx==6){ if(chatInput!=null){ chatInput.setText("搜一下图片："); chatInput.setSelection(chatInput.getText().length()); } }
+                else if(idx==7) showSkillsMenu();
+                else if(idx==8) showAgentHub();
+                else if(idx==9) confirm("清空聊天记录？","当前会话的记录都会被删掉，记忆和目标保留。",()->{
+                    int n=store.clearConversationMessages(conv.id);
+                    conv=store.conversation(conv.id);
+                    showChat(); toast("已清空"+n+"条记录");
+                });
             });
             sheet.addView(row);
         }
@@ -835,36 +871,61 @@ public class MainActivity extends Activity {
         final View[] dots=new View[3];
         Runnable anim;
     }
-    /** 独立浅灰三点打字气泡，三点轻微跳动；首字到达后由 finishTyping 移除。 */
+    /**
+     * v0.7.24 工作中气泡（主人要求）：只显示「工作中」+ 两个动画特效，
+     * 不显示工具名、步骤、链接、日志等任何具体工作内容，直到最终回复到达才换成回复气泡。
+     * 特效一：三颗圆点依次跳动；特效二：底部流光条来回扫过（气泡同时轻微呼吸缩放）。
+     */
     ReplyHolder addTypingBubble(){
         final ReplyHolder h=new ReplyHolder();
         LinearLayout wrap=new LinearLayout(this); wrap.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout bubble=new LinearLayout(this); bubble.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout bubble=new LinearLayout(this); bubble.setOrientation(LinearLayout.VERTICAL);
         bubble.setBackground(round(dark?CARD:0xFFECECEC,24));
-        bubble.setPadding(dp(18),dp(15),dp(18),dp(15));
+        bubble.setPadding(dp(18),dp(13),dp(18),dp(13));
+        LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView label=tv("工作中",15,SUB,false);
+        row.addView(label);
         for(int i=0;i<3;i++){
             View dot=new View(this);
             dot.setBackground(circle(dark?SUB:0xFF6B6B70));
-            LinearLayout.LayoutParams dlp=new LinearLayout.LayoutParams(dp(8),dp(8));
-            if(i>0) dlp.leftMargin=dp(6);
-            bubble.addView(dot,dlp);
+            LinearLayout.LayoutParams dlp=new LinearLayout.LayoutParams(dp(7),dp(7));
+            dlp.leftMargin=dp(i==0?8:5);
+            row.addView(dot,dlp);
             h.dots[i]=dot;
         }
+        bubble.addView(row);
+        // 流光条：浅色轨道 + 一段亮色光带左右扫
+        FrameLayout track=new FrameLayout(this);
+        track.setBackground(round(dark?CARD2:0xFFDCDCE0,3));
+        View beam=new View(this);
+        GradientDrawable beamBg=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+            new int[]{0x000A66E8,0xFF0A66E8,0x000A66E8});
+        beamBg.setCornerRadius(dp(3));
+        beam.setBackground(beamBg);
+        track.addView(beam,new FrameLayout.LayoutParams(dp(46),dp(4)));
+        LinearLayout.LayoutParams tlp=new LinearLayout.LayoutParams(dp(118),dp(4));
+        tlp.topMargin=dp(9);
+        bubble.addView(track,tlp);
         LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-2,-2);
         bp.gravity=Gravity.START; bp.rightMargin=dp(48);
         wrap.addView(bubble,bp);
         h.typing=wrap;
         chatMsgs.addView(wrap,lp(-1,-2,12));
-        final long start=System.currentTimeMillis();
+        final long startMs=System.currentTimeMillis();
         h.anim=new Runnable(){
             public void run(){
-                if(h.finished || h.typing.getParent()==null) return;
-                double t=(System.currentTimeMillis()-start)/1000.0;
+                if(h.finished || h.typing==null || h.typing.getParent()==null) return;
+                double t=(System.currentTimeMillis()-startMs)/1000.0;
                 for(int i=0;i<3;i++){
                     double wave=Math.max(0,Math.sin(t*5.2-i*0.9));
                     h.dots[i].setTranslationY(-(float)(wave*dp(3)));
                     h.dots[i].setAlpha(0.45f+(float)(wave*0.55));
                 }
+                double sweep=(Math.sin(t*2.4)+1)/2; // 0..1 来回
+                beam.setTranslationX((float)(sweep*dp(72)));
+                float breathe=1f+(float)(Math.sin(t*2.4)*0.015);
+                bubble.setScaleX(breathe); bubble.setScaleY(breathe);
+                bubble.setAlpha(0.94f+(float)((Math.sin(t*2.4)+1)/2*0.06));
                 uiHandler.postDelayed(this,50);
             }
         };
@@ -880,28 +941,60 @@ public class MainActivity extends Activity {
             ((ViewGroup)h.typing.getParent()).removeView(h.typing);
         h.typing=null;
     }
-    /** 首字到达：去掉打字气泡，换上正式回复气泡（之后流式更新它）。 */
+    /**
+     * 最终回复到达：去掉「工作中」气泡，整条重建回复气泡（图片/视频/音频在气泡内解析显示，
+     * 长链接隐藏）。v0.7.24：流式半截内容不再上屏，避免 markdown 图片链接原文刷屏。
+     */
     TextView ensureReplyBubble(ReplyHolder h,String text){
         removeTyping(h);
-        if(h.bubble==null || h.bubble.getParent()==null){
-            h.bubble=addBubble("小白",text,false);
-        } else {
-            h.bubble.setText(text);
+        if(h.bubble!=null && h.bubble.getParent() instanceof ViewGroup){
+            ViewGroup wrap=(ViewGroup)h.bubble.getParent();
+            if(wrap.getParent() instanceof ViewGroup)
+                ((ViewGroup)wrap.getParent()).removeView(wrap);
         }
+        h.bubble=addBubble("小白",text==null?"":text,false);
         return h.bubble;
     }
     TextView bubbleInto(LinearLayout container,String who,String text,boolean mine){
         // v0.6.0：用户浅蓝右对齐、小白浅灰左对齐，大圆角，无小头像
         LinearLayout wrap=new LinearLayout(this); wrap.setOrientation(LinearLayout.VERTICAL);
+        // v0.7.24 图片在聊天里直接显示：markdown 图片 ![说明](url) + 裸图片链接，
+        // 链接原文（含签名参数）绝不显示给用户；加载失败给简短提示和重试。
+        java.util.List<String> imgUrls=new java.util.ArrayList<>();
+        java.util.regex.Matcher im=java.util.regex.Pattern
+            .compile("!\\[[^\\]]*\\]\\(\\s*((?:https?://|file://|/)[^)\\s]+)(?:\\s+\"[^\"]*\")?\\s*\\)")
+            .matcher(text);
+        while(im.find()) imgUrls.add(im.group(1));
+        java.util.regex.Matcher bm=java.util.regex.Pattern
+            .compile("(?<![\\w(])https?://[^\\s)\\]<>]+?\\.(?:png|jpe?g|webp|gif)(?:\\?[^\\s)\\]<>]*)?",
+                java.util.regex.Pattern.CASE_INSENSITIVE).matcher(text);
+        while(bm.find()) if(!imgUrls.contains(bm.group())) imgUrls.add(bm.group());
+        java.util.List<String> vidPaths=new java.util.ArrayList<>();
+        java.util.regex.Matcher vm=java.util.regex.Pattern.compile("\\[\\[VIDEO:([^\\]]+)\\]\\]").matcher(text);
+        while(vm.find()) vidPaths.add(vm.group(1));
+        java.util.List<String> audPaths=new java.util.ArrayList<>();
+        java.util.regex.Matcher am=java.util.regex.Pattern.compile("\\[\\[AUDIO:([^\\]]+)\\]\\]").matcher(text);
+        while(am.find()) audPaths.add(am.group(1));
+        // v0.7.25 真文件卡：[[FILE:path]] 转文件卡片，绝不显示路径/链接原文
+        java.util.List<String> filePaths=new java.util.ArrayList<>();
+        java.util.regex.Matcher fm2=java.util.regex.Pattern.compile("\\[\\[FILE:([^\\]]+)\\]\\]").matcher(text);
+        while(fm2.find()) filePaths.add(fm2.group(1));
+        String displayText=text
+            .replaceAll("!\\[[^\\]]*\\]\\(\\s*(?:https?://|file://|/)[^)\\s]+(?:\\s+\"[^\"]*\")?\\s*\\)","")
+            .replaceAll("(?i)https?://[^\\s)\\]<>]+?\\.(?:png|jpe?g|webp|gif)(?:\\?[^\\s)\\]<>]*)?","")
+            .replaceAll("\\[\\[VIDEO:[^\\]]+\\]\\]","")
+            .replaceAll("\\[\\[AUDIO:[^\\]]+\\]\\]","")
+            .replaceAll("\\[\\[FILE:[^\\]]+\\]\\]","").trim();
+        displayText=Markdown.sanitize(displayText).replace("[图片]","").trim();
         TextView bubble=tv("",16,TEXT,false);
-        bubble.setText(Markdown.render(text));
+        bubble.setText(Markdown.render(displayText));
         bubble.setMovementMethod(LinkMovementMethod.getInstance());
         int bubbleColor=mine?(dark?0xFF1D3A52:0xFFCFE6FB):(dark?CARD:0xFFECECEC);
         bubble.setBackground(round(bubbleColor,24));
         bubble.setPadding(dp(16),dp(12),dp(16),dp(12));
         bubble.setTextIsSelectable(true);
         bubble.setOnLongClickListener(v->{
-            String[] actions={"复制","朗读","收藏到资源库"};
+            String[] actions={"复制","朗读","收藏到资源库","删除这条"};
             new AlertDialog.Builder(this).setItems(actions,(d,w)->{
                 String plain=bubble.getText().toString();
                 if(w==0){
@@ -911,9 +1004,23 @@ public class MainActivity extends Activity {
                     toast("已复制");
                 } else if(w==1){
                     speakWithTask(plain,"正在朗读这条消息");
-                } else {
+                } else if(w==2) {
                     store.addNote(plain);
                     toast("已收藏到资源库");
+                } else {
+                    // v0.7.17 长按删这条：从当前会话记录里删掉并移除气泡
+                    Store.Conversation cc=conv;
+                    for(int i=cc.messages.size()-1;i>=0;i--){
+                        String mt=Tools.stripProtocol(cc.messages.get(i)[1])
+                            .replaceAll("!\\[[^\\]]*\\]\\(https?://[^)\\s]+\\)","").trim();
+                        if(mt.equals(plain.trim()) || cc.messages.get(i)[1].trim().equals(text.trim())){
+                            cc.messages.remove(i); break;
+                        }
+                    }
+                    store.upsertConversation(cc);
+                    if(wrap.getParent() instanceof ViewGroup)
+                        ((ViewGroup)wrap.getParent()).removeView(wrap);
+                    toast("已删除这条");
                 }
             }).show();
             return true;
@@ -921,9 +1028,274 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-2,-2);
         bp.gravity=mine?Gravity.END:Gravity.START;
         bp.leftMargin=mine?dp(56):0; bp.rightMargin=mine?0:dp(48);
-        wrap.addView(bubble,bp);
+        if(!displayText.isEmpty() || (imgUrls.isEmpty()&&vidPaths.isEmpty()&&audPaths.isEmpty()&&filePaths.isEmpty())) wrap.addView(bubble,bp);
+        for(String path:filePaths) wrap.addView(buildFileCard(path,mine));
+        for(String url:imgUrls){
+            FrameLayout imgBox=new FrameLayout(this);
+            imgBox.setBackground(round(CARD2,18));
+            ImageView iv=new ImageView(this);
+            iv.setAdjustViewBounds(true); iv.setMaxHeight(dp(300));
+            iv.setContentDescription("图片");
+            imgBox.addView(iv,new FrameLayout.LayoutParams(-1,-1));
+            TextView ph=tv("图片加载中…",13,SUB,false);
+            ph.setGravity(Gravity.CENTER);
+            imgBox.addView(ph,new FrameLayout.LayoutParams(-1,-1));
+            LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(dp(240),dp(180));
+            ip.gravity=mine?Gravity.END:Gravity.START;
+            ip.topMargin=dp(6);
+            wrap.addView(imgBox,ip);
+            loadChatImage(imgBox,iv,ph,url);
+        }
+
+        // v0.7.21 生成的视频在聊天里直接播放（点一下暂停/继续，长按用系统播放器打开）
+        for(String path:vidPaths){
+            VideoView vv=new VideoView(this);
+            vv.setBackground(round(CARD2,18));
+            LinearLayout.LayoutParams vp=new LinearLayout.LayoutParams(dp(240),dp(320));
+            vp.gravity=mine?Gravity.END:Gravity.START; vp.topMargin=dp(6);
+            wrap.addView(vv,vp);
+            try{
+                vv.setVideoPath(path);
+                vv.setOnPreparedListener(mp->{ mp.setLooping(true); vv.start(); scrollChat(); });
+                vv.setOnClickListener(v->{ if(vv.isPlaying()) vv.pause(); else vv.start(); });
+                vv.setOnLongClickListener(v->{ toast("视频文件在："+path); return true; });
+            }catch(Exception e){ toast("视频播放失败"); }
+        }
+        // v0.7.22 硅基 TTS 音频：点按钮播放/暂停
+        for(String path:audPaths){
+            Button play=btn("▶ 播放语音",PRIMARY,ON_PRIMARY); play.setTextSize(14);
+            LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-2,-2);
+            pp.gravity=mine?Gravity.END:Gravity.START; pp.topMargin=dp(6);
+            final android.media.MediaPlayer[] mpHolder={null};
+            play.setOnClickListener(v->{
+                try{
+                    if(mpHolder[0]!=null && mpHolder[0].isPlaying()){
+                        mpHolder[0].pause(); play.setText("▶ 播放语音"); return;
+                    }
+                    if(mpHolder[0]==null){
+                        mpHolder[0]=new android.media.MediaPlayer();
+                        mpHolder[0].setDataSource(path); mpHolder[0].prepare();
+                        mpHolder[0].setOnCompletionListener(mp->play.setText("▶ 播放语音"));
+                    }
+                    mpHolder[0].start(); play.setText("⏸ 暂停");
+                }catch(Exception e){ toast("音频播放失败"); }
+            });
+            wrap.addView(play,pp);
+        }
         container.addView(wrap,lp(-1,-2,12));
         return bubble;
+    }
+
+    /** v0.7.25 文件卡片：文件名（带扩展名）+大小+类型图标；点按打开，长按分享/保存/删除。不显示路径链接。 */
+    View buildFileCard(String path,boolean mine){
+        final File file=new File(path);
+        LinearLayout card=new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setBackground(round(dark?CARD:0xFFFFFFFF,18));
+        card.setPadding(dp(14),dp(12),dp(14),dp(12));
+        card.setElevation(dp(2));
+        TextView icon=tv(FileMaker.iconOf(file.getName()),28,TEXT,false);
+        card.addView(icon);
+        LinearLayout texts=new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView name=tv(file.getName(),15,TEXT,true);
+        name.setSingleLine(false);
+        texts.addView(name);
+        String meta=file.exists()
+            ? humanSize(file.length())+" · 点按打开 · 长按分享/保存"
+            : "文件不在了，长按可重新生成";
+        texts.addView(tv(meta,12,SUB,false));
+        LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(0,-2,1f);
+        tp.leftMargin=dp(12);
+        card.addView(texts,tp);
+        TextView arrow=tv("›",22,SUB,false);
+        card.addView(arrow);
+        LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp(300),-2);
+        cp.gravity=mine?Gravity.END:Gravity.START;
+        cp.topMargin=dp(6); cp.rightMargin=mine?0:dp(24);
+        card.setLayoutParams(cp);
+        card.setOnClickListener(v->{
+            if(file.exists()) openGeneratedFile(file);
+            else toast("这个文件已经不在手机里了，再让我生成一次吧");
+        });
+        card.setOnLongClickListener(v->{
+            String[] actions=file.exists()
+                ? new String[]{"打开","分享","保存到下载目录","删除文件"}
+                : new String[]{"重新生成"};
+            new AlertDialog.Builder(this).setTitle(file.getName())
+                .setItems(actions,(d,w)->{
+                    String a=actions[w];
+                    if(a.equals("打开")) openGeneratedFile(file);
+                    else if(a.equals("分享")) shareGeneratedFile(file);
+                    else if(a.equals("保存到下载目录")) saveToDownloads(file);
+                    else if(a.equals("删除文件")){
+                        if(file.delete()) toast("已删除 "+file.getName());
+                        showChat();
+                    } else if(a.equals("重新生成")){
+                        String base=file.getName();
+                        int dot=base.lastIndexOf('.');
+                        String type=dot>0?base.substring(dot+1):"pptx";
+                        String topic=dot>0?base.substring(0,dot):base;
+                        sendMessage("生成"+topic+"的"+FileMaker.typeLabel(type));
+                    }
+                }).show();
+            return true;
+        });
+        return card;
+    }
+    static String humanSize(long bytes){
+        if(bytes<1024) return bytes+" B";
+        if(bytes<1024*1024) return String.format(Locale.CHINA,"%.1f KB",bytes/1024.0);
+        return String.format(Locale.CHINA,"%.1f MB",bytes/1024.0/1024.0);
+    }
+    void openGeneratedFile(File file){
+        try{
+            Uri uri=FileShareProvider.uriFor(file);
+            Intent intent=new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(uri,FileMaker.mimeOf(file.getName()));
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(intent,"用哪个应用打开？"));
+        }catch(Exception e){
+            toast("手机里没装能打开它的应用，长按卡片分享到 WPS 或电脑试试");
+        }
+    }
+    void shareGeneratedFile(File file){
+        try{
+            Uri uri=FileShareProvider.uriFor(file);
+            Intent intent=new Intent(Intent.ACTION_SEND);
+            intent.setType(FileMaker.mimeOf(file.getName()));
+            intent.putExtra(Intent.EXTRA_STREAM,uri);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(intent,"分享文件"));
+        }catch(Exception e){ toast("分享失败，再试一次"); }
+    }
+    void saveToDownloads(final File file){
+        new Thread(()->{
+            String msg;
+            try{
+                if(Build.VERSION.SDK_INT>=29){
+                    android.content.ContentValues values=new android.content.ContentValues();
+                    values.put(android.provider.MediaStore.Downloads.DISPLAY_NAME,file.getName());
+                    values.put(android.provider.MediaStore.Downloads.MIME_TYPE,FileMaker.mimeOf(file.getName()));
+                    values.put(android.provider.MediaStore.Downloads.RELATIVE_PATH,
+                        android.os.Environment.DIRECTORY_DOWNLOADS);
+                    Uri uri=getContentResolver().insert(
+                        android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);
+                    if(uri==null) throw new Exception("insert null");
+                    java.io.OutputStream out=getContentResolver().openOutputStream(uri);
+                    java.io.FileInputStream in=new java.io.FileInputStream(file);
+                    byte[] buf=new byte[8192]; int n;
+                    while((n=in.read(buf))>0) out.write(buf,0,n);
+                    in.close(); out.close();
+                    msg="已保存到下载目录："+file.getName();
+                } else {
+                    File dir=getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS);
+                    if(dir!=null && !dir.exists()) dir.mkdirs();
+                    File dest=new File(dir,file.getName());
+                    java.io.FileInputStream in=new java.io.FileInputStream(file);
+                    FileOutputStream out=new FileOutputStream(dest);
+                    byte[] buf=new byte[8192]; int n;
+                    while((n=in.read(buf))>0) out.write(buf,0,n);
+                    in.close(); out.close();
+                    msg="已保存到小白下载目录："+file.getName();
+                }
+            }catch(Exception e){ msg="保存失败，点卡片打开后在应用里另存试试"; }
+            final String m=msg;
+            runOnUiThread(()->toast(m));
+        },"xiaobai-save-file").start();
+    }
+    /**
+     * v0.7.25 防假承诺后处理：模型回复声称「已生成/可下载文件」但没有 [[FILE:]] 真文件时，
+     * 按用户原话（或回复里提到的类型）真生成一份交付；生成不了就如实纠正，绝不留空承诺/空白框。
+     */
+    String guardFilePromise(Store.Conversation c,String out){
+        if(out==null || out.contains("[[FILE:")) return out;
+        String plain=Tools.stripProtocol(out);
+        boolean claim=plain.matches("(?s).*(已生成|生成好了|做好了|做完了|可以下载|下载这个|下载文件|文件已|附件).{0,30}(?i:ppt|word|excel|pdf|文档|表格|文件).*")
+            || plain.matches("(?s).*(?i:ppt|word|excel|pdf|文档|表格|文件).{0,30}(已生成|生成好了|做好了|可以下载|下载).*");
+        if(!claim) return out;
+        String lastUser="";
+        for(int i=c.messages.size()-1;i>=0;i--)
+            if("user".equals(c.messages.get(i)[0])){ lastUser=c.messages.get(i)[1]; break; }
+        FileMaker.Intent intent=FileMaker.parseIntent(lastUser);
+        if(intent==null){
+            String low=plain.toLowerCase(Locale.ROOT);
+            String type=low.contains("ppt")?"pptx":low.contains("excel")?"xlsx"
+                :low.contains("word")?"docx":low.contains("pdf")?"pdf":"pptx";
+            intent=new FileMaker.Intent(type,FileMaker.extractTopic(lastUser,type));
+        }
+        String made=FileMaker.generate(this,store,intent.type,intent.topic,null);
+        return made.contains("[[FILE:") ? made
+            : "我刚才说文件好了，其实还没真做出来，是我不对。"+made;
+    }
+
+    /** 聊天图片加载：占位提示→显示图片；失败显示简短提示，点一下重试；成功点开大图。不贴链接。 */
+    void loadChatImage(FrameLayout box,ImageView iv,TextView ph,String url){
+        ph.setText("图片加载中…"); ph.setVisibility(View.VISIBLE);
+        box.setOnClickListener(null);
+        new Thread(()->{
+            Bitmap bmp=null;
+            try{
+                byte[] data;
+                if(url.startsWith("file://") || url.startsWith("/")){
+                    java.io.File f=new java.io.File(url.startsWith("file://")?url.substring(7):url);
+                    java.io.FileInputStream fis=new java.io.FileInputStream(f);
+                    data=readAllLimited(fis,20*1024*1024); fis.close();
+                } else {
+                    java.net.HttpURLConnection conn=(java.net.HttpURLConnection)new java.net.URL(url).openConnection();
+                    conn.setConnectTimeout(15000); conn.setReadTimeout(60000);
+                    conn.setInstanceFollowRedirects(true);
+                    conn.setRequestProperty("User-Agent","Mozilla/5.0 (Linux; Android) xiaobai");
+                    java.io.InputStream in=conn.getInputStream();
+                    data=readAllLimited(in,20*1024*1024); in.close();
+                }
+                BitmapFactory.Options bounds=new BitmapFactory.Options();
+                bounds.inJustDecodeBounds=true;
+                BitmapFactory.decodeByteArray(data,0,data.length,bounds);
+                int sample=1;
+                while(bounds.outWidth/sample>1280 || bounds.outHeight/sample>1280) sample*=2;
+                BitmapFactory.Options opts=new BitmapFactory.Options();
+                opts.inSampleSize=sample;
+                bmp=BitmapFactory.decodeByteArray(data,0,data.length,opts);
+            }catch(Exception ignored){}
+            final Bitmap result=bmp;
+            runOnUiThread(()->{
+                if(result!=null){
+                    iv.setImageBitmap(result);
+                    ph.setVisibility(View.GONE);
+                    LinearLayout.LayoutParams lp2=new LinearLayout.LayoutParams(dp(240),-2);
+                    lp2.gravity=((LinearLayout.LayoutParams)box.getLayoutParams()).gravity;
+                    lp2.topMargin=dp(6);
+                    box.setLayoutParams(lp2);
+                    box.setOnClickListener(v->showImageFull(result));
+                    scrollChat();
+                } else {
+                    ph.setText("图片没加载出来\n点我重试");
+                    ph.setVisibility(View.VISIBLE);
+                    box.setOnClickListener(v->loadChatImage(box,iv,ph,url));
+                }
+            });
+        },"xiaobai-img").start();
+    }
+    static byte[] readAllLimited(java.io.InputStream in,int max) throws Exception {
+        ByteArrayOutputStream bos=new ByteArrayOutputStream();
+        byte[] buf=new byte[8192]; int n;
+        while((n=in.read(buf))>0){
+            bos.write(buf,0,n);
+            if(bos.size()>max) throw new Exception("too large");
+        }
+        return bos.toByteArray();
+    }
+    void showImageFull(Bitmap bmp){
+        Dialog d=new Dialog(this,android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        ImageView iv=new ImageView(this);
+        iv.setImageBitmap(bmp);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        iv.setBackgroundColor(0xFF000000);
+        iv.setOnClickListener(v->d.dismiss());
+        d.setContentView(iv);
+        d.show();
     }
     TextView addBubble(String who,String text,boolean mine){
         TextView b=bubbleInto(chatMsgs,who,text,mine); scrollChat(); return b;
@@ -951,7 +1323,93 @@ public class MainActivity extends Activity {
         if(callMascot!=null) callMascot.setState(s);
     }
 
+    /** v0.7.17 技能菜单：点一项就把示例填进输入框/直接发送。 */
+    void showSkillsMenu(){
+        String[][] skills={
+            {"🎨 生成图片","帮我生成一张小白跳舞的照片"},
+            {"🎬 生成视频","帮我生成一个小白跳舞的视频"},
+            {"📄 生成文件","生成一个包含佛汝德数实验内容的PPT"},
+            {"🖼️ 搜图片","搜一下白猫的图片"},
+            {"🗑️ 清空聊天记录","清空聊天记录"},
+            {"🌤️ 查天气","章丘天气怎么样"},
+            {"🔎 联网搜索","搜一下今天的新闻"},
+            {"📝 记笔记","记一下：明天买菜"},
+            {"⏰ 提醒我","30分钟后提醒我喝水"},
+            {"🌐 翻译","把 hello world 翻译成中文"},
+            {"✍️ 写文案","帮我写一条小红书文案，主题是章丘的泉水"},
+            {"🗓️ 做计划","帮我列个今日计划"},
+            {"🧮 计算","算一下 128 乘 36"},
+            {"🗂️ 任务清单","看看我的任务清单"},
+            {"🔁 例行任务","看看我的例行任务"},
+            {"🧾 操作审计","看看最近的操作记录"},
+            {"👁️ 读屏幕","读一下当前屏幕"},
+            {"🦞 通道接入","看看通道"},
+            {"📡 节点状态","节点状态"},
+            {"💓 心跳检查","心跳检查"},
+            {"🧩 技能系统","看看技能系统"},
+            {"⚡ 硅基流动","硅基流动有哪些功能"},
+            {"🃏 Canvas卡片","做张卡片：今日计划|先喝水，再散步|好的,稍后"},
+            {"🩺 本机能力自检","自检"},
+            {"📱 打开应用","打开我的淘宝"},
+            {"🔦 手电筒","打开手电筒"},
+        };
+        String[] labels=new String[skills.length];
+        for(int i=0;i<skills.length;i++) labels[i]=skills[i][0];
+        new AlertDialog.Builder(this).setTitle("小白的技能（点一下试试）")
+            .setItems(labels,(d,w)->sendMessage(skills[w][1])).show();
+    }
+    /** v0.7.17 自然语言删记录。命中返回 true（已处理）。 */
+    boolean handleDeleteIntent(String text){
+        String t=text.trim();
+        if(t.contains("记忆")||t.contains("笔记")||t.contains("目标")) return false;
+        boolean del=t.matches(".*(删掉|删除|清空|清除).*");
+        if(!del) return false;
+        Store.Conversation c=conv;
+        if(t.matches(".*(清空|清除|删掉|删除).*(聊天记录|对话记录|全部记录|所有记录|聊天|对话).*")
+                || t.matches(".*把.*(聊天记录|对话记录).*(删了|删掉|清空).*")
+                || t.equals("清空记录")){
+            int n=store.clearConversationMessages(c.id);
+            conv=store.conversation(c.id);
+            showChat();
+            String reply="聊天记录清空了，删了"+n+"条。记忆和目标都保留着。";
+            conv.messages.add(new String[]{"assistant",reply});
+            store.upsertConversation(conv);
+            addBubble("小白",reply,false);
+            return true;
+        }
+        if(t.matches(".*(删掉|删除).*(上一条|刚才那条|最后一条|这条).*")){
+            int n=store.deleteLastMessages(c.id,2);
+            conv=store.conversation(c.id);
+            showChat();
+            String reply=n>0?"删掉了刚才那条。":"没有可删的记录了。";
+            conv.messages.add(new String[]{"assistant",reply});
+            store.upsertConversation(conv);
+            addBubble("小白",reply,false);
+            return true;
+        }
+        java.util.regex.Matcher m=java.util.regex.Pattern
+            .compile("(?:删掉|删除)(?:关于|包含)?(.+?)(?:的)?(?:聊天)?记录").matcher(t);
+        if(m.find()){
+            String kw=m.group(1).trim();
+            if(!kw.isEmpty() && kw.length()<=20){
+                int n=store.deleteMessagesMatching(c.id,kw);
+                conv=store.conversation(c.id);
+                showChat();
+                String reply=n>0?"已删除包含「"+kw+"」的"+n+"条记录。":"没找到包含「"+kw+"」的记录。";
+                conv.messages.add(new String[]{"assistant",reply});
+                store.upsertConversation(conv);
+                addBubble("小白",reply,false);
+                return true;
+            }
+        }
+        return false;
+    }
     void sendMessage(String text){
+        if(text.trim().equals("去配置模型")||text.trim().equals("配置模型")){
+            showModelConfig(); toast("选硅基流动或智谱，免费申请 Key 粘贴保存就行");
+            return;
+        }
+        if(handleDeleteIntent(text)) return; // v0.7.17 删记录本机直办
         hideEmptyState(); // v0.6.2 发消息后空状态消失
         final Store.Conversation c=conv;
         final String image=pendingImageBase64;
@@ -998,12 +1456,12 @@ public class MainActivity extends Activity {
                     String display=Tools.stripProtocol(finalOut);
                     TextView bubble=ensureReplyBubble(holder,
                         display.isEmpty()?"我查了一下，但没整理出结果，你换个说法再问我一次好吗？":display);
-                    bubble.setText(Markdown.render(bubble.getText().toString()));
                     addOptions(Tools.parseOptions(finalOut));
                     setWorkStatus(null);
                     setMascotState(XiaobaiView.State.HAPPY);
                     endTask(epoch);
-                    if(ttsOn && !display.isEmpty()) speakWithTask(display,"正在朗读回复");
+                    if(ttsOn && !display.isEmpty()) speakWithTask(
+            Markdown.sanitize(display).replace("[图片]","图片").replace("[链接已隐藏]",""),"正在朗读回复");
                     scrollChat();
                 });
             }catch(Exception e){
@@ -1029,6 +1487,240 @@ public class MainActivity extends Activity {
         taskThreads.add(worker);
         worker.start();
     }
+    /** v0.7.17 生图/搜图/技能意图识别：直接调工具，绝不让模型假装生成好了。 */
+    String imageOrSkillsIntent(String q){
+        if(q==null) return null;
+        String t=q.trim().replaceAll("(看看|吧|呀)+$","");
+        try{
+            if(t.matches(".*(换成小猫|变成小猫|小猫形象).*")){
+                XiaobaiView.setCatSkin(this,true); showChat();
+                return "喵，换好啦，我现在是小猫形象。想换回去就说「换回小白」。";
+            }
+            if(t.matches(".*(换回小白|原小白形象|换成小白).*")){
+                XiaobaiView.setCatSkin(this,false); showChat();
+                return "换回原小白形象啦。想变小猫就说「换成小猫」。";
+            }
+            if(t.matches(".*(你有哪些技能|你的技能|技能菜单).*"))
+                return Tools.skillsText();
+            if(t.matches(".*(你会什么|你能干什么|你能做什么|自检).*") && t.length()<=16)
+                return LocalTools.selfCheck(this,store);
+
+            // v0.7.25 生成文件直达工具：真文件交付，不给链接、不空口承诺
+            if(t.matches(".*(可以|能|会不会|能不能).*(生成|做).*(?i:ppt|word|excel|pdf|文档|表格|文件).*") && t.length()<=22)
+                return "能，我本机直接做成真文件发你，点卡片就能打开，不用下载链接。支持 PPT、Word、Excel、PDF、文本/Markdown。比如说「生成一个包含佛汝德数实验内容的PPT」。";
+            FileMaker.Intent fileIntent=FileMaker.parseIntent(t);
+            if(fileIntent!=null)
+                return FileMaker.generate(this,store,fileIntent.type,fileIntent.topic,null);
+
+            // v0.7.21 生成视频直达工具，绝不让模型说做不到
+            if(t.contains("视频")){
+                if(t.matches(".*(可以|能|会不会|能不能).*(生成|做).*视频.*") && t.length()<=20)
+                    return "能生成视频。填了智谱Key走免费云端真视频模型（约5秒）；没填Key我本机把图片做成6秒动效+字幕+配音视频。告诉我想生成什么，比如「生成一个小白跳舞的视频」。";
+                boolean genV=t.matches(".*(生成|做|来|拍)(一个|一段|个|段)?.*视频.*")
+                    || t.startsWith("生成视频") || t.startsWith("做视频");
+                if(genV){
+                    String prompt=t;
+                    int colon=Math.max(t.indexOf('：'),t.indexOf(':'));
+                    if(colon>=0 && colon<t.length()-1) prompt=t.substring(colon+1).trim();
+                    else prompt=t.replaceAll("^(帮我|请|麻烦)?(生成|做|来|拍)(一个|一段|个|段)?","")
+                                 .replaceAll("(的)?视频$","").trim();
+                    if(prompt.isEmpty()) prompt=t;
+                    if(prompt.contains("小白"))
+                        prompt=prompt+(XiaobaiView.isCatSkin(this)
+                            ?"，白色小猫形象：粉耳朵粉鼻子黑眼睛蓬松大尾巴，可爱治愈风"
+                            :"，白色圆脸胖乎乎毛茸茸的小白玩偶形象，可爱治愈风");
+                    return Tools.generateVideo(this,store,prompt);
+                }
+            }
+            java.util.regex.Matcher sm=java.util.regex.Pattern.compile(
+                "(?:搜一下|搜索|搜|找一下|找)(?:一下)?(.+?)(?:的)?(?:图片|照片|图)$").matcher(t);
+            if(t.contains("图片搜索")||t.startsWith("搜图片")||t.startsWith("搜图")){
+                String kw=t.replaceAll("^(图片搜索|搜图片|搜图)[:：\\s]*","").trim();
+                if(!kw.isEmpty()) return Tools.searchImages(kw);
+            }
+            if(sm.find() && (t.contains("图片")||t.contains("照片"))){
+                String kw=sm.group(1).trim().replaceAll("^(一下|一张|几张)","").trim();
+                if(!kw.isEmpty() && kw.length()<=40) return Tools.searchImages(kw);
+            }
+            boolean gen=t.matches(".*(生成|画|做|来)(一张|个|幅)?.*(图片|照片|图|画).*")
+                || t.startsWith("生成图片") || t.startsWith("画一张") || t.startsWith("画个");
+            if(gen){
+                String prompt=t;
+                int colon=Math.max(t.indexOf('：'),t.indexOf(':'));
+                if(colon>=0 && colon<t.length()-1) prompt=t.substring(colon+1).trim();
+                else prompt=t.replaceAll("^(帮我|请|麻烦)?(生成|画|做|来)(一张|一个|一幅|个)?","")
+                             .replaceAll("(的)?(图片|照片|图|画)$","").trim();
+                if(prompt.isEmpty()) prompt=t;
+                if(prompt.contains("小白") && !prompt.toLowerCase().contains("plush"))
+                    prompt=prompt+(XiaobaiView.isCatSkin(this)
+                        ?"，白色小猫形象：粉耳朵粉鼻子黑眼睛蓬松大尾巴，可爱治愈风"
+                        :"，白色圆脸胖乎乎毛茸茸的小白玩偶形象，可爱治愈风");
+                return Tools.generateImage(store,prompt);
+            }
+        }catch(Exception ignored){}
+        return null;
+    }
+    /** v0.7.18 确定性直达意图（借鉴 PokeClaw 三层流水线：简单指令零模型往返）。
+     *  任务/例行/审计/工作区/读屏/打开App/屏幕动作本机直办；返回 null 才走本机小脑/模型。 */
+    String agentIntent(String q){
+        if(q==null) return null;
+        String t=q.trim();
+        try{
+            // v0.7.23 纯本机能力层：没配模型/没网也能干（电话短信手电筒导航自检等）
+            String local=LocalTools.execute(this,store,t);
+            if(local!=null) return local;
+            if(t.matches(".*(任务清单|我的任务|看看任务|有哪些任务).*"))
+                return Tools.execute(this,store,Tools.makeCall("tasks",new org.json.JSONObject()));
+            java.util.regex.Matcher addM=java.util.regex.Pattern
+                .compile("(?:记个任务|添加任务|新建任务|加个任务)[:：\\s]*(.+)").matcher(t);
+            if(addM.find()){
+                org.json.JSONObject a=new org.json.JSONObject().put("op","add").put("title",addM.group(1).trim());
+                return Tools.execute(this,store,Tools.makeCall("tasks",a));
+            }
+            java.util.regex.Matcher doneM=java.util.regex.Pattern
+                .compile("(?:完成任务|任务完成)[:：\\s]*(.+)").matcher(t);
+            if(doneM.find()){
+                org.json.JSONObject a=new org.json.JSONObject().put("op","done").put("title",doneM.group(1).trim());
+                return Tools.execute(this,store,Tools.makeCall("tasks",a));
+            }
+            if(t.matches(".*(例行任务|我的例行|定时任务).*"))
+                return Tools.execute(this,store,Tools.makeCall("routines",new org.json.JSONObject()));
+            if(t.matches(".*(操作记录|审计日志|操作审计|你做过什么|最近的操作).*"))
+                return Tools.execute(this,store,Tools.makeCall("audit",new org.json.JSONObject()));
+            if(t.matches(".*(文件工作区|笔记工作区|我的文件|工作区里).*"))
+                return Tools.execute(this,store,Tools.makeCall("workspace",new org.json.JSONObject()));
+            if(t.matches(".*(读一下.*屏幕|读屏|屏幕上有什么|看看屏幕).*"))
+                return Tools.execute(this,store,Tools.makeCall("screen_read",new org.json.JSONObject()));
+            if(t.equals("返回上一页")||t.equals("帮我返回")||t.equals("返回"))
+                return Tools.execute(this,store,Tools.makeCall("ui_action",
+                    new org.json.JSONObject().put("action","back")));
+            if(t.matches(".*(回主页|回到桌面|回桌面).*"))
+                return Tools.execute(this,store,Tools.makeCall("ui_action",
+                    new org.json.JSONObject().put("action","home")));
+            // v0.7.22 OpenClaw 等价能力直达（本机/自备Token，零模型往返）
+            if(t.matches(".*(看看通道|通道接入|多通道|有哪些通道).*"))
+                return Tools.execute(this,store,Tools.makeCall("channel",new org.json.JSONObject()));
+            java.util.regex.Matcher chM=java.util.regex.Pattern
+                .compile("发到\\s*(Telegram|Discord|Slack|飞书|钉钉|WhatsApp|Webhook)[:：\\s]*(.+)",java.util.regex.Pattern.CASE_INSENSITIVE).matcher(t);
+            if(chM.find()){
+                String ch=chM.group(1).toLowerCase(java.util.Locale.ROOT);
+                if(ch.equals("飞书")) ch="feishu"; else if(ch.equals("钉钉")) ch="dingtalk";
+                org.json.JSONObject a=new org.json.JSONObject().put("op","send").put("channel",ch).put("text",chM.group(2).trim());
+                // 外发需主人确认（审批守卫同级）：这里已是主人亲口指令，直接执行并记审计
+                return ClawHub.channelSend(store,ch,chM.group(2).trim());
+            }
+            if(t.matches(".*(节点状态|网关状态|设备能力|本机节点).*"))
+                return Tools.execute(this,store,Tools.makeCall("node_status",new org.json.JSONObject()));
+            if(t.matches(".*(心跳检查|心跳).*") && t.length()<=12)
+                return Tools.execute(this,store,Tools.makeCall("heartbeat",new org.json.JSONObject()));
+            if(t.matches(".*(定时任务|看看定时|cron).*"))
+                return Tools.execute(this,store,Tools.makeCall("cron",new org.json.JSONObject()));
+            if(t.matches(".*(会话列表|有哪些会话|多会话).*"))
+                return Tools.execute(this,store,Tools.makeCall("sessions",new org.json.JSONObject()));
+            if(t.matches(".*(技能系统|看看技能).*"))
+                return Tools.execute(this,store,Tools.makeCall("skill_manage",new org.json.JSONObject()));
+            java.util.regex.Matcher skM=java.util.regex.Pattern.compile("(停用|启用)技能[:：\\s]*(.+)").matcher(t);
+            if(skM.find())
+                return ClawHub.setSkillEnabled(store,skM.group(2).trim(),"启用".equals(skM.group(1)));
+            if(t.startsWith("导入技能")){
+                String content=t.replaceFirst("^导入技能[:：\\s]*","");
+                if(content.length()<20) return "把 SKILL.md 全文粘贴在「导入技能」后面发给我，或在「小白管家 → 通道与节点」里粘贴保存。";
+                return ClawHub.importSkill(store,content);
+            }
+            java.util.regex.Matcher subM=java.util.regex.Pattern.compile("^子任务[:：\\s]*(.+)").matcher(t);
+            if(subM.find())
+                return ClawHub.subtask(store,"add",subM.group(1).trim());
+            if(t.matches(".*(跑子任务|执行子任务).*"))
+                return ClawHub.runSubtasks(this,store);
+            if(t.matches(".*(看看子任务|子任务队列).*"))
+                return ClawHub.subtask(store,"list","");
+            java.util.regex.Matcher cvM=java.util.regex.Pattern.compile("^做张卡片[:：\\s]*(.+)").matcher(t);
+            if(cvM.find()){
+                String[] parts=cvM.group(1).split("\\|");
+                return ClawHub.canvas(store,parts[0].trim(),
+                    parts.length>1?parts[1].trim():"",parts.length>2?parts[2].trim():"");
+            }
+            if(t.matches(".*(硅基流动有哪些功能|硅基.*功能|硅基全功能).*"))
+                return SiliconFlow.capabilityText(store);
+            if(t.matches(".*(硅基.*有哪些模型|看看硅基.*模型).*"))
+                return Tools.execute(this,store,Tools.makeCall("siliconflow",
+                    new org.json.JSONObject().put("op","models")));
+            java.util.regex.Matcher ttsM=java.util.regex.Pattern.compile("用硅基语音读[:：\\s]*(.+)").matcher(t);
+            if(ttsM.find())
+                return Tools.execute(this,store,Tools.makeCall("siliconflow",
+                    new org.json.JSONObject().put("op","tts").put("text",ttsM.group(1).trim())));
+            java.util.regex.Matcher ocrM=java.util.regex.Pattern.compile("(提取图中文字|OCR|识别图片文字)[:：\\s]*(https?://\\S+)").matcher(t);
+            if(ocrM.find())
+                return Tools.execute(this,store,Tools.makeCall("siliconflow",
+                    new org.json.JSONObject().put("op","ocr").put("image",ocrM.group(2).trim())));
+            java.util.regex.Matcher brM=java.util.regex.Pattern.compile("^(?:帮我|请|麻烦)?(?:打开网页|浏览器打开|打开一下|打开)[:：\\s]*(https?://\\S+)").matcher(t);
+            if(brM.find())
+                return Tools.execute(this,store,Tools.makeCall("browser",
+                    new org.json.JSONObject().put("op","open").put("url",brM.group(1).trim())));
+            java.util.regex.Matcher wakeM=java.util.regex.Pattern.compile("(开启|关闭)语音唤醒").matcher(t);
+            if(wakeM.find()){
+                boolean on="开启".equals(wakeM.group(1));
+                store.prefs.edit().putBoolean("wake_enabled",on).apply();
+                store.addAudit("语音唤醒",on?"开启":"关闭","已保存");
+                return on?"语音唤醒已开：在通话页说「小白」就能连续语音对话。后台常驻唤醒受系统限制，我不做耗电挂机，打开 App 即可。"
+                         :"语音唤醒已关。点通话按钮照样能连续语音对话。";
+            }
+            // v0.7.23 口语理解打开应用：「打开我的淘宝」→淘宝、「帮我打开一下美团吧」→美团、
+            // 「我想用微信」→微信、「去抖音看看」→抖音；没装明说听懂了但没装+网页版下一步。
+            String webApp=AppLauncher.parseOpenWeb(t);
+            if(webApp!=null) return AppLauncher.openWeb(this,webApp);
+            String openApp=AppLauncher.parseOpenApp(t);
+            if(openApp!=null)
+                return Tools.execute(this,store,Tools.makeCall("open_app",
+                    new org.json.JSONObject().put("app",openApp)));
+        }catch(Exception ignored){}
+        return null;
+    }
+    /** v0.7.18 审批弹窗（工作线程阻塞等待主人点头，90 秒没答算拒绝并记审计）。 */
+    boolean confirmTool(final Tools.Call call, final AgentGuard.Decision d){
+        String grantKey=call.name+"|"+d.level;
+        if(sessionGrants.contains(grantKey)) return true;
+        final java.util.concurrent.CountDownLatch latch=new java.util.concurrent.CountDownLatch(1);
+        final boolean[] allowed={false};
+        runOnUiThread(()->{
+            setWorkStatus("需要批准");
+            new AlertDialog.Builder(this)
+                .setTitle("小白想做："+Tools.label(call.name)+"（"+AgentGuard.levelLabel(d.level)+"）")
+                .setMessage(d.reason+"\n\n参数："+(call.args==null?"":call.args.toString())
+                    +"\n\n付款/登录/发送类小白永远不代办。")
+                .setPositiveButton("允许一次",(dlg,w)->{ allowed[0]=true; latch.countDown(); })
+                .setNeutralButton("本次聊天都允许",(dlg,w)->{
+                    allowed[0]=true; sessionGrants.add(grantKey); latch.countDown(); })
+                .setNegativeButton("拒绝",(dlg,w)->latch.countDown())
+                .setOnCancelListener(dlg->latch.countDown())
+                .show();
+        });
+        try{ latch.await(90,java.util.concurrent.TimeUnit.SECONDS); }
+        catch(Exception ignored){}
+        store.addAudit("审批·"+Tools.label(call.name),
+            call.args==null?"":call.args.toString(), allowed[0]?"主人允许":"主人拒绝/超时");
+        return allowed[0];
+    }
+    /** v0.7.18 主动性：每天首次打开 App，把未完成任务+今日例行汇总进动态（本机，无服务器推送）。 */
+    void proactiveCheck(){
+        try{
+            String today=new SimpleDateFormat("yyyy-MM-dd",Locale.CHINA).format(new Date());
+            if(today.equals(store.prefs.getString("proactive_day",""))) return;
+            store.prefs.edit().putString("proactive_day",today).apply();
+            int open=0; StringBuilder sb=new StringBuilder();
+            for(Store.TaskItem t:store.tasks()) if(!"done".equals(t.status)){
+                open++; if(sb.length()<240) sb.append("\n· ").append(t.title);
+            }
+            StringBuilder rb=new StringBuilder();
+            for(Store.Routine r:store.routines()) if(r.enabled)
+                rb.append("\n· ").append(r.timeText()).append(" ").append(r.title);
+            if(open==0 && rb.length()==0) return;
+            String body=(open>0?"还有 "+open+" 件任务没做完："+sb+"\n":"任务清单清空啦。\n")
+                +(rb.length()>0?"今天的例行："+rb:"");
+            store.addFeed("","小白的今日提醒",body.trim());
+            store.addAudit("主动提醒","今日汇总","已写入动态");
+        }catch(Exception ignored){}
+    }
     /**
      * 模型+工具循环。cancelled 为真时在每一步前后抛错放弃交付；
      * 模型连接由 ChatClient.cancelActive() 断开，工具结果返回后也会被丢弃。
@@ -1038,22 +1730,46 @@ public class MainActivity extends Activity {
     String agentLoop(Store.Conversation c,String image,ReplyHolder holder,
                      java.util.function.BooleanSupplier cancelled,
                      boolean trackTask,int epoch) throws Exception {
+        ChatClient.currentConvId=c.id; // v0.7.18 摘要注入定位
+        // v0.7.18 长对话自动摘要压缩：超过 60 条把旧消息压成摘要，只留最近 24 条原文
+        if(c.messages.size()>60) store.compressConversation(c,24);
         // v0.6.4 延迟深挖：简单问题本地直答，不绕模型（省1-2轮模型往返约2-8秒）
         if(image==null && !c.messages.isEmpty()){
             String[] last=c.messages.get(c.messages.size()-1);
             if(last[0].equals("user")){
-                String direct=LocalBrain.answer(this,store,last[1]); // v0.6.9 本机小脑毫秒直答
+                String direct=imageOrSkillsIntent(last[1]); // v0.7.17 生图/搜图/技能直达工具，不绕模型瞎编
+                if(direct==null) direct=agentIntent(last[1]); // v0.7.18 任务/例行/审计/读屏等确定性直达
+                if(direct==null) direct=LocalBrain.answer(this,store,last[1]); // v0.6.9 本机小脑毫秒直答
                 if(direct!=null){
+                    final String directFinal=direct;
                     c.messages.add(new String[]{"assistant",direct});
                     store.upsertConversation(c);
                     java.util.function.Consumer<String> sink=earlySpeakSink;
                     if(sink!=null) sink.accept(direct);
-                    if(holder!=null) runOnUiThread(()->ensureReplyBubble(holder,direct));
+                    if(holder!=null) runOnUiThread(()->ensureReplyBubble(holder,directFinal));
                     return direct;
                 }
             }
         }
+        // v0.7.18 没配置模型：本机小脑扩充兜底先办，办不了友好引导配置，不报错不装死
+        if(!store.hasUsableModel()){
+            String lastUser="";
+            for(int i=c.messages.size()-1;i>=0;i--)
+                if("user".equals(c.messages.get(i)[0])){ lastUser=c.messages.get(i)[1]; break; }
+            String local=LocalBrain.answerFallback(this,store,lastUser);
+            String reply=local!=null?local:LocalBrain.noModelGuide(store);
+            c.messages.add(new String[]{"assistant",reply});
+            store.upsertConversation(c);
+            java.util.function.Consumer<String> sink2=earlySpeakSink;
+            if(sink2!=null) sink2.accept(Tools.stripProtocol(reply));
+            if(holder!=null){
+                final String replyFinal=reply;
+                runOnUiThread(()->ensureReplyBubble(holder,Tools.stripProtocol(replyFinal)));
+            }
+            return reply;
+        }
         String out="";
+        String lastToolSig=""; int repeatTool=0; // v0.7.18 卡死检测：同一工具同参数重复就收尾
         for(int step=0; step<4; step++){
             if(cancelled.getAsBoolean()) throw new Exception("已停止");
             final boolean first = step==0;
@@ -1067,18 +1783,19 @@ public class MainActivity extends Activity {
                 lastUi[0]=now;
                 runOnUiThread(()->{
                     if(cancelled.getAsBoolean()) return;
-                    String d=Tools.stripProtocol(partial);
-                    if(!d.isEmpty()){
-                        setMascotState(XiaobaiView.State.TALKING);
-                        setWorkStatus("正在回复");
-                        if(trackTask) updateTask(epoch,"小白","正在回复");
-                        if(holder!=null) ensureReplyBubble(holder,d);
+                    // v0.7.24 工作细节隐藏：流式半截文字/链接不上屏，只显示「工作中」特效，
+                    // 最终回复整条到达后再显示（通话早播走 earlySpeakSink，不受影响）。
+                    if(!Tools.stripProtocol(partial).isEmpty()){
+                        setMascotState(XiaobaiView.State.WORKING);
+                        setWorkStatus("工作中");
+                        if(trackTask) updateTask(epoch,"小白","工作中");
                     }
                     scrollChat();
                 });
             });
             if(cancelled.getAsBoolean()) throw new Exception("已停止");
-            Tools.Call call=Tools.parseCall(out);
+            java.util.List<Tools.Call> calls=Tools.parseCalls(out);
+            Tools.Call call=calls.isEmpty()?null:calls.get(0);
             if(call==null){
                 if(Tools.looksLikeToolCall(out) && step<3){
                     // 像工具调用但解析不了：绝不把原始语法显示给用户，
@@ -1095,25 +1812,62 @@ public class MainActivity extends Activity {
                     });
                     continue;
                 }
-                c.messages.add(new String[]{"assistant",out});
+                // v0.7.25 防假承诺：模型声称文件已生成/可下载却没有真文件 → 改走文件生成工具真交付
+                String guarded=guardFilePromise(c,out);
+                c.messages.add(new String[]{"assistant",guarded});
                 store.upsertConversation(c);
-                return out;
+                if(!guarded.equals(out) && holder!=null){
+                    final String g=guarded;
+                    runOnUiThread(()->ensureReplyBubble(holder,Tools.stripProtocol(g)));
+                }
+                return guarded;
+            }
+            // v0.7.18 卡死检测（借鉴 nanoMuse stuck detection）：同工具同参数连来两次，停下来汇报
+            String sig=call.name+"|"+(call.args==null?"":call.args.toString());
+            if(sig.equals(lastToolSig)) repeatTool++; else { lastToolSig=sig; repeatTool=0; }
+            if(repeatTool>=1){
+                String wrap="我试了两次「"+Tools.label(call.name)+"」都没推进，先停在这里，免得原地打转。你换个说法，或者告诉我下一步想怎么做。";
+                c.messages.add(new String[]{"assistant",wrap});
+                store.upsertConversation(c);
+                store.addAudit("卡死检测",sig,"已停止重复调用并汇报");
+                return wrap;
             }
             c.messages.add(new String[]{"assistant",out});
-            final String activity=activityForTool(call);
-            final String toolTitle=Tools.label(call.name);
+            final String activity=calls.size()>1?"正在并行查 "+calls.size()+" 件事":activityForTool(call);
+            final String toolTitle=calls.size()>1?"并行工具":Tools.label(call.name);
             runOnUiThread(()->{
                 if(cancelled.getAsBoolean()) return;
-                if(holder!=null) addToolNote("· "+toolTitle+" ·");
-                setWorkStatus(activity);
-                setMascotState(XiaobaiView.State.THINKING);
+                // v0.7.24 不再往聊天里贴工具名小字，工作中只看特效气泡+顶栏
+                setWorkStatus("工作中");
+                setMascotState(XiaobaiView.State.WORKING); // v0.7.18 工具执行=工作帧（戴耳机抱电脑打字）
                 if(trackTask) updateTask(epoch,toolTitle,activity);
                 if(callActive) setCallState("正在办事");
             });
-            String result=Tools.execute(this,store,call);
+            // v0.7.18 审批路由：每个工具先过守卫，需问的弹窗等主人点头（拒绝就把原因喂回模型收尾）
+            java.util.List<Tools.Call> approved=new java.util.ArrayList<>();
+            String deniedNote="";
+            for(Tools.Call one:calls){
+                AgentGuard.Decision dec=AgentGuard.decide(store,one.name,
+                    one.args==null?"":one.args.toString());
+                if(dec.action==AgentGuard.ASK && !confirmTool(one,dec)){
+                    deniedNote="主人没有批准「"+Tools.label(one.name)+"」，这个动作没做。";
+                    continue;
+                }
+                approved.add(one);
+            }
+            String result=approved.isEmpty()?deniedNote
+                :(deniedNote.isEmpty()?"":deniedNote+"\n")+Tools.executeAll(this,store,approved);
             if(cancelled.getAsBoolean()) throw new Exception("已停止");
             // v0.6.4：简单工具结果直接拼人话返回，不回模型二次生成（省一轮约1-4秒）
-            if(call.name.equals("weather")||call.name.equals("time")||call.name.equals("calc")){
+            if(calls.size()==1 && approved.size()==1
+                    && (call.name.equals("weather")||call.name.equals("time")||call.name.equals("calc")
+                    ||call.name.equals("generate_image")||call.name.equals("search_images")
+                    ||call.name.equals("skills")||call.name.equals("delete_chat")
+                    ||call.name.equals("translate")||call.name.equals("tasks")
+                    ||call.name.equals("routines")||call.name.equals("audit")
+                    ||call.name.equals("workspace")||call.name.equals("screen_read")
+                    ||call.name.equals("open_app")||call.name.equals("ui_action")
+                    ||call.name.equals("generate_file"))){
                 String direct=Tools.stripProtocol(result).trim();
                 c.messages.add(new String[]{"assistant",direct});
                 store.upsertConversation(c);
@@ -1144,9 +1898,9 @@ public class MainActivity extends Activity {
         String s;
         if(st==null) s="聆听中";
         else if(st.contains("说话")) s="说话中";
-        else if(st.contains("办事") || st.contains("工作")) s="努力工作中";
-        else if(st.contains("思考") || st.contains("连接") || st.contains("整理")) s="努力工作中";
-        else if(st.startsWith("正在")) s="努力工作中";
+        else if(st.contains("办事") || st.contains("工作")) s="工作中";
+        else if(st.contains("思考") || st.contains("连接") || st.contains("整理")) s="工作中";
+        else if(st.startsWith("正在")) s="工作中";
         else s="聆听中";
         callStateText=s;
         if(callStatus!=null){ callStatus.setText(s); callStatus.setTextColor(s.contains("批准")?0xFF0A66E8:SUB); }
@@ -1236,7 +1990,7 @@ public class MainActivity extends Activity {
         sideLp.topMargin=dp(callExpanded?48:14); sideLp.rightMargin=dp(10);
         callLayer.addView(side,sideLp);
         setMascotState("说话中".equals(callStateText)?XiaobaiView.State.TALKING
-            :("努力工作中".equals(callStateText))
+            :("工作中".equals(callStateText))
                 ?XiaobaiView.State.THINKING:XiaobaiView.State.LISTENING);
     }
     FrameLayout callSideButton(String iconName,int color,boolean filled,String desc,
@@ -1443,7 +2197,9 @@ public class MainActivity extends Activity {
             th.setDaemon(true); th.start(); }
         synchronized void accept(String partial){
             if(done) return;
-            String d=Tools.stripProtocol(partial);
+            // v0.7.24 朗读也不念图片语法/长链接
+            String d=Markdown.sanitize(Tools.stripProtocol(partial))
+                .replace("[图片]","图片").replace("[链接已隐藏]","");
             if(d.length()<=spoken.length() || !d.startsWith(spoken.toString())) return;
             String rest=d.substring(spoken.length());
             int cut=-1;
@@ -1466,8 +2222,10 @@ public class MainActivity extends Activity {
         }
         /** v0.7.1 本机预置回应语：听完先立即应一句（不走大模型），与工作并行播放，结果随后汇报。 */
         void ack(String s){ if(s!=null && !s.isEmpty()) q.offer(s); }
-        void finish(String full){
+        void finish(String full0){
             done=true;
+            String full=full0==null?null:Markdown.sanitize(full0)
+                .replace("[图片]","图片").replace("[链接已隐藏]","");
             String rest=full!=null && full.startsWith(spoken.toString())
                 ? full.substring(spoken.length()).trim() : (spoken.length()==0&&full!=null?full.trim():"");
             if(!rest.isEmpty()) q.offer(rest);
@@ -1482,15 +2240,15 @@ public class MainActivity extends Activity {
         if(text==null) return null;
         String s=text.trim();
         if(s.isEmpty()) return null;
-        if(s.contains("天气")) return "好嘞，我这就查天气。";
-        if(s.matches(".*(新闻|搜索|查一下|查查|查一查|搜一下|联网).*")) return "好嘞，我这就查。";
-        if(s.matches(".*(提醒|闹钟|记一下|记笔记|记住|目标|生日).*")) return "好嘞，我这就办。";
-        if(s.matches(".*(打开|淘宝|京东|微信|美团|支付宝|抖音|快手|小红书|微博).*")) return "好嘞，我这就打开。";
+        if(s.contains("天气")) return "我看看天气啊。";
+        if(s.matches(".*(新闻|搜索|查一下|查查|查一查|搜一下|联网).*")) return "我查一下。";
+        if(s.matches(".*(提醒|闹钟|记一下|记笔记|记住|目标|生日).*")) return "行，我记下了。";
+        if(s.matches(".*(打开|淘宝|京东|微信|美团|支付宝|抖音|快手|小红书|微博).*")) return "我打开看看。";
         if(s.matches(".*(几点|时间|几号|星期|日期).*")) return null; // 本机秒答
         if(s.matches("[0-9+\\-*/().×÷= ]+") || s.matches(".*(算一下|计算|等于多少).*")) return null;
         if(s.length()<=8 && s.matches(".*(你好|谢谢|再见|拜拜|笑话|你是谁|在吗).*")) return null;
         if(s.length()>=10 || s.matches(".*(为什么|怎么|如何|帮我|写|做|分析|推荐|介绍).*"))
-            return "好嘞，我想想，马上回你。";
+            return null; // 普通问答直接回答，不先应承、不说好嘞
         return null;
     }
     void vadTurn(byte[] wav){
@@ -1837,6 +2595,14 @@ public class MainActivity extends Activity {
             LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
             row.setBackground(round(CARD,14)); row.setPadding(dp(14),dp(10),dp(10),dp(10));
             row.addView(tv("• "+m.text,15,TEXT,false),new LinearLayout.LayoutParams(0,-2,1));
+            Button edit=btn("编辑",CARD2,ACCENT); edit.setTextSize(12);
+            edit.setOnClickListener(v->{
+                EditText e=input("修改这条记忆",true); e.setText(m.text);
+                new AlertDialog.Builder(this).setTitle("编辑记忆").setView(e)
+                    .setPositiveButton("保存",(d,w)->{ store.updateMemory(m.id,e.getText().toString()); showGoals(); })
+                    .setNegativeButton("取消",null).show();
+            });
+            row.addView(edit);
             Button del=btn("删除",CARD2,SUB); del.setTextSize(12);
             del.setOnClickListener(v->{ store.deleteMemory(m.id); showGoals(); });
             row.addView(del);
@@ -1891,6 +2657,406 @@ public class MainActivity extends Activity {
         });
         col.addView(saveBrief,lp(-1,-2,16));
         setPage("goals",shell("目标",page(col),"goals"));
+    }
+
+    // ================= v0.7.18 小白管家（全本机：任务/例行/记忆/审批/审计/读屏/工作区） =================
+    LinearLayout agentCard(LinearLayout col,String title,String desc){
+        LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(round(CARD,18)); card.setPadding(dp(16),dp(14),dp(16),dp(14));
+        card.addView(tv(title,18,TEXT,true));
+        if(desc!=null && !desc.isEmpty()) card.addView(tv(desc,13,SUB,false),lp(-1,-2,5));
+        col.addView(card,lp(-1,-2,14));
+        return card;
+    }
+    void showAgentHub(){
+        LinearLayout col=new LinearLayout(this);
+        LinearLayout head=new LinearLayout(this); head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(makeMascot(64,78,false));
+        LinearLayout ht=new LinearLayout(this); ht.setOrientation(LinearLayout.VERTICAL);
+        ht.addView(tv("小白管家",25,TEXT,true));
+        ht.addView(tv("手机独立运行，配好模型 Key 就能用；不依赖电脑/服务器，云端只走模型 API 和免费接口。",13,SUB,false),lp(-1,-2,4));
+        LinearLayout.LayoutParams htp=new LinearLayout.LayoutParams(0,-2,1); htp.leftMargin=dp(10);
+        head.addView(ht,htp);
+        col.addView(head);
+
+        // ---- 任务清单 / 持续任务卡 ----
+        LinearLayout taskCard=agentCard(col,"任务清单","持续任务卡：待办/进行中/完成都在这台手机上，例行任务可每天提醒你看。聊天里说「记个任务：…」也能加。");
+        List<Store.TaskItem> tasks=store.tasks();
+        if(tasks.isEmpty()) taskCard.addView(tv("还没有任务。",14,SUB,false),lp(-1,-2,10));
+        for(Store.TaskItem t:tasks){
+            LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
+            String mark="done".equals(t.status)?"✅ ":"doing".equals(t.status)?"🔄 ":"⬜ ";
+            row.addView(tv(mark+t.title,15,"done".equals(t.status)?SUB:TEXT,false),
+                new LinearLayout.LayoutParams(0,-2,1));
+            Button next=btn("done".equals(t.status)?"恢复":"doing".equals(t.status)?"完成":"开始",CARD2,ACCENT);
+            next.setTextSize(12);
+            next.setOnClickListener(v->{
+                store.setTaskStatus(t.id,"done".equals(t.status)?"todo":"doing".equals(t.status)?"done":"doing");
+                showAgentHub();
+            });
+            row.addView(next);
+            Button del=btn("删除",CARD2,SUB); del.setTextSize(12);
+            del.setOnClickListener(v->{ store.deleteTask(t.id); showAgentHub(); });
+            LinearLayout.LayoutParams dlp=new LinearLayout.LayoutParams(-2,-2); dlp.leftMargin=dp(6);
+            row.addView(del,dlp);
+            taskCard.addView(row,lp(-1,-2,8));
+        }
+        LinearLayout addTaskRow=new LinearLayout(this);
+        EditText taskInput=input("新任务，如：整理章丘照片",false);
+        Button taskAdd=btn("添加",PRIMARY,ON_PRIMARY);
+        taskAdd.setOnClickListener(v->{
+            String t=taskInput.getText().toString().trim();
+            if(!t.isEmpty()){ store.addTask(t,""); showAgentHub(); }
+        });
+        addTaskRow.addView(taskInput,new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout.LayoutParams tap=new LinearLayout.LayoutParams(-2,-2); tap.leftMargin=dp(8);
+        addTaskRow.addView(taskAdd,tap);
+        taskCard.addView(addTaskRow,lp(-1,-2,12));
+
+        // ---- 例行任务 / 定时例行 ----
+        LinearLayout routineCard=agentCard(col,"例行任务","每天定时在本机触发（AlarmManager，重启自动恢复）：发通知+写进动态。后台持续工作不靠服务器。");
+        List<Store.Routine> routines=store.routines();
+        if(routines.isEmpty()) routineCard.addView(tv("还没有例行。加一个吧，比如每天 8:00 简报、21:00 看任务清单。",14,SUB,false),lp(-1,-2,10));
+        for(Store.Routine r:routines){
+            LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(tv("每天 "+r.timeText()+" · "+r.title+"（"+r.actionLabel()+(r.enabled?"":"，已暂停")+"）",
+                15,r.enabled?TEXT:SUB,false),new LinearLayout.LayoutParams(0,-2,1));
+            Button toggle=btn(r.enabled?"暂停":"开启",CARD2,ACCENT); toggle.setTextSize(12);
+            toggle.setOnClickListener(v->{
+                List<Store.Routine> all=store.routines();
+                for(Store.Routine x:all) if(x.id.equals(r.id)){
+                    x.enabled=!x.enabled;
+                    if(x.enabled) RoutineReceiver.schedule(this,x); else RoutineReceiver.cancel(this,x);
+                }
+                store.saveRoutines(all); showAgentHub();
+            });
+            row.addView(toggle);
+            Button del=btn("删除",CARD2,SUB); del.setTextSize(12);
+            del.setOnClickListener(v->{
+                RoutineReceiver.cancel(this,r); store.deleteRoutine(r.id); showAgentHub();
+            });
+            LinearLayout.LayoutParams dlp=new LinearLayout.LayoutParams(-2,-2); dlp.leftMargin=dp(6);
+            row.addView(del,dlp);
+            routineCard.addView(row,lp(-1,-2,8));
+        }
+        Button addRoutine=btn("添加例行任务",PRIMARY,ON_PRIMARY);
+        addRoutine.setOnClickListener(v->{
+            LinearLayout form=new LinearLayout(this); form.setOrientation(LinearLayout.VERTICAL);
+            form.setPadding(dp(20),dp(10),dp(20),dp(4));
+            EditText title=input("例行名字，如：晨间简报",false); form.addView(title);
+            LinearLayout timeRow=new LinearLayout(this); timeRow.setGravity(Gravity.CENTER_VERTICAL);
+            EditText hour=input("8",false); hour.setInputType(InputType.TYPE_CLASS_NUMBER); hour.setText("8");
+            EditText minute=input("0",false); minute.setInputType(InputType.TYPE_CLASS_NUMBER); minute.setText("0");
+            timeRow.addView(tv("每天 ",14,TEXT,false));
+            timeRow.addView(hour,new LinearLayout.LayoutParams(dp(64),-2));
+            timeRow.addView(tv(" : ",14,TEXT,false));
+            timeRow.addView(minute,new LinearLayout.LayoutParams(dp(64),-2));
+            form.addView(timeRow,lp(-1,-2,10));
+            final String[] actions={"remind","briefing","checklist"};
+            final String[] labels={"提醒我","生成简报","看任务清单"};
+            final int[] picked={0};
+            android.widget.RadioGroup rg=new android.widget.RadioGroup(this);
+            for(int i=0;i<labels.length;i++){
+                android.widget.RadioButton rb=new android.widget.RadioButton(this);
+                rb.setText(labels[i]); rb.setTextColor(TEXT); rb.setChecked(i==0);
+                final int idx=i;
+                rb.setOnCheckedChangeListener((b,checked)->{ if(checked) picked[0]=idx; });
+                rg.addView(rb);
+            }
+            form.addView(rg,lp(-1,-2,8));
+            new AlertDialog.Builder(this).setTitle("添加例行任务").setView(form)
+                .setPositiveButton("保存",(d,w)->{
+                    int h=8,m=0;
+                    try{ h=Integer.parseInt(hour.getText().toString().trim()); }catch(Exception ignored){}
+                    try{ m=Integer.parseInt(minute.getText().toString().trim()); }catch(Exception ignored){}
+                    Store.Routine r=store.addRoutine(title.getText().toString(),actions[picked[0]],h,m);
+                    RoutineReceiver.schedule(this,r);
+                    toast("例行已开启：每天 "+r.timeText()+" "+r.title);
+                    showAgentHub();
+                }).setNegativeButton("取消",null).show();
+        });
+        routineCard.addView(addRoutine,lp(-1,-2,12));
+
+        // ---- 长期记忆（可查看/编辑/删除） ----
+        LinearLayout memCard=agentCard(col,"长期记忆","小白记住的关于你的事，只存在这台手机上；聊天时按相关性召回，不逐条复述。");
+        List<Store.MemoryItem> mems=store.memories();
+        if(mems.isEmpty()) memCard.addView(tv("还没有记忆。聊天里说「记住…」就能添加。",14,SUB,false),lp(-1,-2,10));
+        for(Store.MemoryItem m:mems){
+            LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(tv("• "+m.text,15,TEXT,false),new LinearLayout.LayoutParams(0,-2,1));
+            Button edit=btn("编辑",CARD2,ACCENT); edit.setTextSize(12);
+            edit.setOnClickListener(v->{
+                EditText e=input("修改这条记忆",true); e.setText(m.text);
+                new AlertDialog.Builder(this).setTitle("编辑记忆").setView(e)
+                    .setPositiveButton("保存",(d,w)->{ store.updateMemory(m.id,e.getText().toString()); showAgentHub(); })
+                    .setNegativeButton("取消",null).show();
+            });
+            row.addView(edit);
+            Button del=btn("删除",CARD2,SUB); del.setTextSize(12);
+            del.setOnClickListener(v->{ store.deleteMemory(m.id); showAgentHub(); });
+            LinearLayout.LayoutParams dlp=new LinearLayout.LayoutParams(-2,-2); dlp.leftMargin=dp(6);
+            row.addView(del,dlp);
+            memCard.addView(row,lp(-1,-2,8));
+        }
+        LinearLayout addMemRow=new LinearLayout(this);
+        EditText memInput=input("添加一条记忆，如：我住在章丘",false);
+        Button memAdd=btn("记住",PRIMARY,ON_PRIMARY);
+        memAdd.setOnClickListener(v->{
+            String t=memInput.getText().toString().trim();
+            if(!t.isEmpty()){ store.addMemory(t); showAgentHub(); }
+        });
+        addMemRow.addView(memInput,new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout.LayoutParams map=new LinearLayout.LayoutParams(-2,-2); map.leftMargin=dp(8);
+        addMemRow.addView(memAdd,map);
+        memCard.addView(addMemRow,lp(-1,-2,12));
+
+        // ---- 审批与安全 ----
+        String mode=store.approvalMode();
+        LinearLayout guardCard=agentCard(col,"审批与安全",
+            "当前模式："+AgentGuard.modeLabel(mode)+"。铁律任何模式都不破：付款/支付/转账/下单/充值、代登录/输密码/验证码，小白永远不代办。");
+        String[][] modes={{"ask","问我","需谨慎和危险动作先弹窗问你"},
+            {"auto_safe","自动安全","安全+需谨慎直接做，危险才问"},
+            {"never_danger","禁止危险","危险动作一律不做"}};
+        for(String[] md:modes){
+            Button b=btn((mode.equals(md[0])?"● ":"○ ")+md[1]+"："+md[2],
+                mode.equals(md[0])?PRIMARY:CARD2,mode.equals(md[0])?ON_PRIMARY:TEXT);
+            b.setTextSize(14); b.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
+            b.setOnClickListener(v->{ store.setApprovalMode(md[0]); showAgentHub(); });
+            guardCard.addView(b,lp(-1,-2,8));
+        }
+        guardCard.addView(tv("黑名单（逗号分隔的词/App 名，命中的动手动作直接拦下）",14,TEXT,true),lp(-1,-2,14));
+        EditText blacklist=input("如：淘宝, 某游戏",false);
+        blacklist.setText(store.blacklistText());
+        guardCard.addView(blacklist,lp(-1,-2,8));
+        LinearLayout capRow=new LinearLayout(this); capRow.setGravity(Gravity.CENTER_VERTICAL);
+        capRow.addView(tv("花费上限（元，默认 0）",14,TEXT,true));
+        EditText cap=input("0",false); cap.setInputType(InputType.TYPE_CLASS_NUMBER);
+        cap.setText(String.valueOf(store.spendCapYuan()));
+        LinearLayout.LayoutParams clp=new LinearLayout.LayoutParams(dp(90),-2); clp.leftMargin=dp(10);
+        capRow.addView(cap,clp);
+        guardCard.addView(capRow,lp(-1,-2,12));
+        Button saveGuard=btn("保存黑名单与花费上限",PRIMARY,ON_PRIMARY);
+        saveGuard.setOnClickListener(v->{
+            store.setBlacklistText(blacklist.getText().toString());
+            int c=0; try{ c=Integer.parseInt(cap.getText().toString().trim()); }catch(Exception ignored){}
+            store.setSpendCapYuan(c);
+            toast("已保存。花费上限 "+store.spendCapYuan()+" 元");
+            showAgentHub();
+        });
+        guardCard.addView(saveGuard,lp(-1,-2,12));
+        if(!sessionGrants.isEmpty()){
+            Button clearGrants=btn("撤销「本次聊天都允许」（"+sessionGrants.size()+" 项）",CARD2,0xFFE5484D);
+            clearGrants.setOnClickListener(v->{ sessionGrants.clear(); toast("已撤销，之后会重新问你"); showAgentHub(); });
+            guardCard.addView(clearGrants,lp(-1,-2,10));
+        }
+
+        // ---- 读屏与操作（无障碍 + 通知监听，均需主人手动授权） ----
+        boolean accOn=XiaobaiAccessibilityService.isEnabled(this);
+        boolean notifOn=XiaobaiNotificationListener.isEnabled(this);
+        LinearLayout screenCard=agentCard(col,"读屏与操作",
+            "无障碍服务："+(accOn?"已开启":"未开启")+"。开启后小白能读屏幕文字、打开 App、返回/主页/滑动、点普通按钮；"
+            +"付款/登录/发送类文字永远不点。必须你亲自在系统设置里开启，小白不能自己开。"
+            +XiaobaiAccessibilityService.environmentNote());
+        Button accBtn=btn(accOn?"去系统设置管理无障碍":"去开启无障碍（手动授权）",PRIMARY,ON_PRIMARY);
+        accBtn.setOnClickListener(v->{
+            XiaobaiAccessibilityService.openSettings(this);
+            toast("在系统设置里找到「小白」并开启，回来就能读屏了");
+        });
+        screenCard.addView(accBtn,lp(-1,-2,12));
+        if(accOn){
+            LinearLayout actRow=new LinearLayout(this);
+            String[][] acts={{"读一下屏","read"},{"返回","back"},{"回主页","home"},{"下滑","scroll"}};
+            for(String[] a:acts){
+                Button b=btn(a[0],CARD2,TEXT); b.setTextSize(13);
+                b.setOnClickListener(v->{
+                    XiaobaiAccessibilityService svc=XiaobaiAccessibilityService.get();
+                    if(svc==null){ toast("服务还没连上，稍等一下再试"); return; }
+                    String r="read".equals(a[1])?svc.readScreenText()
+                        :"scroll".equals(a[1])?svc.scroll(true):svc.globalAction(a[1]);
+                    new AlertDialog.Builder(this).setTitle(a[0]).setMessage(r)
+                        .setPositiveButton("知道了",null).show();
+                });
+                LinearLayout.LayoutParams alp=new LinearLayout.LayoutParams(0,-2,1); alp.leftMargin=dp(6);
+                actRow.addView(b,alp);
+            }
+            screenCard.addView(actRow,lp(-1,-2,10));
+        }
+        screenCard.addView(tv("通知监听："+(notifOn?"已授权":"未授权")
+            +"。授权后只在本机记下最近通知的来源和标题，不自动回复、不上传。",13,SUB,false),lp(-1,-2,14));
+        Button notifBtn=btn(notifOn?"去系统设置管理通知使用权":"去授权通知使用权（手动）",CARD2,TEXT);
+        notifBtn.setOnClickListener(v->XiaobaiNotificationListener.openSettings(this));
+        screenCard.addView(notifBtn,lp(-1,-2,10));
+        CheckBox notifToggle=new CheckBox(this);
+        notifToggle.setText("记录最近通知（本机）");
+        notifToggle.setTextColor(TEXT); notifToggle.setTextSize(14);
+        notifToggle.setChecked(store.prefs.getBoolean("notif_listen_on",true));
+        notifToggle.setOnCheckedChangeListener((v,checked)->
+            store.prefs.edit().putBoolean("notif_listen_on",checked).apply());
+        screenCard.addView(notifToggle,lp(-1,-2,8));
+        List<String> notes=store.notificationNotes();
+        if(!notes.isEmpty()){
+            StringBuilder sb=new StringBuilder("最近通知：");
+            for(int i=0;i<Math.min(8,notes.size());i++) sb.append("\n· ").append(notes.get(i));
+            screenCard.addView(tv(sb.toString(),13,SUB,false),lp(-1,-2,8));
+        }
+
+        // ---- 文件/笔记工作区 ----
+        LinearLayout wsCard=agentCard(col,"文件/笔记工作区",
+            "笔记 "+store.notes().size()+" 条 · 资源库 "+store.resources().size()+" 项 · 空间 "+store.spaces().size()
+            +" 个，都存在这台手机上。托管电脑/终端小白没有，不装。");
+        List<String> wsNotes=store.notes();
+        for(int i=0;i<Math.min(6,wsNotes.size());i++){
+            final int idx=i;
+            LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
+            String text=wsNotes.get(i);
+            row.addView(tv("· "+(text.length()>36?text.substring(0,36)+"…":text),14,TEXT,false),
+                new LinearLayout.LayoutParams(0,-2,1));
+            Button edit=btn("编辑",CARD2,ACCENT); edit.setTextSize(12);
+            edit.setOnClickListener(v->{
+                EditText e=input("修改笔记",true); e.setText(text);
+                new AlertDialog.Builder(this).setTitle("编辑笔记").setView(e)
+                    .setPositiveButton("保存",(d,w)->{ store.updateNote(idx,e.getText().toString()); showAgentHub(); })
+                    .setNegativeButton("取消",null).show();
+            });
+            row.addView(edit);
+            Button del=btn("删除",CARD2,SUB); del.setTextSize(12);
+            del.setOnClickListener(v->{ store.deleteNote(idx); showAgentHub(); });
+            LinearLayout.LayoutParams dlp=new LinearLayout.LayoutParams(-2,-2); dlp.leftMargin=dp(6);
+            row.addView(del,dlp);
+            wsCard.addView(row,lp(-1,-2,8));
+        }
+        LinearLayout wsRow=new LinearLayout(this);
+        Button toLibrary=btn("打开资源库",CARD2,TEXT); toLibrary.setTextSize(13);
+        toLibrary.setOnClickListener(v->navigate("library"));
+        Button toSpaces=btn("打开空间",CARD2,TEXT); toSpaces.setTextSize(13);
+        toSpaces.setOnClickListener(v->navigate("spaces"));
+        wsRow.addView(toLibrary,new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout.LayoutParams wsp=new LinearLayout.LayoutParams(0,-2,1); wsp.leftMargin=dp(8);
+        wsRow.addView(toSpaces,wsp);
+        wsCard.addView(wsRow,lp(-1,-2,12));
+
+        // ---- 长对话摘要 ----
+        String summary=store.conversationSummary(conv==null?"main":conv.id);
+        LinearLayout sumCard=agentCard(col,"长对话摘要",
+            "对话超过 60 条自动把旧消息压成摘要、只留最近 24 条原文，越聊越不慢。摘要只存本机。");
+        sumCard.addView(tv(summary.isEmpty()?"当前会话还没有摘要（消息还不多）。":
+            (summary.length()>400?summary.substring(0,400)+"…":summary),13,SUB,false),lp(-1,-2,10));
+        Button compress=btn("立即压缩当前会话",CARD2,TEXT);
+        compress.setOnClickListener(v->{
+            int n=store.compressConversation(conv,24);
+            toast(n>0?"已压缩 "+n+" 条旧消息成摘要":"消息还不多，不用压缩");
+            showAgentHub();
+        });
+        sumCard.addView(compress,lp(-1,-2,10));
+
+        // ---- v0.7.22 OpenClaw 等价：通道与节点 / 技能系统 / 硅基流动 ----
+        LinearLayout clawCard=agentCard(col,"通道与节点（OpenClaw 式）",
+            "多通道发送（你自备 Token/Webhook，零花费）、本机节点状态、SKILL.md 技能导入开关、心跳与子任务队列。"
+            +"手机不能 24 小时挂机收微信/QQ 消息（系统限制+无个人 API），小白做主动发送+本机通知记录，不违规挂机。");
+        clawCard.addView(tv(ClawHub.nodeStatus(this,store),13,SUB,false),lp(-1,-2,10));
+        for(ClawHub.Channel ch:ClawHub.CHANNELS){
+            boolean configured=!store.prefs.getString("claw_hook_"+ch.id,"").isEmpty()
+                || !store.prefs.getString("claw_token_"+ch.id,"").isEmpty();
+            LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(tv((configured?"✅ ":"⬜ ")+ch.name,15,TEXT,false),
+                new LinearLayout.LayoutParams(0,-2,1));
+            Button cfg=btn(configured?"改配置":"配置",CARD2,ACCENT); cfg.setTextSize(12);
+            cfg.setOnClickListener(v->{
+                LinearLayout form=new LinearLayout(this); form.setOrientation(LinearLayout.VERTICAL);
+                form.setPadding(dp(20),dp(10),dp(20),dp(4));
+                form.addView(tv(ch.how,13,SUB,false));
+                EditText hook=input(ch.webhookKind?"Webhook 地址":"Bot Token / 永久 Token",false);
+                hook.setText(ch.webhookKind?store.prefs.getString("claw_hook_"+ch.id,"")
+                    :store.prefs.getString("claw_token_"+ch.id,""));
+                form.addView(hook,lp(-1,-2,10));
+                EditText target=input("telegram".equals(ch.id)?"chat_id"
+                    :"whatsapp".equals(ch.id)?"phoneNumberId|接收号码":"目标（可空）",false);
+                target.setText(store.prefs.getString("claw_target_"+ch.id,""));
+                form.addView(target,lp(-1,-2,8));
+                new AlertDialog.Builder(this).setTitle("配置 "+ch.name).setView(form)
+                    .setPositiveButton("保存", (d,w)->{
+                        android.content.SharedPreferences.Editor ed=store.prefs.edit();
+                        if(ch.webhookKind) ed.putString("claw_hook_"+ch.id,hook.getText().toString().trim());
+                        else ed.putString("claw_token_"+ch.id,hook.getText().toString().trim());
+                        ed.putString("claw_target_"+ch.id,target.getText().toString().trim());
+                        ed.commit();
+                        store.addAudit("配置通道",ch.name,"已保存（密钥只存本机，不记录）");
+                        toast(ch.name+" 配置已保存（只存这台手机）");
+                        showAgentHub();
+                    }).setNegativeButton("取消",null).show();
+            });
+            row.addView(cfg);
+            clawCard.addView(row,lp(-1,-2,8));
+        }
+        Button importSkill=btn("导入技能（粘贴 SKILL.md）",PRIMARY,ON_PRIMARY);
+        importSkill.setOnClickListener(v->{
+            EditText e=input("把 SKILL.md 全文粘贴到这里",true);
+            e.setMinLines(6);
+            new AlertDialog.Builder(this).setTitle("导入技能").setView(e)
+                .setPositiveButton("导入并启用",(d,w)->{
+                    toast(ClawHub.importSkill(store,e.getText().toString()));
+                    showAgentHub();
+                }).setNegativeButton("取消",null).show();
+        });
+        clawCard.addView(importSkill,lp(-1,-2,12));
+        clawCard.addView(tv(ClawHub.skillList(store),13,SUB,false),lp(-1,-2,10));
+        clawCard.addView(tv(SiliconFlow.capabilityText(store),13,SUB,false),lp(-1,-2,10));
+        Button heartbeatBtn=btn("心跳检查",CARD2,TEXT); heartbeatBtn.setTextSize(13);
+        heartbeatBtn.setOnClickListener(v->toast(ClawHub.heartbeat(store)));
+        clawCard.addView(heartbeatBtn,lp(-1,-2,10));
+
+        // ---- 操作审计 ----
+        LinearLayout auditCard=agentCard(col,"操作审计",
+            "小白做过的工具、例行、审批和屏幕操作都记在这里（本机，最多 300 条）。");
+        List<Store.AuditItem> log=store.auditLog();
+        if(log.isEmpty()) auditCard.addView(tv("还没有记录。",14,SUB,false),lp(-1,-2,10));
+        StringBuilder ab=new StringBuilder();
+        for(int i=0;i<Math.min(30,log.size());i++){
+            Store.AuditItem a=log.get(i);
+            ab.append(fmtTime(a.ts)).append(" · ").append(a.action).append("：").append(a.result);
+            if(a.detail!=null && !a.detail.isEmpty())
+                ab.append("（").append(a.detail.length()>40?a.detail.substring(0,40)+"…":a.detail).append("）");
+            ab.append("\n");
+        }
+        if(ab.length()>0){
+            TextView auditText=tv(ab.toString().trim(),13,SUB,false);
+            auditText.setTextIsSelectable(true);
+            auditCard.addView(auditText,lp(-1,-2,10));
+        }
+        LinearLayout auditRow=new LinearLayout(this);
+        Button exportAudit=btn("导出审计（分享）",CARD2,TEXT); exportAudit.setTextSize(13);
+        exportAudit.setOnClickListener(v->{
+            StringBuilder sb=new StringBuilder();
+            for(Store.AuditItem a:store.auditLog())
+                sb.append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss",Locale.CHINA).format(new Date(a.ts)))
+                  .append(" ").append(a.action).append(" | ").append(a.detail)
+                  .append(" | ").append(a.result).append("\n");
+            Intent i=new Intent(Intent.ACTION_SEND); i.setType("text/plain");
+            i.putExtra(Intent.EXTRA_SUBJECT,"小白操作审计");
+            i.putExtra(Intent.EXTRA_TEXT,sb.toString());
+            startActivity(Intent.createChooser(i,"导出审计日志"));
+        });
+        Button clearAudit=btn("清空审计",CARD2,0xFFE5484D); clearAudit.setTextSize(13);
+        clearAudit.setOnClickListener(v->confirm("清空审计？","操作记录会被删掉。",()->{
+            store.clearAuditLog(); showAgentHub();
+        }));
+        auditRow.addView(exportAudit,new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout.LayoutParams aup=new LinearLayout.LayoutParams(0,-2,1); aup.leftMargin=dp(8);
+        auditRow.addView(clearAudit,aup);
+        auditCard.addView(auditRow,lp(-1,-2,12));
+
+        // ---- 本机优先与诚实边界 ----
+        LinearLayout localCard=agentCard(col,"本机优先，诚实说明",
+            "装上小白、配好一家免费模型的 Key 就能用，不需要电脑、不需要自建服务器；"
+            +"云端只走你选的模型 API 和免费接口（天气/搜索/搜图）。简单问题本机小脑直答，没网也能答一部分。\n"
+            +"当前模型："+Providers.byId(store.providerId()).name+" / "+store.model()+"（设置 → 模型配置可换多家）。\n"
+            +"没做的也明说：2.6GB 端侧大模型不塞安装包，可选下载还没做；没有托管电脑/终端/浏览器工人；"
+            +"多端同一 agent 需要服务器，本机版不做；飞书/钉钉/Discord/Slack 走你自备的 Webhook 发送；付款/登录/发帖永远主人自己确认。");
+        Button toModel=btn("去模型配置",PRIMARY,ON_PRIMARY);
+        toModel.setOnClickListener(v->showModelConfig());
+        localCard.addView(toModel,lp(-1,-2,12));
+
+        setPage("agent",shell("小白管家",page(col),"chat"));
     }
 
     // ================= 小白互联功能 =================
@@ -2402,6 +3568,7 @@ public class MainActivity extends Activity {
             case "model": showModelConfig(); break;
             case "connectors": showConnectors(); break;
             case "defaultAssistant": openDefaultAssistantSettings(); break;
+            case "agent": showAgentHub(); break;
             case "logout": confirmLogout(); break;
             default: showSettingsSub(id);
         }
@@ -2434,6 +3601,7 @@ public class MainActivity extends Activity {
         settingsGroup(col,new String[][]{
             {"gear","模型配置","model","小白的大脑：服务商 / 模型 / Key / 测试连接"},
             {"star","本机小脑","localbrain","简单问题本机秒答，不走云端；可选端侧小模型说明"},
+            {"goal","小白管家","agent","任务/例行/记忆/审批与安全/审计/读屏（全本机）"},
         });
         settingsGroup(col,new String[][]{
             {"plug","连接器","connectors","微信、淘宝、京东、美团、支付宝等 10 个平台"},
@@ -2445,7 +3613,7 @@ public class MainActivity extends Activity {
         });
         settingsGroup(col,new String[][]{
             {"bell","通知","notifications","晨间简报与提醒"},
-            {"sun","外观","appearance","深浅主题与小白动画"},
+            {"sun","外观","appearance","小猫/原小白形象切换、深浅主题与动画"},
             {"globe","浏览器","browser","连接器网页缓存与 Cookie"},
             {"speaker","声音和虚拟形象","voice","朗读、语速与小白形象"},
             {"lock","应用锁","applock","PIN 码锁定小白"},
@@ -2469,7 +3637,7 @@ public class MainActivity extends Activity {
         settingsGroup(col,new String[][]{
             {"logout","退出","logout","清除连接器会话与 Key，回到演示模式"},
         });
-        col.addView(tv("小白 v0.6.9 · 简单问题本机秒答，复杂问题走自选免费大模型",12,SUB,false),lp(-1,-2,10));
+        col.addView(tv("小白 v0.7.19 · 小猫形象（默认，可换回原小白）· 手机独立运行，配好模型 Key 就能用，不依赖电脑/服务器",12,SUB,false),lp(-1,-2,10));
         setPage("settings",settingsShell("设置",col,true));
     }
     LinearLayout subCol(String desc){
@@ -2862,6 +4030,18 @@ public class MainActivity extends Activity {
                 animBox.setOnCheckedChangeListener((v,checked)->
                     store.prefs.edit().putBoolean("mascot_animate",checked).apply());
                 card.addView(animBox,lp(-1,-2,8));
+                // v0.7.19 形象换装：默认小猫，原小白保留可切换（顶栏/通话/头像同步）
+                boolean catSkin=XiaobaiView.isCatSkin(this);
+                card.addView(tv("形象："+(catSkin?"小猫（默认）":"原小白"),15,TEXT,true),lp(-1,-2,14));
+                Button catBtn=btn(catSkin?"✓ 小猫形象":"换成小猫形象",catSkin?PRIMARY:CARD2,catSkin?ON_PRIMARY:TEXT);
+                catBtn.setOnClickListener(v->{ XiaobaiView.setCatSkin(this,true);
+                    toast("已换成小猫形象"); showSettingsSub("appearance"); });
+                card.addView(catBtn,lp(-1,-2,10));
+                Button xbBtn=btn(!catSkin?"✓ 原小白形象":"换回原小白形象",!catSkin?PRIMARY:CARD2,!catSkin?ON_PRIMARY:TEXT);
+                xbBtn.setOnClickListener(v->{ XiaobaiView.setCatSkin(this,false);
+                    toast("已换回原小白形象"); showSettingsSub("appearance"); });
+                card.addView(xbBtn,lp(-1,-2,8));
+                card.addView(tv("聊天里说「换成小猫」或「换回小白」也能切换。",12,SUB,false),lp(-1,-2,8));
                 break; }
             case "browser": {
                 title="浏览器"; col=subCol("连接器在应用内打开官方网页，登录会话 Cookie 存在手机本地。");
@@ -3192,6 +4372,14 @@ public class MainActivity extends Activity {
                 keyStatus.put(pr.id,st);
                 card.addView(st,lp(-1,-2,6));
                 final String pid=pr.id;
+                key.addTextChangedListener(new android.text.TextWatcher(){
+                    public void beforeTextChanged(CharSequence c,int a,int b,int d){}
+                    public void onTextChanged(CharSequence c,int a,int b,int d){}
+                    public void afterTextChanged(android.text.Editable e){
+                        if(e.toString().trim().length()>=10){ store.saveKey(pid,e.toString());
+                            st.setText(Store.maskedKey(store.apiKey(pid))); }
+                    }
+                });
                 key.setOnFocusChangeListener((v,has)->{
                     if(!has){ // 失焦即保存，不依赖保存按钮
                         store.saveKey(pid,key.getText().toString());

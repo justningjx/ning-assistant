@@ -16,6 +16,13 @@ public class ReminderReceiver extends BroadcastReceiver {
     }
     public static void notify(Context ctx, String title, String text){
         NotificationManager nm = (NotificationManager)ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        // v0.7.18 通知后台兜底：没通知权限/被系统拦截（华为/卓易通常见）时写进「动态」，不丢提醒
+        try{
+            if(nm==null || !nm.areNotificationsEnabled()){
+                new Store(ctx).addFeed("", title, text);
+                if(nm==null) return;
+            }
+        }catch(Exception ignored){}
         String channel = "ning";
         if(Build.VERSION.SDK_INT>=26){
             NotificationChannel ch = new NotificationChannel(channel,"小白提醒",NotificationManager.IMPORTANCE_DEFAULT);

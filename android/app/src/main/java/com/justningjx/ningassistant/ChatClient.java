@@ -43,6 +43,9 @@ public class ChatClient {
         if(prov.base!=null && !prov.base.isEmpty()) bases.add(prov.base);
         Providers.Provider stt=SttClient.pick(store);
         if(stt!=null && stt.base!=null && !stt.base.isEmpty()) bases.add(stt.base);
+        // v0.7.18 预热免费工具域名：天气/搜索首查不等 DNS/TLS
+        bases.add("https://api.open-meteo.com");
+        bases.add("https://html.duckduckgo.com");
         for(String base:bases){
             Thread th=new Thread(()->{
                 try{
@@ -59,13 +62,31 @@ public class ChatClient {
         }
     }
 
-    public static String systemPrompt(Store store){
+    /** v0.7.18 当前会话 id（摘要压缩注入用），MainActivity 进 agentLoop 时设置。 */
+    public static volatile String currentConvId = "main";
+    /** v0.7.18 系统提示缓存：同一分钟/同一记忆集/同一问题相关性下复用拼好的提示，
+     *  工具循环多轮不再反复拼装，首字更快（借鉴 Rakazo prompt 前缀复用思路）。 */
+    private static volatile String promptCacheKey = "";
+    private static volatile String promptCacheValue = "";
+    public static String systemPrompt(Store store){ return systemPrompt(store, null); }
+    public static String systemPrompt(Store store, String query){
+        String minute = new SimpleDateFormat("yyyyMMddHHmm",Locale.CHINA).format(new Date());
+        String key = minute+"|"+store.providerId()+"|"+store.model()+"|"+voiceFast
+            +"|"+store.memories().size()+"|"+(query==null?"":query.hashCode())
+            +"|"+store.conversationSummary(currentConvId).hashCode()
+            +"|"+store.connectedConnectorsText();
+        if(key.equals(promptCacheKey) && !promptCacheValue.isEmpty()) return promptCacheValue;
+        String built = buildSystemPrompt(store, query);
+        promptCacheKey = key; promptCacheValue = built;
+        return built;
+    }
+    static String buildSystemPrompt(Store store, String query){
         String now=new SimpleDateFormat("yyyy年M月d日 EEEE HH:mm",Locale.CHINA).format(new Date());
         String city=store.prefs.getString("briefing_city","章丘");
         // v0.6.2 延迟优化：系统提示精简（规则不变、少占 token、首字更快）
         return "你是小白，白色圆脸胖乎乎的个人 AI 助手，也是能聊天的朋友。\n"
             +(voiceFast?"【语音通话】正在语音对话：第一句先直接回答、每句短一点、总共两三句说完，不列清单不用书面语。\n":"")
-            +"【像朋友】自然口语中文，简短温暖有来有回；先接住话再展开，不列提纲、不客服腔、不每句总结。"
+            +"【像朋友】像真人朋友说话：自然口语中文，简短温暖有来有回。问什么直接答什么，第一句就是答案，不要先应承再回答；"+ "只有真要去办事（查、记、提醒、打开）才可以说好嘞，闲聊、问答、问时间天气绝不说好嘞，也不要每句都嗯嗯好的。"+"不列提纲、不客服腔、不每句总结，语气词偶尔用、别套模板。"
             +"闲聊好好聊，可适度追问/开玩笑；情绪不好先陪伴。记住上下文，长期记忆自然提起、不复述条目。\n"
             +"【办事】聊天倾诉直接聊不用工具；需查实时信息或执行动作时直接调工具办，办完一两句汇报结果+下一步。"
             +"能查证先查证、不编造；不确定明说并给查证办法。出错用大白话说卡在哪+一个马上能做的下一步，不甩错误码/英文/清单。\n"
@@ -74,13 +95,28 @@ public class ChatClient {
             +"如 [[TOOL: weather {\"city\":\""+city+"\"}]]。不要裸写 weather {...}/time {}，前后不加解释，一次一个。"
             +"可用：time{}、calc{\"expr\"}、weather{\"city\"}、search{\"query\"}、fetch{\"url\"}、note{\"text\"}、notes{}、"
             +"remind{\"minutes\",\"text\"}、remember{\"text\"}、recall{}、goal{\"title\"}、"
-            +"connector_search{\"service\",\"query\"}、connector_open{\"service\"}。"
+            +"connector_search{\"service\",\"query\"}、connector_open{\"service\"}、"
+            +"generate_image{\"prompt\"}、generate_video{\"prompt\"}、generate_file{\"type\":\"pptx/docx/xlsx/pdf/txt/md\",\"topic\"}、search_images{\"query\"}、translate{\"text\",\"target\"}、"
+            +"delete_chat{\"keyword\"}、skills{}、tasks{\"op\":\"list/add/done\",\"title\"}、routines{}、"
+            +"audit{}、workspace{}、screen_read{}、open_app{\"app\"}、ui_action{\"action\":\"back/home/recents/notifications/scroll_down/scroll_up/click\",\"text\"}、"
+            +"channel{\"op\":\"list/send\",\"channel\",\"text\"}、node_status{}、skill_manage{\"op\":\"list/import/enable/disable\",\"name\",\"content\"}、"
+            +"heartbeat{}、cron{\"op\":\"list/add\",\"title\",\"hour\",\"minute\"}、sessions{}、subtask{\"op\":\"add/list/run\",\"text\"}、"
+            +"browser{\"op\":\"open/search\",\"url\"}、canvas{\"title\",\"body\",\"options\"}、"
+            +"siliconflow{\"op\":\"capabilities/chat/vision/ocr/image/video/tts/asr/embedding/rerank/models\",\"text\",\"image\",\"query\",\"documents\"}。"
+            +"多个互不依赖的只读查询（天气/搜索/笔记等）可以一次输出多个工具调用并行查；动手类一次一个。"
+            +"读屏/打开App/点屏幕只在用户明确要求时用，付款/登录/发送类永远不代办。"
+            +"【图片与记录】用户要生成/画图片必须调 generate_image、要生成视频必须调 generate_video（绝不说做不到）、要搜图片必须调 search_images，"
+            +"绝不假装已经生成或找到图片；要删聊天记录调 delete_chat（清空不带keyword）；问技能调 skills。"
+            +"【真文件】用户要 PPT/Word/Excel/PDF/文档/表格文件必须调 generate_file 本机真生成，文件卡直接交付；"
+            +"绝不说「可以下载这个文件」却不调工具，绝不给下载链接、绝不编文件已生成。"
             +"工具结果以【工具结果】返回，再用自然中文回答，不复述语法。\n"
             +"【说人话】回复全用大白话中文，绝不出现工具语法/函数名/JSON/代码/反引号/英文术语/null。"
             +"问「你能干什么」用大白话逐条说能帮做什么（如查天气、搜索、记事、提醒），不展示内部实现。\n"
             +"【选项】真需用户几选一时，末尾单独一行 [[OPTIONS: 选项一 | 选项二]]，选项写成用户会说的话；闲聊不硬塞。\n"
             + connectorBlock(store)
-            + store.memoryBlock();
+            + ClawHub.skillsBlock(store)
+            + store.summaryBlock(currentConvId)
+            + store.memoryBlock(query);
     }
 
     static String connectorBlock(Store store){
@@ -94,7 +130,11 @@ public class ChatClient {
     /** messages: [role, content] 列表；imageBase64 可为 null。流式回调 partial 全文。 */
     public static String chat(Store store, List<String[]> history,
                               String imageBase64, OnToken onToken) throws Exception {
-        return chatCustom(store, systemPrompt(store), history, imageBase64, onToken);
+        // v0.7.18 相关记忆召回：用最后一条用户消息挑最相关的记忆进提示
+        String query = null;
+        for(int i=history.size()-1;i>=0;i--)
+            if("user".equals(history.get(i)[0])){ query = history.get(i)[1]; break; }
+        return chatCustom(store, systemPrompt(store, query), history, imageBase64, onToken);
     }
 
     /** 自定义系统提示版：简报 / 点子 / 空间生成等内部任务用。 */
@@ -102,9 +142,14 @@ public class ChatClient {
                               List<String[]> history, String imageBase64, OnToken onToken) throws Exception {
         Providers.Provider prov = Providers.byId(store.providerId());
         if(prov.id.equals("mock")) return mockReply(history, onToken);
+        // 填了硅基Key却没切服务商（默认Gemini需代理）是最常见的连不上：自动切硅基并保存
+        if(prov.needsKey && store.apiKey(prov.id).isEmpty() && !store.apiKey("siliconflow").isEmpty()){
+            prov=Providers.byId("siliconflow");
+            store.setModel("siliconflow","Qwen/Qwen2.5-7B-Instruct");
+        }
         String key = store.apiKey(prov.id);
         if(!prov.id.equals("ollama") && key.isEmpty())
-            throw new Exception("还没填 "+prov.name+" 的 Key。去「设置」页免费申请并填入，或把模型改成演示模式。");
+            throw new Exception("还没配置大模型（"+prov.name+" 没填 Key）。去「设置 → 模型配置」选硅基流动或智谱免费申请一个 Key 粘贴保存，手机上就能弄；没配之前记事、提醒、天气、计算这些我本机也能办。");
         String base = prov.id.equals("ollama") ? store.prefs.getString("ollama_base", prov.base) : prov.base;
         JSONArray msgs = new JSONArray();
         msgs.put(new JSONObject().put("role","system").put("content", system));
@@ -138,6 +183,10 @@ public class ChatClient {
                 last=f;
                 if(epoch!=cancelEpoch) throw new Exception("已停止。");
                 if(!f.retryable) throw new Exception(f.getMessage());
+                // 模型失效/参数不兼容：硅基自动换快模型兜底再试，不让用户卡死
+                if(prov.id.equals("siliconflow") && !store.model().equals("Qwen/Qwen2.5-7B-Instruct")
+                    && f.getMessage()!=null && (f.getMessage().contains("模型不存在")||f.getMessage().contains("请求被拒绝")))
+                    store.setModel("siliconflow","Qwen/Qwen2.5-7B-Instruct");
                 if(attempt==0){ try{ Thread.sleep(400); }catch(InterruptedException ignored){} }
             }
         }
@@ -154,7 +203,11 @@ public class ChatClient {
     static String attemptOnce(Store store,Providers.Provider prov,String base,String key,
                               JSONArray msgs,boolean stream,OnToken onToken) throws Exception {
         JSONObject body = new JSONObject().put("model",store.model()).put("messages",msgs).put("stream",stream).put("max_tokens",voiceFast?320:900); // v0.7.0 通话限长320，防长篇拖尾
-        if(prov.id.equals("siliconflow")||prov.id.equals("zhipu")) body.put("enable_thinking",false); // 关推理思考拖尾
+        String mdl=store.model();
+        // enable_thinking只发给支持思考开关的模型；发给Qwen2.5等普通模型会被硅基400拒绝（连不上根源之一）
+        if((prov.id.equals("siliconflow")||prov.id.equals("zhipu"))
+            && (mdl.contains("Qwen3")||mdl.contains("GLM-Z1")||mdl.contains("glm-4.7")||mdl.contains("DeepSeek-R1")))
+            body.put("enable_thinking",false);
         HttpURLConnection c = (HttpURLConnection)new URL(base+"/chat/completions").openConnection();
         activeConnection=c;
         c.setRequestMethod("POST"); c.setConnectTimeout(8000); c.setReadTimeout(60000);
@@ -170,7 +223,7 @@ public class ChatClient {
         catch(java.io.IOException e){ throw new Fail(friendlyNetwork(prov,e),true); }
         if(code>=400){
             String resp = new String(readAll(c.getErrorStream()), StandardCharsets.UTF_8);
-            throw new Fail(friendlyError(prov,code,resp), code==429||code>=500);
+            throw new Fail(friendlyError(prov,code,resp), code==429||code>=500||code==400||code==404);
         }
         String type = c.getContentType()==null?"":c.getContentType();
         if(!stream || !type.contains("text/event-stream")){
@@ -319,6 +372,9 @@ public class ChatClient {
     static String testOnce(Store store) throws Exception {
         Providers.Provider prov=Providers.byId(store.providerId());
         if(prov.id.equals("mock")) return "演示模式可用（离线模拟，不联网）。";
+        if(prov.needsKey && store.apiKey(prov.id).isEmpty() && !store.apiKey("siliconflow").isEmpty()){
+            prov=Providers.byId("siliconflow"); store.setModel("siliconflow","Qwen/Qwen2.5-7B-Instruct");
+        }
         String key=store.apiKey(prov.id);
         if(prov.needsKey && key.isEmpty())
             throw new Fail("还没填 "+prov.name+" 的 Key。粘贴后离开输入框会自动保存，再测试连接。",false);
@@ -338,7 +394,7 @@ public class ChatClient {
         catch(java.io.IOException e){ throw new Fail(friendlyNetwork(prov,e),true); }
         if(code>=400){
             String resp=new String(readAll(c.getErrorStream()),StandardCharsets.UTF_8);
-            throw new Fail(friendlyError(prov,code,resp), code==429||code>=500);
+            throw new Fail(friendlyError(prov,code,resp), code==429||code>=500||code==400||code==404);
         }
         readAll(c.getInputStream());
         return "连接成功："+prov.name+" / "+store.model()+" 可以用了。";
