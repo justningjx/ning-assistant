@@ -163,9 +163,9 @@ public class ClawHub {
 
     // ---------- SKILL.md 技能系统：清单/导入/启用停用 ----------
     public static class SkillItem {
-        public String name,desc,body; public boolean enabled,builtin;
+        public String name,desc,body,origin,from; public boolean enabled,builtin;
         SkillItem(String n,String d,String b,boolean e,boolean bi){
-            name=n;desc=d;body=b;enabled=e;builtin=bi;
+            name=n;desc=d;body=b;enabled=e;builtin=bi;origin=bi?"builtin":"imported";
         }
     }
     static final String[][] BUILTIN_SKILLS = {
@@ -192,22 +192,45 @@ public class ClawHub {
             JSONArray a=new JSONArray(store.prefs.getString("custom_skills","[]"));
             for(int i=0;i<a.length();i++){
                 JSONObject o=a.getJSONObject(i);
-                out.add(new SkillItem(JsonText.str(o,"name"),JsonText.str(o,"desc"),
-                    JsonText.str(o,"body"),o.optBoolean("enabled",true),false));
+                SkillItem si=new SkillItem(JsonText.str(o,"name"),JsonText.str(o,"desc"),
+                    JsonText.str(o,"body"),o.optBoolean("enabled",true),false);
+                si.origin=JsonText.str(o,"origin","imported");
+                si.from=JsonText.str(o,"from");
+                out.add(si);
             }
         }catch(Exception ignored){}
         return out;
     }
+    /** 技能来源标注：自我进化/导入/来自好友（备注名+尾号）。 */
+    public static String originLabel(SkillItem s){
+        if(s.builtin) return "内置";
+        if("local-evolve".equals(s.origin)) return "仅本机·自我进化";
+        if("friend".equals(s.origin))
+            return "来自好友 "+(s.from==null||s.from.isEmpty()?"好友小白":s.from);
+        return "仅本机·导入";
+    }
     public static String skillList(Store store){
-        StringBuilder sb=new StringBuilder("技能系统（SKILL.md 式，可导入/启用/停用）：");
+        StringBuilder sb=new StringBuilder("技能系统（SKILL.md 式，可导入/启用/停用/删除）：");
         for(SkillItem s:skills(store))
             sb.append("\n").append(s.enabled?"✅ ":"⏸️ ").append(s.name)
-              .append(s.builtin?"（内置）":"（导入）").append("：").append(s.desc);
+              .append("（").append(originLabel(s)).append("）")
+              .append("：").append(s.desc);
+        sb.append("\n自我进化只改变你自己的小白，不会自动影响其他用户；"
+            +"想分享给好友或想要好友的技能，走双批准：分享方发出、接收方预览批准才导入启用，"
+            +"索取方请求、分享方批准才发出。在技能清单点「分享」，或说「我要老张的小白的技能」。");
         sb.append("\n导入办法：把 SKILL.md 全文发给我并说「导入技能」，或在「小白管家 → 技能系统」粘贴保存；说「停用技能 生成图片」「启用技能 生成图片」可开关。");
         return sb.toString();
     }
-    /** 导入 SKILL.md：解析 frontmatter 的 name/description，正文存本机，启用后注入系统提示。 */
+    /** 导入 SKILL.md：解析 frontmatter 的 name/description，正文存本机，启用后注入系统提示。
+     *  v0.7.33 隔离：技能只存本机应用私有区（SharedPreferences），绝不上传/共享；
+     *  origin 标来源（local-evolve=本机自我进化，imported=本机用户粘贴导入）。 */
     public static String importSkill(Store store,String content){
+        return importSkill(store,content,"imported",true);
+    }
+    public static String importSkill(Store store,String content,String origin,boolean enabled){
+        return importSkill(store,content,origin,enabled,"");
+    }
+    public static String importSkill(Store store,String content,String origin,boolean enabled,String from){
         if(content==null||content.trim().isEmpty()) return "技能内容是空的，把 SKILL.md 全文发给我。";
         String name="",desc="";
         String text=content.trim();
@@ -233,10 +256,13 @@ public class ClawHub {
             for(int i=0;i<a.length();i++)
                 if(!name.equals(JsonText.str(a.getJSONObject(i),"name"))) out.put(a.get(i));
             out.put(new JSONObject().put("name",name).put("desc",desc)
-                .put("body",text.substring(0,Math.min(4000,text.length()))).put("enabled",true));
+                .put("body",text.substring(0,Math.min(4000,text.length())))
+                .put("enabled",enabled).put("origin",origin)
+                .put("from",from==null?"":from));
             store.prefs.edit().putString("custom_skills",out.toString()).commit();
-            store.addAudit("导入技能",name,"成功（SKILL.md，本机保存）");
-            return "技能「"+name+"」导入并启用了："+desc+"\n以后聊天我会按这个技能的说明办事。说「停用技能 "+name+"」可关掉。";
+            store.addAudit("导入技能",name,"成功（SKILL.md，仅本机保存，来源 "+origin+"）");
+            return "技能「"+name+"」"+(enabled?"导入并启用了":"已保存（未启用）")+"："+desc
+                +"\n它只存在这台手机上，只改变你自己的小白，不会影响其他用户。说「停用技能 "+name+"」可关掉，说「删除技能 "+name+"」可彻底删掉。";
         }catch(Exception e){ return "技能导入失败："+e.getMessage(); }
     }
     public static String setSkillEnabled(Store store,String name,boolean enabled){
@@ -260,6 +286,42 @@ public class ClawHub {
             }
         }catch(Exception ignored){}
         return "没找到技能「"+n+"」。说「看看技能系统」看清单。";
+    }
+    /** v0.7.33 删除本机技能（回滚彻底版）；内置技能只能停用不能删。 */
+    public static String deleteSkill(Store store,String name){
+        if(name==null||name.trim().isEmpty()) return "要删除哪个技能？说「看看技能系统」看清单。";
+        String n=name.trim();
+        for(String[] b:BUILTIN_SKILLS) if(b[0].contains(n)||n.contains(b[0]))
+            return "「"+b[0]+"」是内置技能，不能删除；说「停用技能 "+b[0]+"」可以关掉。";
+        try{
+            JSONArray a=new JSONArray(store.prefs.getString("custom_skills","[]"));
+            JSONArray out=new JSONArray(); String hit=null;
+            for(int i=0;i<a.length();i++){
+                JSONObject o=a.getJSONObject(i);
+                if(hit==null&&(JsonText.str(o,"name").contains(n)||n.contains(JsonText.str(o,"name"))))
+                    hit=JsonText.str(o,"name");
+                else out.put(o);
+            }
+            if(hit==null) return "没找到技能「"+n+"」。说「看看技能系统」看清单。";
+            store.prefs.edit().putString("custom_skills",out.toString()).commit();
+            store.addAudit("删除技能",hit,"已删除（仅本机）");
+            return "技能「"+hit+"」已从这台手机上删掉。";
+        }catch(Exception e){ return "删除技能失败："+e.getMessage(); }
+    }
+    public static int customSkillCount(Store store){
+        try{ return new JSONArray(store.prefs.getString("custom_skills","[]")).length(); }
+        catch(Exception e){ return 0; }
+    }
+    /** 导入他人备份后调用：带来的技能默认全部不启用，本机用户逐个确认才开。 */
+    public static int disableAllCustomSkills(Store store){
+        try{
+            JSONArray a=new JSONArray(store.prefs.getString("custom_skills","[]"));
+            int n=0;
+            for(int i=0;i<a.length();i++){ a.getJSONObject(i).put("enabled",false); n++; }
+            store.prefs.edit().putString("custom_skills",a.toString()).commit();
+            if(n>0) store.addAudit("技能隔离","导入备份带来的 "+n+" 个技能默认不启用","待本机用户逐个确认");
+            return n;
+        }catch(Exception e){ return 0; }
     }
     /** 已启用导入技能注入系统提示（截断防刷 token）。 */
     public static String skillsBlock(Store store){

@@ -272,6 +272,7 @@ public class MainActivity extends Activity {
             case "search": showSearch(); break;
             case "gift": showGift(); break;
             case "agent": showAgentHub(); break;
+            case "identity": showIdentityConnect(); break;
             default: conv=store.conversation("main"); showChat();
         }
     }
@@ -303,6 +304,43 @@ public class MainActivity extends Activity {
                 && !store.prefs.getString("applock_pin","").isEmpty() && !unlocked)
             showLock();
         else showChat();
+        // v0.7.28 启动自动检查更新（可关）+ 跨网互联恢复监听
+        if(store.prefs.getBoolean("relay_on",false)) Relay.startListen(this,store);
+        // v0.7.35 官方公告接收默认开启（验签通过才提醒，设置里可关）
+        Broadcast.startListen(this,store);
+        // v0.7.36 匿名报到：无开关、无用户可见按钮，首次启动自动报到，
+        // 同一机器标识只计一次、周期心跳同标识去重；
+        // 管理员设备（导入群发私钥）额外后台收集报到供管理员页统计
+        AdminStats.startCollectListen(store);
+        io.execute(()->AdminStats.maybeHeartbeat(store));
+        // v0.7.31 官网扫描：启动时扫、每天至多一次（可关）；官网版本更高才提醒，
+        // 相同/更低绝不提醒（防降级误报）；无网/解析不到静默跳过。
+        io.execute(()->{
+            boolean bannered=false;
+            try{
+                if(store.prefs.getBoolean("site_scan_on",true)
+                    && System.currentTimeMillis()-store.prefs.getLong("site_scan_last",0)>24L*3600*1000){
+                    Updater.Info site=Updater.scanSite();
+                    store.prefs.edit().putLong("site_scan_last",System.currentTimeMillis())
+                        .putString("site_latest",site==null?"":site.tag).apply();
+                    if(site!=null&&site.newer
+                        && !site.tag.equals(store.prefs.getString("site_ignored_version",""))
+                        && System.currentTimeMillis()>store.prefs.getLong("site_snooze_until",0)){
+                        bannered=true;
+                        runOnUiThread(()->showSiteUpdateBanner(site));
+                        ReminderReceiver.notify(this,"小白有新版 v"+site.tag,
+                            "官网已更新到 v"+site.tag+"（当前 v"+Updater.CURRENT
+                            +"）。打开小白点「立即更新」，或去「设置 → 更新与自我进化」。");
+                    }
+                }
+            }catch(Exception ignored){}
+            try{
+                if(!bannered&&store.prefs.getBoolean("auto_update_check",true)){
+                    Updater.Info info=Updater.check();
+                    if(info.newer) runOnUiThread(()->toast("小白有新版 v"+info.tag+"，去「设置 → 更新与自我进化」更新"));
+                }
+            }catch(Exception ignored){}
+        });
     }
     @Override protected void onDestroy(){
         callActive=false; callEpoch++; cancelEpoch++;
@@ -645,7 +683,7 @@ public class MainActivity extends Activity {
         LinearLayout center=new LinearLayout(this); center.setOrientation(LinearLayout.VERTICAL);
         center.setGravity(Gravity.CENTER_HORIZONTAL);
         headerBaseName=isMain?"小白":conv.title;
-        headerMascot=makeMascot(52,64,false); // 全身形象（默认小猫 xiaocat.png，可切换原小白），不做圆形裁切
+        headerMascot=makeMascot(52,64,false); // 全身形象（默认小胖 xiaopang.png，可切换小白猫等），不做圆形裁切
         LinearLayout.LayoutParams hmp=new LinearLayout.LayoutParams(dp(52),dp(64));
         hmp.gravity=Gravity.CENTER_HORIZONTAL;
         center.addView(headerMascot,hmp);
@@ -1492,14 +1530,166 @@ public class MainActivity extends Activity {
         if(q==null) return null;
         String t=q.trim().replaceAll("(看看|吧|呀)+$","");
         try{
-            if(t.matches(".*(换成小猫|变成小猫|小猫形象).*")){
-                XiaobaiView.setCatSkin(this,true); showChat();
-                return "喵，换好啦，我现在是小猫形象。想换回去就说「换回小白」。";
+            // v0.7.36 双默认形象：小胖（默认）/小白猫（第二默认）随时切换，顺序注意「小白猫」含「小白」须先判
+            if(t.matches(".*(变回小胖|变成小胖|换成小胖|换回小胖|小胖形象|变回自己的模样|变回自己).*")){
+                XiaobaiView.setSkin(this,"xiaopang"); showChat();
+                return "换好啦，我现在是小胖形象，就是我现在的模样。想变小白猫就说「变回小白猫」。";
             }
-            if(t.matches(".*(换回小白|原小白形象|换成小白).*")){
-                XiaobaiView.setCatSkin(this,false); showChat();
-                return "换回原小白形象啦。想变小猫就说「换成小猫」。";
+            if(t.matches(".*(变回小白猫|变成小白猫|换成小白猫|换回小白猫|小白猫形象|换成小猫|变成小猫|小猫形象).*")){
+                XiaobaiView.setSkin(this,"cat"); showChat();
+                return "喵，换好啦，我现在是小白猫形象。想变回小胖就说「变成小胖」。";
             }
+            if(t.matches(".*(换回小白|变回小白|原小白形象|换成小白|变成小白).*")){
+                XiaobaiView.setSkin(this,"xiaobai"); showChat();
+                return "换回原小白形象啦。想变小胖就说「变成小胖」，想变小白猫就说「变回小白猫」。";
+            }
+            if(t.matches(".*(换成|变成|换)(小狗|兔子|机器人).*")){
+                String k=t.contains("小狗")?"dog":t.contains("兔子")?"rabbit":"robot";
+                XiaobaiView.setSkin(this,k); showChat();
+                return "换好啦，我现在是"+XiaobaiView.skinLabel(k)+"。还能换小胖、小白猫、原小白、小狗、兔子、机器人。";
+            }
+            if(t.matches(".*(声音高一点|音调高|声音尖一点).*")){
+                float v=Math.min(1.8f,store.prefs.getFloat("tts_pitch",1.15f)+0.15f);
+                store.prefs.edit().putFloat("tts_pitch",v).apply();
+                if(speaker!=null){ speaker.applyVoicePrefs(); speaker.speakAsync("好啦，声音调高了，听听这样行不行。",null); }
+                return "声音调高啦。说「声音低一点」可以调回去，设置→声音和虚拟形象里也能选系统音色、调语速试听。";
+            }
+            if(t.matches(".*(声音低一点|音调低|声音沉一点).*")){
+                float v=Math.max(0.6f,store.prefs.getFloat("tts_pitch",1.15f)-0.15f);
+                store.prefs.edit().putFloat("tts_pitch",v).apply();
+                if(speaker!=null){ speaker.applyVoicePrefs(); speaker.speakAsync("好啦，声音调低了，听听这样行不行。",null); }
+                return "声音调低啦。";
+            }
+            if(t.matches(".*(说话快一点|语速快).*")){
+                float v=Math.min(1.8f,store.prefs.getFloat("tts_rate",1.0f)+0.2f);
+                store.prefs.edit().putFloat("tts_rate",v).apply();
+                if(speaker!=null) speaker.applyVoicePrefs();
+                return "语速调快啦。";
+            }
+            if(t.matches(".*(说话慢一点|语速慢).*")){
+                float v=Math.max(0.5f,store.prefs.getFloat("tts_rate",1.0f)-0.2f);
+                store.prefs.edit().putFloat("tts_rate",v).apply();
+                if(speaker!=null) speaker.applyVoicePrefs();
+                return "语速调慢啦。";
+            }
+            if(t.matches(".*(下载本机模型|下载本地模型|装本机模型).*")){
+                LocalModel.Spec sp=(t.contains("3b")||t.contains("3B")||t.contains("大模型"))?LocalModel.SPECS[2]:t.contains("轻量")||t.contains("0.5")?LocalModel.SPECS[1]:LocalModel.SPECS[0];
+                String r=LocalModel.download(this,sp,null);
+                if(LocalModel.ready(this,sp)){ store.setModel("local",sp.id);
+                    store.prefs.edit().putString("local_model_id",sp.id).apply(); }
+                return r;
+            }
+            if(t.matches(".*(用本机模型|切换到本机模型|本机模型聊天|离线模型).*")){
+                LocalModel.Spec sp=t.contains("轻量")||t.contains("0.5")?LocalModel.SPECS[1]:LocalModel.current(store);
+                if(!LocalModel.ready(this,sp))
+                    return sp.name+" 还没下载（"+sp.note+"）。说「下载本机模型」我就开始下，建议连 WiFi；下完没网没 Key 也能聊。";
+                store.setModel("local",sp.id);
+                store.prefs.edit().putString("local_model_id",sp.id).apply();
+                return "切到手机本机模型啦："+sp.name+"，离线运行，不花钱。工具调用比云端大模型弱一点，复杂任务随时说「切回云端」。";
+            }
+            if(t.matches(".*(切回云端|用云端模型).*")){
+                store.setModel("siliconflow","Qwen/Qwen2.5-7B-Instruct");
+                return "切回硅基免费云端啦（需要填过硅基 Key）。";
+            }
+            if(t.matches(".*(本机模型状态|本地模型状态|看看本机模型).*"))
+                return LocalModel.statusText(this);
+            if(t.startsWith("给自己加个技能")||t.startsWith("自我进化")){
+                String want=t.replaceAll("^(给自己加个技能|自我进化)[:：]?","").trim();
+                if(want.isEmpty()) return "想让我给自己加什么技能？比如「给自己加个技能：每天提醒我喝水」。技能即时生效，说「停用技能 名字」可回滚。";
+                return evolveSkill(want);
+            }
+            if(t.matches(".*(检查官网更新|扫描官网|官网最新).*")&&t.length()<=16){
+                Updater.Info site=Updater.scanSite();
+                store.prefs.edit().putLong("site_scan_last",System.currentTimeMillis())
+                    .putString("site_latest",site==null?"":site.tag).apply();
+                if(site==null) return "官网这次没扫到安装包信息（可能没网或页面改版），没事，不影响使用。";
+                if(!site.newer) return "扫过官网了，官网最新是 v"+site.tag+"，你装的是 v"+Updater.CURRENT+"，不用更新。";
+                return "官网有新版 v"+site.tag+"（你装的是 v"+Updater.CURRENT
+                    +"）。去「设置 → 更新与自我进化 → 扫描官网」点立即更新，下载后系统安装界面需要你点确认。";
+            }
+            if(t.matches(".*(检查更新|有没有新版|更新小白).*")&&t.length()<=16){
+                Updater.Info info=Updater.check();
+                if(!info.newer) return "已经是最新版 v"+Updater.CURRENT+"（线上最新 v"+info.tag+"）。";
+                return "有新版 v"+info.tag+"（"+(info.size/1048576)+"MB）。去「设置 → 更新与自我进化 → 检查更新」下载，下载后系统安装界面需要你点确认，安卓不允许静默安装。";
+            }
+            if(t.matches(".*(我的身份|我的唯一ID|我的二维码|好友列表|看看好友).*")&&t.length()<=16)
+                return "我是"+Identity.myName(store)+"，唯一ID "+Identity.myId(store)+" "+Identity.tail(Identity.pubHex(store))
+                    +"。二维码名片在底部「互联 → 身份与好友互联」。\n"+Identity.friendsText(store);
+            {
+                // v0.7.34 B 主动索取技能：「我要老张的小白的技能」「我要拥有老张小白的能力」
+                java.util.regex.Matcher rq=java.util.regex.Pattern.compile(
+                    "^(?:我要|我想要|想要)(?:拥有)?(.+?)(?:的)?(?:技能|能力)$").matcher(t);
+                java.util.regex.Matcher rq2=java.util.regex.Pattern.compile(
+                    "^向(.+?)(?:请求|索取)(?:分享)?技能$").matcher(t);
+                String who=null;
+                if(rq.matches()) who=rq.group(1).trim();
+                else if(rq2.matches()) who=rq2.group(1).trim();
+                if(who!=null){
+                    who=who.replaceAll("(的小白|小白)$","").trim();
+                    java.util.List<Identity.Friend> hits=Identity.match(store,who);
+                    if(hits.isEmpty()){
+                        // 备注名本身带「小白」时再按原样匹配一次
+                        hits=Identity.match(store,who+"的小白");
+                    }
+                    if(hits.isEmpty()) return "没找到叫「"+who+"」的好友。先扫码加好友，再向它请求技能。\n"
+                        +Identity.friendsText(store);
+                    if(hits.size()>1){
+                        StringBuilder sb=new StringBuilder("有好几个匹配的，你指的是哪个？说清备注名或尾号：");
+                        for(Identity.Friend f:hits) sb.append("\n· ").append(f.display());
+                        return sb.toString();
+                    }
+                    Identity.Friend f=hits.get(0);
+                    return "向："+f.display()+" 请求技能\n"+SkillShare.sendRequest(this,store,f);
+                }
+            }
+            if(t.matches(".*(开启跨网互联|打开跨网互联).*")) return Relay.startListen(this,store);
+            if(t.matches(".*(关闭跨网互联).*")) return Relay.stopListen(store);
+            if(t.matches(".*(跨网收件箱).*")) return Relay.inbox(store);
+            {
+                java.util.regex.Matcher fm=java.util.regex.Pattern.compile(
+                    "^(?:把)?(.+?)(?:发给|发送给)(.+)$").matcher(t);
+                java.util.regex.Matcher mm=java.util.regex.Pattern.compile(
+                    "^给(.+?)(?:发消息|说)[:：](.+)$").matcher(t);
+                if(mm.matches()){
+                    java.util.List<Identity.Friend> hits=Identity.match(store,mm.group(1).trim());
+                    if(hits.isEmpty()) return "没找到叫「"+mm.group(1).trim()+"」的好友。\n"+Identity.friendsText(store);
+                    if(hits.size()>1){
+                        StringBuilder sb=new StringBuilder("有好几个匹配的，你指的是哪个？说清备注名或尾号：");
+                        for(Identity.Friend f:hits) sb.append("\n· ").append(f.display());
+                        return sb.toString();
+                    }
+                    Identity.Friend f=hits.get(0);
+                    return "发给："+f.display()+"\n"+Relay.send(this,store,f,"msg",mm.group(2).trim());
+                }
+                if(fm.matches()&&(t.contains("文件")||fm.group(1).contains("."))){
+                    java.util.List<Identity.Friend> hits=Identity.match(store,fm.group(2).trim());
+                    if(hits.isEmpty()) return "没找到叫「"+fm.group(2).trim()+"」的好友。\n"+Identity.friendsText(store);
+                    if(hits.size()>1){
+                        StringBuilder sb=new StringBuilder("有好几个匹配的，你指的是哪个？说清备注名或尾号：");
+                        for(Identity.Friend f:hits) sb.append("\n· ").append(f.display());
+                        return sb.toString();
+                    }
+                    Identity.Friend f=hits.get(0);
+                    File dir=new File(getFilesDir(),"files");
+                    File[] fs=dir.listFiles(); File latest=null;
+                    if(fs!=null) for(File x:fs) if(x.isFile()&&!x.getName().endsWith(".part")
+                            &&!x.getName().startsWith("xiaobai-backup-")
+                            &&(latest==null||x.lastModified()>latest.lastModified())) latest=x;
+                    if(latest==null) return "还没有生成过文件，先让我生成一个再发。";
+                    return "发给："+f.display()+"，文件 "+latest.getName()+"\n"
+                        +Relay.sendFile(this,store,f,latest);
+                }
+            }
+            if(t.matches(".*(开启互联|打开互联).*")) return AgentPlus.startLan(this,store);
+            if(t.matches(".*(关闭互联|关掉互联).*")) return AgentPlus.stopLan(store);
+            if(t.matches(".*(发现小白|找.*小白设备|互联.*发现).*")) return AgentPlus.lanDiscover();
+            if(t.matches(".*(互联收件箱|互联.*消息).*")) return AgentPlus.lanInbox(store);
+            if(t.startsWith("找文件")||t.startsWith("文件发现"))
+                return AgentPlus.fileFind(this,t.replaceAll("^(找文件|文件发现)[:：]?","").trim());
+            if(t.startsWith("代码探索")||t.startsWith("探索代码"))
+                return AgentPlus.codeExplore(this,"tree",t);
+            if(t.startsWith("子Agent")||t.startsWith("子agent")||t.startsWith("并行办"))
+                return AgentPlus.subAgents(this,store,t.replaceAll("^(子Agent|子agent|并行办)[:：]?","").trim());
             if(t.matches(".*(你有哪些技能|你的技能|技能菜单).*"))
                 return Tools.skillsText();
             if(t.matches(".*(你会什么|你能干什么|你能做什么|自检).*") && t.length()<=16)
@@ -1526,8 +1716,10 @@ public class MainActivity extends Activity {
                                  .replaceAll("(的)?视频$","").trim();
                     if(prompt.isEmpty()) prompt=t;
                     if(prompt.contains("小白"))
-                        prompt=prompt+(XiaobaiView.isCatSkin(this)
-                            ?"，白色小猫形象：粉耳朵粉鼻子黑眼睛蓬松大尾巴，可爱治愈风"
+                        prompt=prompt+(XiaobaiView.isXiaopangSkin(this)
+                            ?"，小胖形象：胖胖的纯白绒毛玩偶、圆脸原样不变、黑眼睛粉色腮红，可爱治愈风"
+                            :XiaobaiView.isCatSkin(this)
+                            ?"，白色小白猫形象：粉耳朵粉鼻子黑眼睛蓬松大尾巴，可爱治愈风"
                             :"，白色圆脸胖乎乎毛茸茸的小白玩偶形象，可爱治愈风");
                     return Tools.generateVideo(this,store,prompt);
                 }
@@ -1552,8 +1744,10 @@ public class MainActivity extends Activity {
                              .replaceAll("(的)?(图片|照片|图|画)$","").trim();
                 if(prompt.isEmpty()) prompt=t;
                 if(prompt.contains("小白") && !prompt.toLowerCase().contains("plush"))
-                    prompt=prompt+(XiaobaiView.isCatSkin(this)
-                        ?"，白色小猫形象：粉耳朵粉鼻子黑眼睛蓬松大尾巴，可爱治愈风"
+                    prompt=prompt+(XiaobaiView.isXiaopangSkin(this)
+                        ?"，小胖形象：胖胖的纯白绒毛玩偶、圆脸原样不变、黑眼睛粉色腮红，可爱治愈风"
+                        :XiaobaiView.isCatSkin(this)
+                        ?"，白色小白猫形象：粉耳朵粉鼻子黑眼睛蓬松大尾巴，可爱治愈风"
                         :"，白色圆脸胖乎乎毛茸茸的小白玩偶形象，可爱治愈风");
                 return Tools.generateImage(store,prompt);
             }
@@ -1619,6 +1813,8 @@ public class MainActivity extends Activity {
                 return Tools.execute(this,store,Tools.makeCall("sessions",new org.json.JSONObject()));
             if(t.matches(".*(技能系统|看看技能).*"))
                 return Tools.execute(this,store,Tools.makeCall("skill_manage",new org.json.JSONObject()));
+            java.util.regex.Matcher skDel=java.util.regex.Pattern.compile("删除技能[:：\\s]*(.+)").matcher(t);
+            if(skDel.find()) return ClawHub.deleteSkill(store,skDel.group(1).trim());
             java.util.regex.Matcher skM=java.util.regex.Pattern.compile("(停用|启用)技能[:：\\s]*(.+)").matcher(t);
             if(skM.find())
                 return ClawHub.setSkillEnabled(store,skM.group(2).trim(),"启用".equals(skM.group(1)));
@@ -3000,6 +3196,13 @@ public class MainActivity extends Activity {
         });
         clawCard.addView(importSkill,lp(-1,-2,12));
         clawCard.addView(tv(ClawHub.skillList(store),13,SUB,false),lp(-1,-2,10));
+        for(final ClawHub.SkillItem si:ClawHub.skills(store)){
+            if(si.builtin) continue;
+            Button shareSk=btn("分享技能「"+si.name+"」给好友（对方批准才生效）",CARD2,TEXT);
+            shareSk.setTextSize(13);
+            shareSk.setOnClickListener(v->shareSkillDialog(si));
+            clawCard.addView(shareSk,lp(-1,-2,8));
+        }
         clawCard.addView(tv(SiliconFlow.capabilityText(store),13,SUB,false),lp(-1,-2,10));
         Button heartbeatBtn=btn("心跳检查",CARD2,TEXT); heartbeatBtn.setTextSize(13);
         heartbeatBtn.setOnClickListener(v->toast(ClawHub.heartbeat(store)));
@@ -3068,9 +3271,10 @@ public class MainActivity extends Activity {
         col.addView(tv("小白互联功能",25,TEXT,true),lp(-1,-2,8));
         String connected=store.connectedConnectorsText();
         col.addView(tv(connected.isEmpty()
-            ? "小白可以和你常用的平台互联：连接后，我能帮你在这些平台搜东西、打开页面。"
+            ? "小白之间靠公私钥身份扫码加好友跨网互联，也能和你常用的平台互联：连接后，我能帮你在这些平台搜东西、打开页面。"
             : "已互联："+connected+"。聊天时让我帮你搜，我会生成官方链接给你点开。",14,SUB,false),lp(-1,-2,6));
         String[][] cards={
+            {"chat","身份与好友互联","唯一ID "+Identity.myId(store)+" "+Identity.tail(Identity.pubHex(store))+" · 扫码加好友/备注区分/跨网与局域网互联/备份","identity"},
             {"plug","连接器","微信 / 淘宝 / 京东 / 美团 / 支付宝 / 小红书 / 抖音 / 快手 / 微博 / 汽水音乐，直连管理","connectors"},
             {"phone","语音通话","和小白语音聊天，内容记在主聊天里","call"},
             {"gift","今日惊喜","小白为你准备的每日小点子","gift"},
@@ -3096,7 +3300,8 @@ public class MainActivity extends Activity {
             card.addView(tv("›",22,SUB,false));
             final String id=c[3];
             card.setOnClickListener(v->{
-                if(id.equals("call")) showVoiceCall();
+                if(id.equals("identity")) showIdentityConnect();
+                else if(id.equals("call")) showVoiceCall();
                 else if(id.equals("share")){
                     Intent i=new Intent(Intent.ACTION_SEND);
                     i.setType("text/plain");
@@ -3569,6 +3774,8 @@ public class MainActivity extends Activity {
             case "connectors": showConnectors(); break;
             case "defaultAssistant": openDefaultAssistantSettings(); break;
             case "agent": showAgentHub(); break;
+            case "identity": showIdentityConnect(); break;
+            case "update": showUpdateEvolve(); break;
             case "logout": confirmLogout(); break;
             default: showSettingsSub(id);
         }
@@ -3600,8 +3807,9 @@ public class MainActivity extends Activity {
         col.addView(usage,lp(-1,-2,4));
         settingsGroup(col,new String[][]{
             {"gear","模型配置","model","小白的大脑：服务商 / 模型 / Key / 测试连接"},
-            {"star","本机小脑","localbrain","简单问题本机秒答，不走云端；可选端侧小模型说明"},
+            {"star","本机小脑","localbrain","简单问题本机秒答；可选本机模型下载（离线运行）"},
             {"goal","小白管家","agent","任务/例行/记忆/审批与安全/审计/读屏（全本机）"},
+            {"star","更新与自我进化","update","检查更新/自动更新/给自己加技能"},
         });
         settingsGroup(col,new String[][]{
             {"plug","连接器","connectors","微信、淘宝、京东、美团、支付宝等 10 个平台"},
@@ -3613,7 +3821,7 @@ public class MainActivity extends Activity {
         });
         settingsGroup(col,new String[][]{
             {"bell","通知","notifications","晨间简报与提醒"},
-            {"sun","外观","appearance","小猫/原小白形象切换、深浅主题与动画"},
+            {"sun","外观","appearance","小胖（默认）/小白猫双默认形象切换、深浅主题与动画"},
             {"globe","浏览器","browser","连接器网页缓存与 Cookie"},
             {"speaker","声音和虚拟形象","voice","朗读、语速与小白形象"},
             {"lock","应用锁","applock","PIN 码锁定小白"},
@@ -3637,7 +3845,7 @@ public class MainActivity extends Activity {
         settingsGroup(col,new String[][]{
             {"logout","退出","logout","清除连接器会话与 Key，回到演示模式"},
         });
-        col.addView(tv("小白 v0.7.19 · 小猫形象（默认，可换回原小白）· 手机独立运行，配好模型 Key 就能用，不依赖电脑/服务器",12,SUB,false),lp(-1,-2,10));
+        col.addView(tv("小白 v0.7.36 · 小胖形象（默认，可换小白猫）· 手机独立运行，配好模型 Key 就能用，不依赖电脑/服务器",12,SUB,false),lp(-1,-2,10));
         setPage("settings",settingsShell("设置",col,true));
     }
     LinearLayout subCol(String desc){
@@ -3651,6 +3859,24 @@ public class MainActivity extends Activity {
         card.setPadding(dp(16),dp(14),dp(16),dp(14));
         col.addView(card,lp(-1,-2,14));
         return card;
+    }
+    void exportBackup(){
+        io.execute(()->{
+            try{
+                File f=Backup.exportFile(this,store);
+                store.addAudit("备份导出",f.getName(),"完成");
+                runOnUiThread(()->{
+                    toast("备份已生成："+f.getName());
+                    Intent i=new Intent(Intent.ACTION_SEND);
+                    i.setType("application/json");
+                    i.putExtra(Intent.EXTRA_STREAM,FileShareProvider.uriFor(f));
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(i,"保存小白备份（保管好，含私钥）"));
+                });
+            }catch(Exception e){
+                runOnUiThread(()->toast("备份失败："+e.getMessage()));
+            }
+        });
     }
     void confirm(String title,String msg,Runnable ok){
         new AlertDialog.Builder(this).setTitle(title).setMessage(msg)
@@ -3900,6 +4126,877 @@ public class MainActivity extends Activity {
         }
         refreshVoiceOptions();
     }
+    // ================= v0.7.28 身份与互联 / 自主更新 / 自我进化 =================
+    android.graphics.Bitmap qrBitmap(String payload,int size){
+        try{
+            com.google.zxing.common.BitMatrix m=new com.google.zxing.qrcode.QRCodeWriter()
+                .encode(payload,com.google.zxing.BarcodeFormat.QR_CODE,size,size);
+            android.graphics.Bitmap b=android.graphics.Bitmap.createBitmap(size,size,android.graphics.Bitmap.Config.ARGB_8888);
+            for(int y=0;y<size;y++) for(int x=0;x<size;x++)
+                b.setPixel(x,y,m.get(x,y)?0xFF111111:0xFFFFFFFF);
+            return b;
+        }catch(Exception e){ return null; }
+    }
+    // ===== v0.7.32 名片分享：生成名片图，分享给微信/QQ 好友或系统分享 =====
+    Bitmap mySkinBitmap(){
+        String skin=XiaobaiView.skin(this);
+        try{
+            if("dog".equals(skin)||"rabbit".equals(skin)||"robot".equals(skin))
+                return AgentPlus.drawSkin(skin);
+            String asset="xiaobai".equals(skin)?"xiaobai_avatar.png"
+                :"cat".equals(skin)?"xiaocat.png":"xiaopang.png";
+            Bitmap b=BitmapFactory.decodeStream(getAssets().open(asset));
+            if(b!=null) return b;
+        }catch(Exception ignored){}
+        return AgentPlus.drawSkin("dog");
+    }
+    /** 名片图：形象+昵称+唯一ID尾号+二维码，可直接发微信/QQ。图里不含私钥。 */
+    Bitmap cardImage(){
+        int W=900,H=1330;
+        Bitmap out=Bitmap.createBitmap(W,H,Bitmap.Config.ARGB_8888);
+        Canvas cv=new Canvas(out);
+        Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(0xFFF2F4F8); cv.drawRect(0,0,W,H,p);
+        p.setColor(0xFFFFFFFF);
+        cv.drawRoundRect(new RectF(36,36,W-36,H-36),48,48,p);
+        // 形象（圆形底）
+        p.setColor(0xFFF4F6FA); cv.drawCircle(W/2f,236,150,p);
+        Bitmap skin=mySkinBitmap();
+        if(skin!=null) cv.drawBitmap(skin,null,new RectF(W/2f-132,104,W/2f+132,368),p);
+        p.setTextAlign(Paint.Align.CENTER);
+        p.setColor(0xFF111111); p.setTypeface(Typeface.DEFAULT_BOLD); p.setTextSize(64);
+        cv.drawText(Identity.myName(store),W/2f,478,p);
+        p.setTypeface(Typeface.DEFAULT); p.setTextSize(38); p.setColor(0xFF6B7280);
+        cv.drawText("小白唯一 ID "+Identity.myId(store)+" "+Identity.tail(Identity.pubHex(store)),W/2f,540,p);
+        Bitmap qr=qrBitmap(Identity.cardPayload(this,store),560);
+        if(qr!=null) cv.drawBitmap(qr,(W-560)/2f,586,p);
+        p.setColor(0xFF111111); p.setTypeface(Typeface.DEFAULT_BOLD); p.setTextSize(42);
+        cv.drawText("用小白扫一扫，加我为好友",W/2f,1206,p);
+        p.setTypeface(Typeface.DEFAULT); p.setTextSize(30); p.setColor(0xFF9AA1AD);
+        cv.drawText("小白 · 免费开源 AI 助手 · justningjx.github.io/ning-assistant",W/2f,1268,p);
+        return out;
+    }
+    String cardShareText(){
+        return "这是我的小白名片「"+Identity.myName(store)+"」（ID尾号 "
+            +Identity.tail(Identity.pubHex(store))+"）。用小白扫图里的二维码就能加我为好友，"
+            +"跨网互发消息和文件。还没装小白？官网免费下载：https://justningjx.github.io/ning-assistant/";
+    }
+    boolean appInstalled(String pkg){
+        try{ getPackageManager().getPackageInfo(pkg,0); return true; }
+        catch(Exception e){ return false; }
+    }
+    /** 分享名片：先预览，再选微信好友/QQ好友/更多分享。没装的明说，卓易通检测不到时走系统分享。 */
+    void shareCardDialog(){
+        final Bitmap img;
+        final File file;
+        try{
+            img=cardImage();
+            File dir=new File(getCacheDir(),"share"); dir.mkdirs();
+            file=new File(dir,"xiaobai-card.png");
+            FileOutputStream fos=new FileOutputStream(file);
+            img.compress(Bitmap.CompressFormat.PNG,100,fos); fos.close();
+        }catch(Exception e){ toast("名片生成失败，稍后再试"); return; }
+        LinearLayout box=new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad=dp(18); box.setPadding(pad,pad,pad,pad);
+        ImageView preview=new ImageView(this);
+        preview.setImageBitmap(img);
+        preview.setAdjustViewBounds(true);
+        LinearLayout.LayoutParams plp=new LinearLayout.LayoutParams(dp(240),dp(355));
+        plp.gravity=Gravity.CENTER_HORIZONTAL;
+        box.addView(preview,plp);
+        final AlertDialog[] holder=new AlertDialog[1];
+        boolean hasWx=appInstalled("com.tencent.mm");
+        boolean hasQq=appInstalled("com.tencent.mobileqq");
+        if(hasWx){
+            Button b=btn("分享给微信好友",PRIMARY,ON_PRIMARY);
+            b.setOnClickListener(v->{ if(holder[0]!=null) holder[0].dismiss();
+                shareCardTo(file,"com.tencent.mm","微信"); });
+            box.addView(b,lp(-1,-2,14));
+        }
+        if(hasQq){
+            Button b=btn("分享给 QQ 好友",PRIMARY,ON_PRIMARY);
+            b.setOnClickListener(v->{ if(holder[0]!=null) holder[0].dismiss();
+                shareCardTo(file,"com.tencent.mobileqq","QQ"); });
+            box.addView(b,lp(-1,-2,10));
+        }
+        if(!hasWx&&!hasQq)
+            box.addView(tv("这台手机没检测到微信和 QQ（卓易通里可能检测不到），用下面的「更多分享」一样能发。",13,SUB,false),lp(-1,-2,12));
+        else if(!hasWx||!hasQq)
+            box.addView(tv("没检测到"+(hasWx?" QQ":"微信")+"，装了的话也可用「更多分享」发。",13,SUB,false),lp(-1,-2,12));
+        Button more=btn("更多分享",CARD,TEXT);
+        more.setOnClickListener(v->{ if(holder[0]!=null) holder[0].dismiss();
+            shareCardTo(file,null,null); });
+        box.addView(more,lp(-1,-2,10));
+        holder[0]=new AlertDialog.Builder(this).setTitle("分享我的小白名片")
+            .setView(box).setNegativeButton("取消",null).show();
+    }
+    void shareCardTo(File file,String pkg,String label){
+        try{
+            Uri uri=FileShareProvider.uriFor(file);
+            Intent i=new Intent(Intent.ACTION_SEND);
+            i.setType("image/png");
+            i.putExtra(Intent.EXTRA_STREAM,uri);
+            i.putExtra(Intent.EXTRA_TEXT,cardShareText());
+            i.putExtra(Intent.EXTRA_SUBJECT,"我的小白名片");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if(pkg!=null){
+                i.setPackage(pkg);
+                try{ grantUriPermission(pkg,uri,Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+                catch(Exception ignored){}
+                startActivity(i);
+            }else{
+                startActivity(Intent.createChooser(i,"分享小白名片"));
+            }
+            store.addAudit("分享名片",label==null?"系统分享":"分享到"+label,"成功");
+        }catch(android.content.ActivityNotFoundException e){
+            toast((label==null?"没有可分享的应用":label+"打不开（可能没装或卓易通限制）")
+                +"，试试「更多分享」");
+        }catch(Exception e){
+            toast("分享失败，稍后再试");
+        }
+    }
+    // ===== v0.7.34 双向批准的技能分享 =====
+    /** A 主动分享：选好友（备注名+尾号）→确认预览→跨网/局域网发出，B 批准才生效。 */
+    void shareSkillDialog(final ClawHub.SkillItem si){
+        java.util.List<Identity.Friend> friends=Identity.friends(store);
+        if(friends.isEmpty()){
+            toast("还没有好友。先在「互联 → 身份与好友互联」扫码加好友，再分享技能。");
+            return;
+        }
+        String[] labels=new String[friends.size()];
+        for(int i=0;i<friends.size();i++) labels[i]=friends.get(i).display();
+        new AlertDialog.Builder(this)
+            .setTitle("把技能「"+si.name+"」分享给谁？")
+            .setItems(labels,(d,w)->{
+                final Identity.Friend f=friends.get(w);
+                LinearLayout form=new LinearLayout(this);
+                form.setOrientation(LinearLayout.VERTICAL);
+                form.setPadding(dp(20),dp(10),dp(20),dp(4));
+                form.addView(tv("发给："+f.display()+"\n技能："+si.name+"（"+ClawHub.originLabel(si)+"）\n"
+                    +si.desc+"\n\n技能包只含技能文本，不含 Key/私钥/记忆/配置；"
+                    +"对方预览并批准后才会导入启用，不批准不生效。",14,TEXT,false));
+                final EditText lanIp=input("同一 WiFi 局域网直发：对方地址（可空，空走跨网中继）",false);
+                form.addView(lanIp,lp(-1,-2,10));
+                final EditText lanCode=input("对方局域网配对码（局域网直发时填）",false);
+                form.addView(lanCode,lp(-1,-2,8));
+                new AlertDialog.Builder(this)
+                    .setTitle("确认分享技能？")
+                    .setView(form)
+                    .setPositiveButton("确认发送",(d2,w2)->{
+                        final String ip=lanIp.getText().toString().trim();
+                        final String code=lanCode.getText().toString().trim();
+                        io.execute(()->{
+                            String r;
+                            java.util.List<ClawHub.SkillItem> one=
+                                java.util.Collections.singletonList(si);
+                            if(!ip.isEmpty())
+                                r=SkillShare.sendLan(this,store,f,ip,code,"skill_offer",
+                                    SkillShare.offerBody(one,null));
+                            else r=SkillShare.sendOffer(this,store,f,one,null);
+                            final String fr=r;
+                            runOnUiThread(()->toast(fr));
+                        });
+                    })
+                    .setNegativeButton("取消",null).show();
+            })
+            .setNegativeButton("取消",null).show();
+    }
+    /** B 主动索取：请求发给 A，A 批准选技能发出后，B 还要再批准导入。 */
+    void requestSkillDialog(final Identity.Friend f){
+        confirm("向 "+f.display()+" 请求技能？",
+            "会告诉对方：我想拥有你的小白的能力。对方批准并选好技能发来后，"
+            +"你还要在「待批准区」预览批准，才能导入启用。对方不批准，你什么也拿不到。",
+            ()->io.execute(()->{
+                String r=SkillShare.sendRequest(this,store,f);
+                runOnUiThread(()->toast(r));
+            }));
+    }
+    /** A 收到索取：多选自己的本机技能批准分享，或拒绝。 */
+    void approveRequestDialog(final SkillShare.Request req){
+        java.util.List<ClawHub.SkillItem> mine=new java.util.ArrayList<>();
+        for(ClawHub.SkillItem si:ClawHub.skills(store)) if(!si.builtin) mine.add(si);
+        Identity.Friend target=null;
+        for(Identity.Friend f:Identity.friends(store)) if(f.pub.equals(req.fromPub)) target=f;
+        if(target==null){ toast("对方已不在好友列表里，先重新加好友。"); return; }
+        final Identity.Friend to=target;
+        if(mine.isEmpty()){
+            toast("你还没有本机技能可分享。先在「设置 → 更新与自我进化」进化一个技能。");
+            return;
+        }
+        String[] labels=new String[mine.size()];
+        boolean[] checked=new boolean[mine.size()];
+        for(int i=0;i<mine.size();i++){
+            labels[i]=mine.get(i).name+"（"+ClawHub.originLabel(mine.get(i))+"）";
+            checked[i]=true;
+        }
+        new AlertDialog.Builder(this)
+            .setTitle("分享哪些技能给 "+to.display()+"？")
+            .setMultiChoiceItems(labels,checked,(d,w,isChecked)->checked[w]=isChecked)
+            .setPositiveButton("批准分享",(d,w)->{
+                java.util.List<ClawHub.SkillItem> sel=new java.util.ArrayList<>();
+                for(int i=0;i<mine.size();i++) if(checked[i]) sel.add(mine.get(i));
+                if(sel.isEmpty()){ toast("至少选一个技能，或点拒绝。"); return; }
+                confirm("确认分享给 "+to.display()+"？",
+                    "分享 "+sel.size()+" 个技能（只含技能文本，不含 Key/私钥/记忆/配置）。"
+                    +"对方预览批准后才导入启用。",
+                    ()->io.execute(()->{
+                        String r=SkillShare.sendOffer(this,store,to,sel,req.id);
+                        SkillShare.consumeRequest(store,req.id,to.display(),sel.size());
+                        runOnUiThread(()->{ toast(r); showIdentityConnect(); });
+                    }));
+            })
+            .setNegativeButton("拒绝",(d,w)->{
+                toast(SkillShare.rejectRequest(store,req.id));
+                showIdentityConnect();
+            }).show();
+    }
+    /** 待批准区：收到的技能分享（预览+批准/拒绝）与技能请求（选技能批准/拒绝）。 */
+    void skillPendingSection(LinearLayout col){
+        java.util.List<SkillShare.Offer> offers=SkillShare.offers(store);
+        java.util.List<SkillShare.Request> reqs=SkillShare.requests(store);
+        col.addView(tv("技能分享待批准区（双批准）",17,TEXT,true),lp(-1,-2,24));
+        col.addView(tv("好友分享来的技能、好友向你索取技能的请求都先停在这里，"
+            +"你批准了才生效；不批准，你的小白和对方都不会有任何变化。",13,SUB,false),lp(-1,-2,6));
+        if(offers.isEmpty()&&reqs.isEmpty()){
+            col.addView(tv("现在没有待批准的技能分享或请求。",14,SUB,false),lp(-1,-2,8));
+            return;
+        }
+        for(final SkillShare.Offer of:offers){
+            LinearLayout card=subCard(col);
+            card.addView(tv("📩 "+of.fromLabel+" 分享了 "+of.skills.size()+" 个技能给你",
+                15,TEXT,true));
+            for(ClawHub.SkillItem s:of.skills){
+                String body=s.body==null?"":s.body.trim();
+                card.addView(tv("· "+s.name+"："+s.desc
+                    +(body.isEmpty()?"":"\n"+body.substring(0,Math.min(300,body.length()))
+                        +(body.length()>300?"…":"")),13,SUB,false),lp(-1,-2,8));
+            }
+            Button ok=btn("批准导入并启用（来自 "+of.fromLabel+"）",PRIMARY,ON_PRIMARY);
+            ok.setOnClickListener(v->confirm("批准导入这些技能？",
+                "导入后标注「来自好友 "+of.fromLabel+"」并启用，之后可逐个停用或删除。",
+                ()->{ toast(SkillShare.approveOffer(store,of.id)); showIdentityConnect(); }));
+            card.addView(ok,lp(-1,-2,10));
+            Button no=btn("拒绝，丢弃这份分享",CARD,0xFFE5484D);
+            no.setOnClickListener(v->{ toast(SkillShare.rejectOffer(store,of.id));
+                showIdentityConnect(); });
+            card.addView(no,lp(-1,-2,10));
+        }
+        for(final SkillShare.Request req:reqs){
+            LinearLayout card=subCard(col);
+            card.addView(tv("🙋 "+req.fromLabel+" 想拥有你的小白的能力",15,TEXT,true));
+            card.addView(tv((req.note==null||req.note.isEmpty()
+                ?"请求你分享技能。":req.note)
+                +"\n你批准并选好技能发过去后，对方还要再批准导入；你不批准，对方什么也拿不到。",
+                13,SUB,false),lp(-1,-2,8));
+            Button ok=btn("选择技能批准分享给 "+req.fromLabel,PRIMARY,ON_PRIMARY);
+            ok.setOnClickListener(v->approveRequestDialog(req));
+            card.addView(ok,lp(-1,-2,10));
+            Button no=btn("拒绝这个请求",CARD,0xFFE5484D);
+            no.setOnClickListener(v->{ toast(SkillShare.rejectRequest(store,req.id));
+                showIdentityConnect(); });
+            card.addView(no,lp(-1,-2,10));
+        }
+    }
+    /** v0.7.30 身份与互联整合进底部「小白互联功能」页（主人指令），设置里不再重复。 */
+    void showIdentityConnect(){
+        inSettingsSub=false;
+        LinearLayout col=new LinearLayout(this);
+        identitySection(col);
+        setPage("connect",shell("身份与好友互联",page(col),"connect"));
+    }
+    void identitySection(LinearLayout col){
+        col.addView(tv("每只小白都有自己的公私钥身份：私钥只存这台手机、永不上传，公钥指纹就是唯一 ID。加好友只用扫码，不绑手机号/微信号。",14,SUB,false),lp(-1,-2,2));
+        LinearLayout card=subCard(col);
+        card.addView(tv(Identity.myName(store)+"  ·  "+Identity.myId(store)+" "+Identity.tail(Identity.pubHex(store)),17,TEXT,true));
+        card.addView(tv("形象："+XiaobaiView.skinLabel(XiaobaiView.skin(this))+"（换形象在设置→外观，名片会带上）",13,SUB,false),lp(-1,-2,6));
+        ImageView qr=new ImageView(this);
+        qr.setImageBitmap(qrBitmap(Identity.cardPayload(this,store),dp(220)));
+        LinearLayout.LayoutParams qlp=new LinearLayout.LayoutParams(dp(220),dp(220));
+        qlp.gravity=Gravity.CENTER_HORIZONTAL; qlp.topMargin=dp(10);
+        card.addView(qr,qlp);
+        card.addView(tv("让对方小白扫这个码加你。码里只有公钥+昵称+形象+中继地址，没有私钥、没有手机号。",13,SUB,false),lp(-1,-2,8));
+        Button shareCard=btn("分享名片给微信 / QQ 好友",PRIMARY,ON_PRIMARY);
+        shareCard.setOnClickListener(v->shareCardDialog());
+        card.addView(shareCard,lp(-1,-2,12));
+        EditText nameIn=input("给自己的小白起名，如「主人的小白」",false);
+        nameIn.setText(Identity.myName(store));
+        card.addView(nameIn,lp(-1,-2,10));
+        Button saveName=btn("保存名字（随名片带给对方）",CARD,TEXT);
+        saveName.setOnClickListener(v->{ Identity.setMyName(store,nameIn.getText().toString());
+            toast("名字保存好啦"); showIdentityConnect(); });
+        card.addView(saveName,lp(-1,-2,10));
+        Button scan=btn("扫一扫加好友",PRIMARY,ON_PRIMARY);
+        scan.setOnClickListener(v->{
+            if(Build.VERSION.SDK_INT>=23&&checkSelfPermission(Manifest.permission.CAMERA)
+                    !=PackageManager.PERMISSION_GRANTED){
+                requestPermissions(new String[]{Manifest.permission.CAMERA},728);
+                toast("先允许相机权限，再点扫一扫"); return;
+            }
+            startActivityForResult(new Intent(this,ScanActivity.class),7281);
+        });
+        col.addView(scan,lp(-1,-2,16));
+
+        skillPendingSection(col);
+        broadcastHistorySection(col);
+
+        col.addView(tv("好友（备注名 + 头像色圈 + ID尾号区分）",17,TEXT,true),lp(-1,-2,24));
+        List<Identity.Friend> friends=Identity.friends(store);
+        if(friends.isEmpty())
+            col.addView(tv("还没有好友。扫对方的码，或让对方扫你的码。",14,SUB,false),lp(-1,-2,8));
+        for(final Identity.Friend f:friends){
+            LinearLayout fc=subCard(col);
+            LinearLayout head=new LinearLayout(this); head.setGravity(Gravity.CENTER_VERTICAL);
+            ImageView av=new ImageView(this);
+            av.setImageBitmap(Identity.friendAvatar(this,f,dp(52)));
+            head.addView(av,new LinearLayout.LayoutParams(dp(52),dp(52)));
+            TextView ft=tv(f.display()+"\n"+XiaobaiView.skinLabel(f.skin)+"形象 · 昵称 "+f.name,15,TEXT,true);
+            LinearLayout.LayoutParams flp=new LinearLayout.LayoutParams(0,-2,1); flp.leftMargin=dp(12);
+            head.addView(ft,flp);
+            fc.addView(head);
+            EditText remark=input("备注名，如「老张的小白」",false);
+            remark.setText(f.remark==null?"":f.remark);
+            fc.addView(remark,lp(-1,-2,10));
+            Button saveRemark=btn("保存备注名",CARD,TEXT);
+            saveRemark.setOnClickListener(v->{ Identity.setRemark(store,f.pub,remark.getText().toString());
+                toast("备注保存好啦"); showIdentityConnect(); });
+            fc.addView(saveRemark,lp(-1,-2,10));
+            EditText msg=input("要发的话 / 请对方办的事",false);
+            fc.addView(msg,lp(-1,-2,10));
+            Button sendMsg=btn("发消息给 "+f.display(),CARD,TEXT);
+            sendMsg.setOnClickListener(v->{
+                String text=msg.getText().toString().trim();
+                if(text.isEmpty()){ toast("先写要发的话"); return; }
+                confirm("发给："+f.display()+"？","内容："+text,()->
+                    io.execute(()->{ String r=Relay.send(this,store,f,"msg",text);
+                        runOnUiThread(()->toast(r)); }));
+            });
+            fc.addView(sendMsg,lp(-1,-2,10));
+            Button sendTask=btn("请 "+f.display()+" 办事（对方批准后执行）",CARD,TEXT);
+            sendTask.setOnClickListener(v->{
+                String text=msg.getText().toString().trim();
+                if(text.isEmpty()){ toast("先写要办的事"); return; }
+                confirm("发给："+f.display()+"？","请对方办："+text,()->
+                    io.execute(()->{ String r=Relay.send(this,store,f,"task",text);
+                        runOnUiThread(()->toast(r)); }));
+            });
+            fc.addView(sendTask,lp(-1,-2,10));
+            Button sendFile=btn("发最近生成的文件给 "+f.display()+"（256KB内）",CARD,TEXT);
+            sendFile.setOnClickListener(v->{
+                File dir=new File(getFilesDir(),"files");
+                File[] fs=dir.listFiles(); File latest=null;
+                if(fs!=null) for(File x:fs) if(x.isFile()&&!x.getName().endsWith(".part")
+                        &&(latest==null||x.lastModified()>latest.lastModified())) latest=x;
+                if(latest==null){ toast("还没有生成过文件，先让小白生成一个"); return; }
+                final File lf=latest;
+                confirm("发给："+f.display()+"？","文件："+lf.getName()+"（"+Math.max(1,lf.length()/1024)+"KB）",()->
+                    io.execute(()->{ String r=Relay.sendFile(this,store,f,lf);
+                        runOnUiThread(()->toast(r)); }));
+            });
+            fc.addView(sendFile,lp(-1,-2,10));
+            Button reqSkill=btn("请求 "+f.display()+" 的技能（我想拥有它的能力）",CARD,TEXT);
+            reqSkill.setOnClickListener(v->requestSkillDialog(f));
+            fc.addView(reqSkill,lp(-1,-2,10));
+            Button del=btn("删除好友 "+f.display(),CARD,0xFFE5484D);
+            del.setOnClickListener(v->confirm("删除好友？",f.display(),()->{
+                Identity.removeFriend(store,f.pub); showIdentityConnect(); }));
+            fc.addView(del,lp(-1,-2,10));
+        }
+
+        col.addView(tv("跨网互联（免费公共中继）",17,TEXT,true),lp(-1,-2,24));
+        col.addView(tv("消息经免费公共 MQTT 中继转发并签名验真；公共中继无 SLA，可能延迟/丢消息，正文对中继可见（未加密），大文件和敏感内容用局域网互联。当前中继："+Identity.relay(store),14,SUB,false),lp(-1,-2,6));
+        Button relayOn=btn("开启跨网互联",CARD,TEXT);
+        relayOn.setOnClickListener(v->toast(Relay.startListen(this,store)));
+        col.addView(relayOn,lp(-1,-2,10));
+        Button relayOff=btn("关闭跨网互联",CARD,TEXT);
+        relayOff.setOnClickListener(v->toast(Relay.stopListen(store)));
+        col.addView(relayOff,lp(-1,-2,10));
+        String pending=store.prefs.getString("relay_pending_task","");
+        if(!pending.isEmpty()){
+            col.addView(tv("待批准的远程任务：\n"+pending,14,TEXT,false),lp(-1,-2,10));
+            Button approve=btn("批准执行这个任务",PRIMARY,ON_PRIMARY);
+            col.addView(tv("批准前须知：远程任务不能触发自我进化——对方不能给你的小白加技能、"
+                +"改记忆或配置，这类动作只能由你当面指令。",13,SUB,false),lp(-1,-2,6));
+            approve.setOnClickListener(v->{
+                String[] parts=pending.split("\n",2);
+                String task=parts.length>1?parts[1]:pending;
+                store.prefs.edit().remove("relay_pending_task").apply();
+                // v0.7.33 隔离：进化类远程任务直接拒绝，不进执行
+                if(task.matches("(?s).*(给自己加个技能|自我进化|导入技能|skill_manage|import_skill).*")){
+                    store.addAudit("远程任务隔离","拒绝进化类远程任务",task.length()>60?task.substring(0,60):task);
+                    toast("已拒绝：自我进化只能由你当面指令，好友的远程任务不能给你的小白加技能。");
+                    showIdentityConnect(); return;
+                }
+                io.execute(()->{
+                    String r;
+                    Tools.remoteTaskMode=true;
+                    try{
+                        Tools.Call c=Tools.parseCall(task);
+                        r=c!=null?Tools.execute(this,store,c)
+                            :AgentPlus.subAgents(this,store,task);
+                    }catch(Exception e){ r="执行失败："+e.getMessage(); }
+                    finally{ Tools.remoteTaskMode=false; }
+                    final String fr=r;
+                    store.addAudit("远程任务","已批准执行","完成");
+                    runOnUiThread(()->{ toast(fr.length()>80?fr.substring(0,80)+"…":fr); showIdentityConnect(); });
+                });
+            });
+            col.addView(approve,lp(-1,-2,10));
+            Button reject=btn("拒绝这个任务",CARD,TEXT);
+            reject.setOnClickListener(v->{ store.prefs.edit().remove("relay_pending_task").apply();
+                store.addAudit("远程任务","已拒绝","完成"); showIdentityConnect(); });
+            col.addView(reject,lp(-1,-2,10));
+        }
+        col.addView(tv(Relay.inbox(store),13,SUB,false),lp(-1,-2,10));
+
+        col.addView(tv("备份与恢复（换机/卸载重装前必做）",15,TEXT,true),lp(-1,-2,16));
+        col.addView(tv("备份含模型 Key、记忆、好友、身份私钥和仅本机的进化技能，仅供自己恢复。"
+            +"私钥丢了这个小白的身份就没了，备份文件请自己保管好，不要发给别人；"
+            +"导入别人的备份时，带来的技能默认不启用，逐个确认后才开。",13,SUB,false),lp(-1,-2,6));
+        Button expBk=btn("导出备份文件",CARD,TEXT);
+        expBk.setOnClickListener(v->confirm("导出备份？",
+            "备份文件含模型 Key 和身份私钥，谁拿到谁就能冒充你的小白。只存自己手里，不要发给别人。",
+            ()->exportBackup()));
+        col.addView(expBk,lp(-1,-2,10));
+        EditText impIn=input("导入备份：把备份文件内容粘贴到这里",true);
+        col.addView(impIn,lp(-1,-2,10));
+        Button impBk=btn("导入备份恢复",CARD,TEXT);
+        impBk.setOnClickListener(v->{
+            String t=impIn.getText().toString().trim();
+            if(t.isEmpty()){ toast("先粘贴备份文件内容"); return; }
+            boolean foreign=Backup.isForeign(store,t);
+            int sk=Backup.skillsInBackup(t);
+            confirm("导入备份？","会用备份覆盖当前 Key、记忆、好友和身份。"
+                +(foreign?"\n\n⚠️ 这份备份看起来是别人的小白的"
+                    +(sk>0?"，里面带 "+sk+" 个对方的技能":"")
+                    +"。导入后这些技能默认全部不启用，你逐个确认后才开，不会悄悄改变你的小白。":"")
+                +"\n确定恢复？",()->{
+                try{
+                    int n=Backup.importText(store,t);
+                    int off=foreign?ClawHub.disableAllCustomSkills(store):0;
+                    store.addAudit("备份恢复","导入 "+n+" 项"+(foreign?"（他人备份，技能已默认停用 "+off+" 个）":""),"完成");
+                    toast("已恢复 "+n+" 项，重启小白后全部生效"
+                        +(off>0?"；带来的 "+off+" 个技能默认未启用，在「更新与自我进化」里逐个确认再开":""));
+                    showIdentityConnect();
+                }catch(Exception e){ toast("导入失败："+e.getMessage()); }
+            });
+        });
+        col.addView(impBk,lp(-1,-2,12));
+        col.addView(tv("局域网互联（同一 WiFi）",17,TEXT,true),lp(-1,-2,24));
+        col.addView(tv("同一 WiFi 下小白之间/与电脑版互发消息、传文件、共享任务，配对码确认。本机地址："+AgentPlus.localIp()+":"+AgentPlus.LAN_PORT+"，配对码："+AgentPlus.pairCode(store),14,SUB,false),lp(-1,-2,6));
+        Button lanOn=btn("开启局域网互联",CARD,TEXT);
+        lanOn.setOnClickListener(v->toast(AgentPlus.startLan(this,store)));
+        col.addView(lanOn,lp(-1,-2,10));
+        Button lanOff=btn("关闭局域网互联",CARD,TEXT);
+        lanOff.setOnClickListener(v->toast(AgentPlus.stopLan(store)));
+        col.addView(lanOff,lp(-1,-2,10));
+        final TextView lanResult=tv("",13,SUB,false);
+        Button lanFind=btn("发现同网小白",CARD,TEXT);
+        lanFind.setOnClickListener(v->{ lanFind.setEnabled(false); lanFind.setText("正在发现…");
+            io.execute(()->{ String r=AgentPlus.lanDiscover();
+                runOnUiThread(()->{ lanFind.setEnabled(true); lanFind.setText("发现同网小白");
+                    lanResult.setText(r); }); }); });
+        col.addView(lanFind,lp(-1,-2,10));
+        col.addView(lanResult,lp(-1,-2,10));
+        EditText peerIp=input("对方地址，如 192.168.1.20",false);
+        col.addView(peerIp,lp(-1,-2,10));
+        EditText peerCode=input("对方配对码（6位）",false);
+        col.addView(peerCode,lp(-1,-2,10));
+        EditText peerMsg=input("要发的话 / 共享任务",false);
+        col.addView(peerMsg,lp(-1,-2,10));
+        Button lanSend=btn("发送到对方小白（发送前请确认）",PRIMARY,ON_PRIMARY);
+        lanSend.setOnClickListener(v->{
+            String msg=peerMsg.getText().toString().trim();
+            if(msg.isEmpty()){ toast("先写要发的话"); return; }
+            confirm("发送到对方小白？","地址 "+peerIp.getText().toString().trim()+"\n内容："+msg,()->
+                io.execute(()->{ String r=AgentPlus.lanSend(peerIp.getText().toString(),
+                    peerCode.getText().toString().trim(),msg);
+                    runOnUiThread(()->{ lanResult.setText(r); toast(r); }); }));
+        });
+        col.addView(lanSend,lp(-1,-2,12));
+        col.addView(tv(AgentPlus.lanInbox(store),13,SUB,false),lp(-1,-2,10));
+    }
+    /** v0.7.31 官网扫描状态一行：上次扫描时间 + 官网最新版本。 */
+    String siteScanStatusText(){
+        long last=store.prefs.getLong("site_scan_last",0);
+        String latest=store.prefs.getString("site_latest","");
+        String when=last==0?"还没扫描过"
+            :new java.text.SimpleDateFormat("MM月dd日 HH:mm",java.util.Locale.CHINA)
+                .format(new java.util.Date(last));
+        return "上次扫描："+when+"；官网最新："+(latest.isEmpty()?"未知":"v"+latest)
+            +"；当前已装：v"+Updater.CURRENT+"。";
+    }
+    /** v0.7.31 发现官网新版的提醒卡片：立即更新/稍后提醒（隔天）/忽略此版本。 */
+    void showSiteUpdateBanner(Updater.Info site){
+        String msg="官网已更新到 v"+site.tag+"，你装的是 v"+Updater.CURRENT+"。"
+            +(site.notes==null||site.notes.isEmpty()?"":"\n\n"+site.notes)
+            +"\n\n点「立即更新」下载安装包（下载后系统安装界面需要你点确认，安卓不允许静默安装）。";
+        new AlertDialog.Builder(this)
+            .setTitle("小白有新版 v"+site.tag)
+            .setMessage(msg)
+            .setPositiveButton("立即更新",(d,w)->startSiteUpdate(site))
+            .setNeutralButton("稍后提醒",(d,w)->store.prefs.edit()
+                .putLong("site_snooze_until",System.currentTimeMillis()+24L*3600*1000).apply())
+            .setNegativeButton("忽略此版本",(d,w)->store.prefs.edit()
+                .putString("site_ignored_version",site.tag).apply())
+            .show();
+    }
+    /** v0.7.31 从官网链接下载更新；官网链接失败兜底 GitHub Release；预检后拉起安装。 */
+    void startSiteUpdate(Updater.Info site){
+        toast("开始下载小白 v"+site.tag+"…");
+        io.execute(()->{
+            try{
+                File apk;
+                try{
+                    apk=Updater.download(this,site,(pct,msg)->
+                        runOnUiThread(()->toast(msg)));
+                }catch(Exception e1){
+                    Updater.Info gh=Updater.check();
+                    if(gh.url==null||gh.url.isEmpty()) throw e1;
+                    apk=Updater.download(this,gh,(pct,msg)->
+                        runOnUiThread(()->toast(msg)));
+                }
+                final File apkF=apk;
+                String sha=Updater.sha256(apkF);
+                store.addAudit("官网更新","下载 v"+site.tag,"SHA256 "+sha.substring(0,16)+"…");
+                String block=Updater.precheck(this,apkF);
+                runOnUiThread(()->{
+                    if(block!=null){
+                        confirm("不能直接覆盖安装",block
+                            +"\n\n点确定先导出备份文件（保管好，含 Key 和身份私钥），"
+                            +"导出后请卸载旧版再装新版，装好在「互联 → 身份与好友互联」导入备份。",
+                            ()->exportBackup());
+                        return;
+                    }
+                    toast("下载完成，签名一致，可以覆盖安装。正在打开系统安装界面，请点确认。");
+                    Updater.install(this,apkF);
+                });
+            }catch(Exception e){
+                runOnUiThread(()->toast("更新失败："+e.getMessage()));
+            }
+        });
+    }
+    /** v0.7.30 更新与自我进化移到设置二级菜单（主人指令）。 */
+    void showUpdateEvolve(){
+        inSettingsSub=true;
+        LinearLayout col=new LinearLayout(this);
+
+        col.addView(tv("自主更新与自我进化",17,TEXT,true),lp(-1,-2,24));
+        col.addView(tv("当前版本 v"+Updater.CURRENT+"。小白能自己查 GitHub 最新版、下载安装包，但安卓不允许静默安装，最后一步必须你点确认。手机上不能自己重新编译改本体；技能层自进化即时生效（说「给自己加个技能：…」），本体升级走更新通道。",14,SUB,false),lp(-1,-2,6));
+        CheckBox autoUp=new CheckBox(this);
+        autoUp.setText("启动时自动检查更新"); autoUp.setTextColor(TEXT); autoUp.setTextSize(15);
+        autoUp.setChecked(store.prefs.getBoolean("auto_update_check",true));
+        autoUp.setOnCheckedChangeListener((b,checked)->
+            store.prefs.edit().putBoolean("auto_update_check",checked).apply());
+        col.addView(autoUp,lp(-1,-2,10));
+        final TextView upStatus=tv("",13,SUB,false);
+        Button checkUp=btn("检查更新",CARD,TEXT);
+        checkUp.setOnClickListener(v->{ checkUp.setEnabled(false); upStatus.setText("正在查最新版…");
+            io.execute(()->{
+                try{
+                    Updater.Info info=Updater.check();
+                    runOnUiThread(()->{ checkUp.setEnabled(true);
+                        if(!info.newer){ upStatus.setText("已经是最新版 v"+Updater.CURRENT+"（线上最新 v"+info.tag+"）。"); return; }
+                        upStatus.setText("有新版 v"+info.tag+"（"+(info.size/1048576)+"MB）\n"
+                            +(info.notes==null?"":info.notes.substring(0,Math.min(500,info.notes.length()))));
+                        confirm("下载并更新到 v"+info.tag+"？",
+                            "安装包 "+info.name+"（"+(info.size/1048576)+"MB）。下载后拉起系统安装界面，需要你点确认（安卓不允许静默安装）。",
+                            ()->io.execute(()->{
+                                try{
+                                    File apk=Updater.download(this,info,(pct,msg)->
+                                        runOnUiThread(()->upStatus.setText(msg)));
+                                    String sha=Updater.sha256(apk);
+                                    store.addAudit("自主更新","下载 v"+info.tag,"SHA256 "+sha.substring(0,16)+"…");
+                                    String block=Updater.precheck(this,apk);
+                                    runOnUiThread(()->{
+                                        if(block!=null){
+                                            upStatus.setText("下载完成，SHA256："+sha+"\n"+block);
+                                            confirm("不能直接覆盖安装",block
+                                                +"\n\n点确定先导出备份文件（保管好，含 Key 和身份私钥），"
+                                                +"导出后请卸载旧版再装新版，装好在「互联 → 身份与好友互联」导入备份。",
+                                                ()->exportBackup());
+                                            return;
+                                        }
+                                        upStatus.setText("下载完成，SHA256："+sha
+                                            +"\n签名与已装版一致，可以覆盖安装。正在打开系统安装界面，请点确认。");
+                                        Updater.install(this,apk); });
+                                }catch(Exception e){
+                                    runOnUiThread(()->upStatus.setText("更新失败："+e.getMessage()));
+                                }
+                            }));
+                    });
+                }catch(Exception e){
+                    runOnUiThread(()->{ checkUp.setEnabled(true); upStatus.setText(e.getMessage()); });
+                }
+            }); });
+        col.addView(checkUp,lp(-1,-2,10));
+        col.addView(upStatus,lp(-1,-2,10));
+        // v0.7.31 官网扫描区：开关/上次扫描/官网最新/手动扫描
+        col.addView(tv("官网扫描更新",15,TEXT,true),lp(-1,-2,16));
+        col.addView(tv("小白自己去官网看最新安装包，官网版本比已装的新才提醒你更新；"
+            +"只看官网页面不下包，确认更新才下载。也可以说「检查官网更新」。",13,SUB,false),lp(-1,-2,6));
+        CheckBox siteScan=new CheckBox(this);
+        siteScan.setText("每天自动扫描官网（启动时）"); siteScan.setTextColor(TEXT); siteScan.setTextSize(15);
+        siteScan.setChecked(store.prefs.getBoolean("site_scan_on",true));
+        siteScan.setOnCheckedChangeListener((b,checked)->
+            store.prefs.edit().putBoolean("site_scan_on",checked).apply());
+        col.addView(siteScan,lp(-1,-2,8));
+        final TextView siteStatus=tv(siteScanStatusText(),13,SUB,false);
+        Button scanSiteBtn=btn("扫描官网",CARD,TEXT);
+        scanSiteBtn.setOnClickListener(v->{ scanSiteBtn.setEnabled(false);
+            siteStatus.setText("正在扫描官网…");
+            io.execute(()->{
+                try{
+                    Updater.Info site=Updater.scanSite();
+                    store.prefs.edit().putLong("site_scan_last",System.currentTimeMillis())
+                        .putString("site_latest",site==null?"":site.tag).apply();
+                    runOnUiThread(()->{ scanSiteBtn.setEnabled(true);
+                        if(site==null){ siteStatus.setText("这次没扫到官网安装包信息（没网或页面改版），稍后再试。\n"+siteScanStatusText()); return; }
+                        if(!site.newer){ siteStatus.setText("官网最新 v"+site.tag+"，你装的是 v"+Updater.CURRENT+"，已经是最新，不用更新。\n"+siteScanStatusText()); return; }
+                        siteStatus.setText("官网有新版 v"+site.tag+"（当前 v"+Updater.CURRENT+"）"
+                            +(site.notes==null||site.notes.isEmpty()?"":"\n"+site.notes));
+                        showSiteUpdateBanner(site);
+                    });
+                }catch(Exception e){
+                    runOnUiThread(()->{ scanSiteBtn.setEnabled(true);
+                        siteStatus.setText("扫描官网失败（"+e.getMessage()+"），检查网络后重试。"); });
+                }
+            }); });
+        col.addView(scanSiteBtn,lp(-1,-2,10));
+        col.addView(siteStatus,lp(-1,-2,10));
+        col.addView(tv("自我进化（仅本机）",15,TEXT,true),lp(-1,-2,16));
+        col.addView(tv("自我进化只改变你自己的小白，存在这台手机上，不会自动影响其他用户，也不会上传。"
+            +"好友的远程任务不能触发进化；分享名片、发文件、共享任务都不携带进化技能。"
+            +"进化只能由你当面指令（在下面输入，或说「给自己加个技能：…」）。"
+            +"想把技能分享给好友、或想要好友的技能，走双批准：你在技能清单点「分享」，"
+            +"对方预览批准才导入；好友向你索取，你批准选技能才发出，对方还要再批准导入。"
+            +"也可以说「我要老张的小白的技能」向好友索取。",13,SUB,false),lp(-1,-2,6));
+        EditText skillIn=input("给自己加个技能：比如「每天提醒我喝水」",false);
+        col.addView(skillIn,lp(-1,-2,10));
+        Button evolve=btn("自我进化：生成并启用这个技能",CARD,TEXT);
+        evolve.setOnClickListener(v->{
+            String want=skillIn.getText().toString().trim();
+            if(want.isEmpty()){ toast("先写想加什么技能"); return; }
+            toast(evolveSkill(want)); });
+        col.addView(evolve,lp(-1,-2,12));
+        // 本机技能逐个停用/启用/删除（回滚），审计日志保留
+        java.util.List<ClawHub.SkillItem> mine=new java.util.ArrayList<>();
+        for(ClawHub.SkillItem si:ClawHub.skills(store)) if(!si.builtin) mine.add(si);
+        col.addView(tv("我的本机技能（仅本机，"+mine.size()+" 个）",15,TEXT,true),lp(-1,-2,16));
+        if(mine.isEmpty())
+            col.addView(tv("还没有进化/导入的技能。在上面输入一句话，或说「给自己加个技能：…」。",13,SUB,false),lp(-1,-2,6));
+        for(final ClawHub.SkillItem si:mine){
+            col.addView(tv((si.enabled?"✅ ":"⏸️ ")+si.name
+                +"（"+ClawHub.originLabel(si)+"）"
+                +"\n"+si.desc,13,TEXT,false),lp(-1,-2,8));
+            Button shareSk=btn("分享「"+si.name+"」给好友（对方批准才生效）",CARD,TEXT);
+            shareSk.setOnClickListener(v->shareSkillDialog(si));
+            col.addView(shareSk,lp(-1,-2,6));
+            Button tg=btn(si.enabled?"停用「"+si.name+"」":"启用「"+si.name+"」",CARD,TEXT);
+            tg.setOnClickListener(v->{ toast(ClawHub.setSkillEnabled(store,si.name,!si.enabled));
+                showUpdateEvolve(); });
+            col.addView(tg,lp(-1,-2,6));
+            Button del=btn("删除「"+si.name+"」",CARD,0xFFE5484D);
+            del.setOnClickListener(v->confirm("删除技能？","「"+si.name+"」会从这台手机上删掉，可重新进化生成。",
+                ()->{ toast(ClawHub.deleteSkill(store,si.name)); showUpdateEvolve(); }));
+            col.addView(del,lp(-1,-2,10));
+        }
+        broadcastSettingsSection(col);
+        setPage("settings",settingsShell("更新与自我进化",col,false));
+    }
+    /** v0.7.36 管理员页：仅导入官方群发私钥后有入口（按钮在官方群发旁），
+     *  未导入完全不显示；这里再守一道，没私钥直接不打开。 */
+    void showAdmin(){
+        if(!Broadcast.hasKey(store)){ toast("这台小白没有导入官方群发私钥，没有管理员页。"); return; }
+        inSettingsSub=true;
+        LinearLayout col=new LinearLayout(this);
+        col.addView(tv("管理员",17,TEXT,true),lp(-1,-2,24));
+        col.addView(tv("这个页面只有导入了官方群发私钥的小白能看到，普通用户看不到入口。"
+            +"下面两组数据实时拉取，拉不到会如实显示失败，不会编数字。",13,SUB,false),lp(-1,-2,6));
+        // 官网下载量（GitHub Release 真实计数）
+        col.addView(tv("官网下载量",15,TEXT,true),lp(-1,-2,20));
+        final TextView dlStatus=tv("正在拉取 GitHub Release 下载计数…",14,TEXT,false);
+        col.addView(dlStatus,lp(-1,-2,8));
+        final String[] dlGood={""};
+        Button dlRefresh=btn("刷新下载量",CARD,TEXT);
+        Runnable loadDownloads=()->{
+            dlRefresh.setEnabled(false);
+            if(dlGood[0].isEmpty()) dlStatus.setText("正在拉取 GitHub Release 下载计数…");
+            io.execute(()->{
+                try{
+                    AdminStats.Downloads d=AdminStats.fetchDownloads();
+                    dlGood[0]=d.text();
+                    runOnUiThread(()->{ dlRefresh.setEnabled(true); dlStatus.setText(dlGood[0]); });
+                }catch(Exception e){
+                    runOnUiThread(()->{ dlRefresh.setEnabled(true);
+                        dlStatus.setText((dlGood[0].isEmpty()?"":dlGood[0]+"\n\n")
+                            +"刷新失败："+e.getMessage()
+                            +"\n数据更新时间："+AdminStats.timeText(System.currentTimeMillis())
+                            +"（本次刷新时间）"
+                            +"\n来源：GitHub Release 资产下载计数 API"); });
+                }
+            });
+        };
+        dlRefresh.setOnClickListener(v->loadDownloads.run());
+        col.addView(dlRefresh,lp(-1,-2,10));
+        // 小白用户数量（匿名报到估算，口径见 AdminStats.Users.text）
+        col.addView(tv("小白用户数量（近 30 天活跃）",15,TEXT,true),lp(-1,-2,20));
+        col.addView(tv("口径：每台机器首次启动自动匿名报到（无开关、无用户按钮），"
+            +"同一机器标识只计一次，周期心跳同标识去重；重装/清数据生成新标识会多计，"
+            +"详见下方估算误差。",13,SUB,false),lp(-1,-2,6));
+        final TextView userStatus=tv(AdminStats.localUsers(store).text()
+            +"\n\n正在向公共中继收集最新心跳（约 9 秒）…",14,TEXT,false);
+        col.addView(userStatus,lp(-1,-2,8));
+        Button userRefresh=btn("刷新用户数量",CARD,TEXT);
+        Runnable loadUsers=()->{
+            userRefresh.setEnabled(false);
+            io.execute(()->{
+                AdminStats.Users u=AdminStats.collectUsers(store);
+                runOnUiThread(()->{ userRefresh.setEnabled(true);
+                    userStatus.setText(u.text()); });
+            });
+        };
+        userRefresh.setOnClickListener(v->{
+            userStatus.setText(AdminStats.localUsers(store).text()
+                +"\n\n正在向公共中继收集最新心跳（约 9 秒）…");
+            loadUsers.run(); });
+        col.addView(userRefresh,lp(-1,-2,10));
+        Button backBtn=btn("返回更新与自我进化",CARD,TEXT);
+        backBtn.setOnClickListener(v->showUpdateEvolve());
+        col.addView(backBtn,lp(-1,-2,16));
+        setPage("settings",settingsShell("管理员",col,false));
+        loadDownloads.run();
+        loadUsers.run();
+    }
+    /** v0.7.35 官方公告：接收开关（默认开）+ 群发入口（导入私钥才解锁，防冒充靠签名验真）。 */
+    void broadcastSettingsSection(LinearLayout col){
+        col.addView(tv("官方公告",15,TEXT,true),lp(-1,-2,24));
+        col.addView(tv("小白作者可群发官方公告（如新版本介绍）给所有用户。公告带官方签名，"
+            +"你的小白只认官方公钥验签，冒充的公告会被直接丢弃。群发只发公告，"
+            +"不收集你的信息。公共中继无保障，公告可能延迟；重要更新还有官网扫描提醒兜底。"
+            +"公告历史在「互联 → 身份与好友互联」和「动态」里看。",13,SUB,false),lp(-1,-2,6));
+        CheckBox bcastOn=new CheckBox(this);
+        bcastOn.setText("接收官方公告"); bcastOn.setTextColor(TEXT); bcastOn.setTextSize(15);
+        bcastOn.setChecked(Broadcast.receiveOn(store));
+        bcastOn.setOnCheckedChangeListener((b,checked)->{
+            store.prefs.edit().putBoolean("broadcast_on",checked).apply();
+            toast(checked?Broadcast.startListen(this,store):Broadcast.stopListen()); });
+        col.addView(bcastOn,lp(-1,-2,8));
+        if(!Broadcast.hasKey(store)){
+            // 普通用户到此为止；只有作者本人导入私钥后才出现群发入口
+            col.addView(tv("官方群发（仅作者本人）",15,TEXT,true),lp(-1,-2,16));
+            col.addView(tv("如果你是小白作者，把私钥文件 xiaobai-broadcast-key.txt 的内容粘贴到下面导入，"
+                +"群发入口就会解锁。普通用户不用管这一项，也伪造不了官方公告（没有私钥签名验不过）。",13,SUB,false),lp(-1,-2,6));
+            EditText keyIn=input("粘贴私钥文件内容（只导入你自己的小白，不要发给任何人）",true);
+            col.addView(keyIn,lp(-1,-2,10));
+            Button importKey=btn("导入官方群发私钥",CARD,TEXT);
+            importKey.setOnClickListener(v->{
+                String r=Broadcast.importKey(store,keyIn.getText().toString());
+                keyIn.setText(""); toast(r);
+                if(Broadcast.hasKey(store)){ AdminStats.startCollectListen(store);
+                    showUpdateEvolve(); } });
+            col.addView(importKey,lp(-1,-2,10));
+            return;
+        }
+        col.addView(tv("官方群发（已解锁）",15,TEXT,true),lp(-1,-2,16));
+        col.addView(tv("写好公告点群发，所有装了小白的用户都会收到（离线的下次打开小白收到这一条）。"
+            +"私钥只存在这台手机上，不进备份、不会上传；私钥文件请继续保管好，泄露等于别人能冒充官方。",13,SUB,false),lp(-1,-2,6));
+        // v0.7.36 管理员入口：与官方群发相邻，仅导入私钥后显示（未导入上面就 return 了）
+        Button adminBtn=btn("管理员（用户数量 / 官网下载量）",PRIMARY,ON_PRIMARY);
+        adminBtn.setOnClickListener(v->showAdmin());
+        col.addView(adminBtn,lp(-1,-2,12));
+        EditText bTitle=input("公告标题，如「小白 v0.7.36 发布」",false);
+        col.addView(bTitle,lp(-1,-2,10));
+        EditText bBody=input("公告正文：新版本介绍了什么、提醒大家更新…",true);
+        col.addView(bBody,lp(-1,-2,10));
+        CheckBox bVer=new CheckBox(this);
+        bVer.setText("这是新版本介绍（公告里带「去更新」按钮）");
+        bVer.setTextColor(TEXT); bVer.setTextSize(15);
+        col.addView(bVer,lp(-1,-2,8));
+        EditText bVerIn=input("版本号，如 0.7.36",false);
+        col.addView(bVerIn,lp(-1,-2,10));
+        final TextView bStatus=tv("",13,SUB,false);
+        Button bSend=btn("预览并群发给所有小白用户",PRIMARY,ON_PRIMARY);
+        bSend.setOnClickListener(v->{
+            String title=bTitle.getText().toString().trim();
+            String body=bBody.getText().toString().trim();
+            boolean isVer=bVer.isChecked();
+            String ver=bVerIn.getText().toString().trim();
+            if(title.isEmpty()||body.isEmpty()){ toast("标题和正文都要写"); return; }
+            if(isVer&&ver.isEmpty()){ toast("新版本介绍要填版本号"); return; }
+            confirm("群发预览（发给所有小白用户）",
+                "📢 "+title+"\n\n"+body+(isVer?"\n\n类型：新版本介绍 v"+ver.replaceFirst("^v","")+"（带「去更新」按钮）":"\n\n类型：普通公告")
+                +"\n\n发出后所有用户都会收到，撤不回来。确认群发？",
+                ()->confirm("再确认一次","真的要群发这条官方公告吗？",()->{
+                    bSend.setEnabled(false); bStatus.setText("正在签名群发…");
+                    io.execute(()->{
+                        String r=Broadcast.send(store,title,body,isVer,ver);
+                        runOnUiThread(()->{ bSend.setEnabled(true); bStatus.setText(r); toast(r); });
+                    }); }));
+        });
+        col.addView(bSend,lp(-1,-2,12));
+        col.addView(bStatus,lp(-1,-2,10));
+        Button bRemove=btn("移除这台手机上的群发私钥",CARD,0xFFE5484D);
+        bRemove.setOnClickListener(v->confirm("移除群发私钥？",
+            "移除后这台小白不能再群发，重新导入私钥文件可恢复。私钥文件本身不受影响，请保管好。",
+            ()->{ toast(Broadcast.removeKey(store));
+                AdminStats.stopCollectListen(); showUpdateEvolve(); }));
+        col.addView(bRemove,lp(-1,-2,10));
+    }
+    /** v0.7.35 官方公告历史卡片（互联页）：验签通过的公告，新版本类带「去更新」。 */
+    void broadcastHistorySection(LinearLayout col){
+        java.util.List<Broadcast.Notice> list=Broadcast.history(store);
+        col.addView(tv("官方公告",17,TEXT,true),lp(-1,-2,24));
+        if(list.isEmpty()){
+            col.addView(tv("还没有收到官方公告。作者发布新版本等消息时，公告会到这里并提醒你（设置 → 更新与自我进化里可关接收）。",14,SUB,false),lp(-1,-2,8));
+            return;
+        }
+        for(final Broadcast.Notice n:list){
+            LinearLayout fc=subCard(col);
+            fc.addView(tv("📢 "+n.title,15,TEXT,true),lp(-1,-2,4));
+            fc.addView(tv(n.body+"\n"+n.timeText()+" · 官方签名已验真",13,SUB,false),lp(-1,-2,6));
+            if(n.isVersion()&&Updater.compare(n.version,Updater.CURRENT)>0){
+                Button go=btn("去更新到 v"+n.version,PRIMARY,ON_PRIMARY);
+                go.setOnClickListener(v->showUpdateEvolve());
+                fc.addView(go,lp(-1,-2,10));
+            }
+        }
+    }
+    /** 自我进化：把一句话需求写成 SKILL.md 并启用（即时生效，可停用回滚，审计记录）。 */
+    String evolveSkill(String want){
+        String name=want.length()>14?want.substring(0,14):want;
+        String content="---\nname: "+name+"\ndescription: 主人让小白自我进化的技能："+want+"\n---\n# "+name
+            +"\n当主人提到相关需求时，按这个技能办事："+want
+            +"\n执行时优先用已有工具（提醒/笔记/搜索/文件/子Agent等），办完一两句汇报。\n";
+        String r=ClawHub.importSkill(store,content,"local-evolve",true);
+        store.addAudit("自我进化","新增技能「"+name+"」","已启用，可停用回滚");
+        return r+"\n说「停用技能 "+name+"」可回滚。";
+    }
+    void handleScanResult(int req,int res,Intent data){
+        if(req==7281&&res==RESULT_OK&&data!=null){
+            String payload=data.getStringExtra("payload");
+            Identity.Friend f=Identity.parseCard(payload);
+            if(f==null){ toast("这个码不是小白名片"); return; }
+            final EditText remark=new EditText(this);
+            remark.setHint("给它起个备注名，如「老张的小白」");
+            remark.setText(f.name);
+            new AlertDialog.Builder(this)
+                .setTitle("加好友："+f.name+" "+Identity.tail(f.pub))
+                .setMessage(XiaobaiView.skinLabel(f.skin)+"形象。起个备注名区分它（同名好友靠备注+尾号分）。")
+                .setView(remark)
+                .setPositiveButton("加好友",(d,w)->{
+                    String r=Identity.addFriend(store,f,remark.getText().toString());
+                    toast(r);
+                    // 回发好友请求让对方也知道（对方确认后互发）
+                    io.execute(()->Relay.send(this,store,f,"friend_req","我想加你为好友"));
+                    showIdentityConnect();
+                })
+                .setNegativeButton("取消",null).show();
+        }else if(req==7281&&data!=null&&data.getStringExtra("error")!=null){
+            toast(data.getStringExtra("error"));
+        }
+    }
+
     void showSettingsSub(String id){
         inSettingsSub=true;
         LinearLayout col; String title;
@@ -4030,18 +5127,20 @@ public class MainActivity extends Activity {
                 animBox.setOnCheckedChangeListener((v,checked)->
                     store.prefs.edit().putBoolean("mascot_animate",checked).apply());
                 card.addView(animBox,lp(-1,-2,8));
-                // v0.7.19 形象换装：默认小猫，原小白保留可切换（顶栏/通话/头像同步）
-                boolean catSkin=XiaobaiView.isCatSkin(this);
-                card.addView(tv("形象："+(catSkin?"小猫（默认）":"原小白"),15,TEXT,true),lp(-1,-2,14));
-                Button catBtn=btn(catSkin?"✓ 小猫形象":"换成小猫形象",catSkin?PRIMARY:CARD2,catSkin?ON_PRIMARY:TEXT);
-                catBtn.setOnClickListener(v->{ XiaobaiView.setCatSkin(this,true);
-                    toast("已换成小猫形象"); showSettingsSub("appearance"); });
-                card.addView(catBtn,lp(-1,-2,10));
-                Button xbBtn=btn(!catSkin?"✓ 原小白形象":"换回原小白形象",!catSkin?PRIMARY:CARD2,!catSkin?ON_PRIMARY:TEXT);
-                xbBtn.setOnClickListener(v->{ XiaobaiView.setCatSkin(this,false);
-                    toast("已换回原小白形象"); showSettingsSub("appearance"); });
-                card.addView(xbBtn,lp(-1,-2,8));
-                card.addView(tv("聊天里说「换成小猫」或「换回小白」也能切换。",12,SUB,false),lp(-1,-2,8));
+                // v0.7.36 双默认形象置顶：小胖（默认）/小白猫（第二默认），原小白/小狗/兔子/机器人保留在后
+                // 切换即时生效并记住选择，聊天顶栏/通话大圆/侧边栏/设置预览同步
+                card.addView(tv("形象："+XiaobaiView.skinLabel(XiaobaiView.skin(this))+"（小胖为默认，小白猫为第二默认）",15,TEXT,true),lp(-1,-2,14));
+                String[][] skins={{"xiaopang","小胖形象（默认）"},{"cat","小白猫形象（第二默认）"},
+                    {"xiaobai","原小白形象"},{"dog","小狗形象"},{"rabbit","兔子形象"},{"robot","机器人形象"}};
+                for(String[] sk:skins){
+                    boolean cur=sk[0].equals(XiaobaiView.skin(this));
+                    Button b=btn(cur?"✓ "+sk[1]:"换成"+sk[1],cur?PRIMARY:CARD2,cur?ON_PRIMARY:TEXT);
+                    final String k=sk[0];
+                    b.setOnClickListener(v->{ XiaobaiView.setSkin(this,k);
+                        toast("已换成"+XiaobaiView.skinLabel(k)); showSettingsSub("appearance"); });
+                    card.addView(b,lp(-1,-2,8));
+                }
+                card.addView(tv("聊天里说「变成小胖」「变回小白猫」随时切换（也能换原小白/小狗/兔子/机器人），动作状态对所有形象通用，圆圈背景不动。",12,SUB,false),lp(-1,-2,8));
                 break; }
             case "browser": {
                 title="浏览器"; col=subCol("连接器在应用内打开官方网页，登录会话 Cookie 存在手机本地。");
@@ -4068,6 +5167,38 @@ public class MainActivity extends Activity {
                 col.addView(tv(speaker!=null?speaker.diagnostic():"小白的声音准备中…",
                     13, SUB, false),lp(-1,-2,8));
                 col.addView(buildVoiceCard(),lp(-1,-2,14));
+                LinearLayout vcard=subCard(col);
+                vcard.addView(tv("系统声音（免费，不下载收费语音包）",15,TEXT,true),lp(-1,-2,10));
+                Button cycVoice=btn("换一个系统音色并试听",CARD2,TEXT);
+                cycVoice.setOnClickListener(v->{
+                    if(speaker==null){ toast("声音准备中…"); return; }
+                    java.util.List<String> names=speaker.systemVoiceNames();
+                    if(names.isEmpty()){ toast("手机系统里没找到中文音色，先用上面的声音。"); return; }
+                    String cur=store.prefs.getString("tts_sys_voice","");
+                    int idx=names.indexOf(cur); String next=names.get((idx+1)%names.size());
+                    store.prefs.edit().putString("tts_sys_voice",next).apply();
+                    speaker.applyVoicePrefs();
+                    toast("已换系统音色（共"+names.size()+"个中文音色）");
+                    speaker.speakAsync("你好呀，我是小白，这是刚换的声音。",null);
+                });
+                vcard.addView(cycVoice,lp(-1,-2,10));
+                Button pitchUp=btn("音调高一点并试听",CARD2,TEXT);
+                pitchUp.setOnClickListener(v->{ float nv=Math.min(1.8f,store.prefs.getFloat("tts_pitch",1.15f)+0.15f);
+                    store.prefs.edit().putFloat("tts_pitch",nv).apply();
+                    if(speaker!=null){ speaker.applyVoicePrefs(); speaker.speakAsync("音调调高啦。",null);} });
+                vcard.addView(pitchUp,lp(-1,-2,8));
+                Button pitchDn=btn("音调低一点并试听",CARD2,TEXT);
+                pitchDn.setOnClickListener(v->{ float nv=Math.max(0.6f,store.prefs.getFloat("tts_pitch",1.15f)-0.15f);
+                    store.prefs.edit().putFloat("tts_pitch",nv).apply();
+                    if(speaker!=null){ speaker.applyVoicePrefs(); speaker.speakAsync("音调调低啦。",null);} });
+                vcard.addView(pitchDn,lp(-1,-2,8));
+                Button rateBtn=btn("语速轮换（慢/正常/快）并试听",CARD2,TEXT);
+                rateBtn.setOnClickListener(v->{ float cur=store.prefs.getFloat("tts_rate",1.0f);
+                    float nv=cur<0.9f?1.0f:cur<1.2f?1.4f:0.75f;
+                    store.prefs.edit().putFloat("tts_rate",nv).apply();
+                    if(speaker!=null){ speaker.applyVoicePrefs(); speaker.speakAsync("语速调好啦，听听这样行不行。",null);} });
+                vcard.addView(rateBtn,lp(-1,-2,8));
+                vcard.addView(tv("聊天里说「声音高一点/低一点」「说话快一点/慢一点」也能调。",12,SUB,false),lp(-1,-2,8));
                 LinearLayout card=subCard(col);
                 if(speaker==null || !speaker.systemChineseOk()){
                     Button installVoice=btn("安装/启用中文语音包",CARD2,TEXT);
@@ -4227,7 +5358,7 @@ public class MainActivity extends Activity {
                 title="本机小脑"; col=subCol("");
                 LinearLayout card=subCard(col);
                 card.addView(tv("简单问题，本机秒答",16,TEXT,true),lp(-1,-2,4));
-                card.addView(tv("v0.6.9 内置本机小脑：闲聊问候、时间日期星期、算数（含中文数字）、单位换算、提醒/笔记/记忆/目标、常见常识、简单翻译，都在这台手机上直接回答，毫秒级、不走云端、没网也能答。复杂问题才去请云端免费大模型。",14,SUB,false),lp(-1,-2,8));
+                card.addView(tv("内置本机小脑：闲聊问候、时间日期星期、算数（含中文数字）、单位换算、提醒/笔记/记忆/目标、常见常识、简单翻译，都在这台手机上直接回答，毫秒级、不走云端、没网也能答。复杂问题才去请云端免费大模型。",14,SUB,false),lp(-1,-2,8));
                 card.addView(tv("试试这样说",16,TEXT,true),lp(-1,-2,14));
                 card.addView(tv("「现在几点」「明天星期几」「三加五」「100公里等于多少米」「30分钟后提醒我喝水」「记笔记：买葱」「讲个笑话」",14,SUB,false),lp(-1,-2,8));
                 card.addView(tv("生日提醒（全本机）",16,TEXT,true),lp(-1,-2,14));
@@ -4241,8 +5372,11 @@ public class MainActivity extends Activity {
                     else requestPermissions(need.toArray(new String[0]),9);
                 });
                 col.addView(authB,lp(-1,-2,14));
-                card.addView(tv("可选端侧小模型（评估中）",16,TEXT,true),lp(-1,-2,14));
-                card.addView(tv("真·端侧模型如 Qwen2.5-0.5B 量化版约 350-500MB，塞进安装包太大了。方案是以后做成可选下载：愿意装的人点一下下载到手机本地离线用，不装的人安装包还是小小一个。现在先用本机小脑，速度最快。",14,SUB,false),lp(-1,-2,8));
+                card.addView(tv("可选本机模型（下载后离线运行）",16,TEXT,true),lp(-1,-2,14));
+                card.addView(tv("推理引擎已打包进小白，模型按需下载：愿意装的人点下面按钮下载到手机本地离线用（魔搭国内源优先、断点续传、下载后校验，下完自动启用），不装的人安装包还是小小一个、本机小脑照常用。主推 1.5B 约1.12GB；轻量 0.5B 约0.49GB 更快；更好用的大模型 3B 约2.1GB 更聪明但更慢、建议内存 6GB 以上，下不下你自己决定。",14,SUB,false),lp(-1,-2,8));
+                final TextView brainStatus=tv(LocalModel.statusText(this),13,SUB,false);
+                card.addView(brainStatus,lp(-1,-2,10));
+                addLocalModelDownloads(card,brainStatus,null,null);
                 break; }
             case "help": {
                 title="帮助与支持"; col=subCol("");
@@ -4267,6 +5401,57 @@ public class MainActivity extends Activity {
         }
         setPage("settings",settingsShell(title,col,false));
     }
+
+    /** v0.7.30 本机模型下载/启用/删除按钮组：模型配置页与本机小脑页共用，状态同步、不重复下载。 */
+    void addLocalModelDownloads(LinearLayout col,final TextView status,
+            final java.util.function.Consumer<String> result,final Runnable after){
+        for(int i=0;i<LocalModel.SPECS.length;i++){
+            final LocalModel.Spec sp=LocalModel.SPECS[i];
+            col.addView(tv(sp.name+"\n"+sp.note,14,TEXT,false),lp(-1,-2,14));
+            final Button dl=btn((LocalModel.ready(this,sp)?"✓ 已就绪 ":"下载并启用 ")+sp.name,
+                LocalModel.ready(this,sp)?CARD:PRIMARY,LocalModel.ready(this,sp)?TEXT:ON_PRIMARY);
+            dl.setOnClickListener(v->{
+                if(LocalModel.ready(this,sp)){ toast("已经下载好了，不用重复下载"); return; }
+                Runnable go=()->{ dl.setEnabled(false);
+                    io.execute(()->{
+                        String r=LocalModel.download(this,sp,(pct,msg)->
+                            runOnUiThread(()->dl.setText(msg)));
+                        if(LocalModel.ready(this,sp)){ store.setModel("local",sp.id);
+                            store.prefs.edit().putString("local_model_id",sp.id).apply(); }
+                        runOnUiThread(()->{ dl.setEnabled(true);
+                            dl.setText((LocalModel.ready(this,sp)?"✓ 已就绪 ":"下载并启用 ")+sp.name);
+                            if(status!=null) status.setText(LocalModel.statusText(this));
+                            if(result!=null) result.accept(r); else toast(r);
+                            if(after!=null) after.run(); });
+                    }); };
+                if(sp.size>1500000000L){
+                    double ram=LocalModel.totalRamGB(this);
+                    confirm("下载大模型 "+sp.name+"？",
+                        sp.note+"\n下载约"+(sp.size/1048576)+"MB，建议 WiFi，可断点续传。"
+                        +(ram>0&&ram<6?"\n警告：这台手机内存约"+String.format(java.util.Locale.ROOT,"%.0f",ram)
+                            +"GB，跑大模型可能卡顿或被系统杀掉，建议改下主推 1.5B。":"")
+                        +"\n下不下你决定，不下不影响其他功能。",go);
+                } else go.run();
+            });
+            col.addView(dl,lp(-1,-2,10));
+            Button use=btn("启用 "+sp.name+" 聊天",CARD,TEXT);
+            use.setOnClickListener(v->{
+                if(!LocalModel.ready(this,sp)){ toast("还没下载，先点上面的下载"); return; }
+                store.setModel("local",sp.id);
+                store.prefs.edit().putString("local_model_id",sp.id).apply();
+                if(after!=null) after.run();
+                toast("已切换到本机模型，离线可用"); });
+            col.addView(use,lp(-1,-2,10));
+            Button del=btn("删除 "+sp.name+"（腾空间）",CARD,TEXT);
+            del.setOnClickListener(v->confirm("删除本机模型？",sp.name+" 删掉后想用要重新下载。",()->{
+                String r=LocalModel.delete(this,sp);
+                dl.setText("下载并启用 "+sp.name);
+                if(status!=null) status.setText(LocalModel.statusText(this));
+                toast(r); }));
+            col.addView(del,lp(-1,-2,10));
+        }
+    }
+
     // ================= 模型配置（设置二级页） =================
     void showModelConfig(){
         inSettingsSub=true;
@@ -4426,6 +5611,50 @@ public class MainActivity extends Activity {
         });
         col.addView(test,lp(-1,-2,12));
         col.addView(testResult,lp(-1,-2,10));
+        // v0.7.26 本地模型与互联
+        col.addView(tv("本地模型（免费）",17,TEXT,true),lp(-1,-2,26));
+        col.addView(tv("方式一 Ollama（推荐，真能驱动全部工具）：电脑装 Ollama 并拉一个模型（如 qwen2.5:7b），手机和电脑连同一 WiFi，上面 Ollama 卡片填电脑地址如 http://192.168.1.10:11434（不用加 /v1 也行），点下面按钮自动拉模型列表并选中，服务商切到 Ollama 即可。本地模型同样能调子Agent并行、网页搜索、文件发现、代码探索；小模型工具调用弱于云端大模型，7B 以上更稳。",14,SUB,false),lp(-1,-2,6));
+        Button ollamaFetch=btn("拉取 Ollama 模型列表并自动选用",CARD,TEXT);
+        ollamaFetch.setOnClickListener(v->{
+            EditText baseF=fields.get("ollama_base");
+            String addr=baseF!=null?baseF.getText().toString():store.prefs.getString("ollama_base","");
+            store.saveOllamaBase(AgentPlus.ollamaBaseV1(addr));
+            ollamaFetch.setEnabled(false); ollamaFetch.setText("正在拉模型列表…");
+            io.execute(()->{
+                try{
+                    java.util.List<String> ms=AgentPlus.ollamaModels(addr);
+                    runOnUiThread(()->{ ollamaFetch.setEnabled(true); ollamaFetch.setText("拉取 Ollama 模型列表并自动选用");
+                        if(ms.isEmpty()){ testResult.setText("Ollama 连上了但还没拉模型，电脑上先运行 ollama pull qwen2.5:7b。"); return; }
+                        store.setModel("ollama",ms.get(0));
+                        testResult.setText("Ollama 已连上，模型："+ms+"，已自动选用 "+ms.get(0)+"。现在聊天就是本地模型驱动。");
+                        refreshCurrent.run(); toast("已切换到 Ollama 本地模型"); });
+                }catch(Exception e){
+                    runOnUiThread(()->{ ollamaFetch.setEnabled(true); ollamaFetch.setText("拉取 Ollama 模型列表并自动选用");
+                        testResult.setText(e.getMessage()); });
+                }
+            });
+        });
+        col.addView(ollamaFetch,lp(-1,-2,12));
+        col.addView(tv("方式二 手机本机模型（已集成，真离线运行）",16,TEXT,true),lp(-1,-2,20));
+        col.addView(tv("选型结论：主推 Qwen2.5-1.5B-Instruct（约1.12GB），同级中文和工具调用最稳、Apache-2.0 免费开源；轻量备选 Qwen2.5-0.5B（约0.49GB）更快省空间；更好用的大模型可选 Qwen2.5-3B（约2.1GB，更聪明但更慢、吃内存，下不下你决定）。推理引擎 llama.cpp 已打包进安装包，模型一键下载到手机（魔搭国内源优先、断点续传、下载后校验），下完自动启用，没网没 Key 也能聊天办事。实话：小模型工具调用弱于云端大模型，复杂任务切硅基免费云端或 Ollama 更稳。",14,SUB,false),lp(-1,-2,6));
+        final TextView localStatus=tv(LocalModel.statusText(this),13,SUB,false);
+        col.addView(localStatus,lp(-1,-2,10));
+        addLocalModelDownloads(col,localStatus,r->testResult.setText(r),refreshCurrent);
+        Button tryLocal=btn("试聊一句（本机模型）",PRIMARY,ON_PRIMARY);
+        tryLocal.setOnClickListener(v->{ tryLocal.setEnabled(false); tryLocal.setText("本机模型思考中…");
+            io.execute(()->{
+                String r;
+                try{
+                    java.util.List<String[]> h=new java.util.ArrayList<>();
+                    h.add(new String[]{"user","你好，用一句话介绍你自己，再说说你能帮我干什么。"});
+                    r=LocalModel.chat(this,store,h,null);
+                }catch(Exception e){ r=e.getMessage(); }
+                final String fr=r;
+                runOnUiThread(()->{ tryLocal.setEnabled(true); tryLocal.setText("试聊一句（本机模型）");
+                    testResult.setText("本机模型试聊："+fr); });
+            }); });
+        col.addView(tryLocal,lp(-1,-2,12));
+        col.addView(tv("小白之间互联在底部「互联 → 身份与好友互联」（扫码加好友/跨网/局域网/备份）。",13,SUB,false),lp(-1,-2,16));
         // 连接器 API
         col.addView(tv("连接器官方 API（可选）",17,TEXT,true),lp(-1,-2,26));
         col.addView(tv("微博/淘宝/京东/支付宝等开放平台的 AppKey/AppID 填在这里（自己申请，仅存本地）。不填也不影响「连接器」页的网页直连。",14,SUB,false),lp(-1,-2,6));
@@ -4456,7 +5685,7 @@ public class MainActivity extends Activity {
             ed.apply(); toast("API 配置已保存（仅存本地）");
         });
         col.addView(saveApi,lp(-1,-2,16));
-        col.addView(tv("关于：小白 v0.7.0。语音通话提速：本机秒答、逐句早播、打断即停。本机小脑内置：闲聊/时间/计算/换算/提醒笔记等简单问题在本机毫秒直答不走云端，复杂问题再走免费大模型。单个助手，界面与 Muse 一致（主聊天/动态/点子/目标/小白互联功能，更多：资源库/连接器/创建空间，旁聊），"
+        col.addView(tv("关于：小白 v0.7.36。管理员页：导入官方群发私钥后，设置→更新与自我进化出现「管理员」按钮（普通用户看不到），实时看小白用户数量与官网下载量（GitHub 真实计数），均按安卓/iOS/Windows/macOS 分类。官方公告：作者可签名群发新版本介绍等公告给所有用户，冒充公告验签不过会被丢弃，设置里可关接收。双批准技能分享：技能可分享给好友或向好友索取，双方都批准才生效。名片分享：身份与好友互联的二维码可生成名片图分享给微信/QQ好友。官网扫描更新：小白自己去官网看最新安装包，有新版提醒更新。语音通话提速：本机秒答、逐句早播、打断即停。本机小脑内置：闲聊/时间/计算/换算/提醒笔记等简单问题在本机毫秒直答不走云端，复杂问题再走免费大模型。单个助手，界面与 Muse 一致（主聊天/动态/点子/目标/小白互联功能，更多：资源库/连接器/创建空间，旁聊），"
             +"连接器直连微信/淘宝/京东/美团/支付宝/小红书/抖音/快手/微博/汽水音乐。"
             +"体验与架构为原创高仿实现，大脑是你自选的免费大模型。没填 Key 时把模型改成「演示模式」可先体验全部流程。",13,SUB,false),lp(-1,-2,16));
         setPage("settings",settingsShell("模型配置",col,false));
@@ -4667,6 +5896,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode==7281){ handleScanResult(requestCode,resultCode,data); return; }
         if(resultCode!=RESULT_OK || data==null || data.getData()==null) return;
         final Uri uri=data.getData();
         if(requestCode==10){

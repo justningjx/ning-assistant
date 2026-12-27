@@ -6,9 +6,28 @@ android {
         applicationId 'com.justningjx.ningassistant'
         minSdk 26
         targetSdk 34
-        versionCode 50
-        versionName '0.7.25'
+        versionCode 61
+        versionName '0.7.36'
     }
-    buildTypes { release { minifyEnabled false } }
+    signingConfigs {
+        // v0.7.29 固定发布签名：CI/本地都用同一把 key，否则无法覆盖安装。
+        // keystore 不入公开仓：CI 用 GitHub Secrets 注入，本地用仓库外路径。
+        release {
+            def ks = System.getenv('XIAOBAI_KEYSTORE')
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv('XIAOBAI_KEYSTORE_PASSWORD') ?: 'android'
+                keyAlias System.getenv('XIAOBAI_KEY_ALIAS') ?: 'androiddebugkey'
+                keyPassword System.getenv('XIAOBAI_KEY_PASSWORD') ?: 'android'
+            }
+        }
+    }
+    buildTypes {
+        release { minifyEnabled false; signingConfig signingConfigs.release }
+        debug {
+            // 有固定签名时 debug 也用它，保证 CI 包与本地包可互相覆盖
+            if (System.getenv('XIAOBAI_KEYSTORE')) signingConfig signingConfigs.release
+        }
+    }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }

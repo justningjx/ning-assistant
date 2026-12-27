@@ -7,7 +7,7 @@ public class Providers {
         public String id, name, base, keyUrl, note; public String[] models; public boolean needsKey, vision;
         Provider(String id,String name,String base,String keyUrl,String note,boolean vision,String... models){
             this.id=id;this.name=name;this.base=base;this.keyUrl=keyUrl;this.note=note;this.vision=vision;this.models=models;
-            this.needsKey=!id.equals("ollama") && !id.equals("mock");
+            this.needsKey=!id.equals("ollama") && !id.equals("mock") && !id.equals("local");
         }
     }
     public static final Provider[] ALL = {
@@ -44,6 +44,9 @@ public class Providers {
         new Provider("ollama","Ollama 本地模型（完全免费）","http://10.0.2.2:11434/v1",
             "","电脑上运行 Ollama，手机填电脑局域网地址（设置里可改）",false,
             "llama3.2","qwen2.5:7b","qwen3:8b","deepseek-r1:7b","gemma3:4b"),
+        new Provider("local","手机本机模型（离线·免费·没网没Key也能用）","",
+            "","Qwen2.5 小模型下载到手机本地运行（设置→手机本机模型），工具调用弱于云端",false,
+            "qwen2.5-1.5b","qwen2.5-0.5b"),
         new Provider("mock","演示模式（离线模拟）","","","不联网，先体验全部流程（含工具/记忆/选项按钮）",false,"demo"),
     };
     public static Provider byId(String id){

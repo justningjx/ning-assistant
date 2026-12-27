@@ -120,6 +120,8 @@ public class FileMaker {
         if(n.endsWith(".docx")) return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
         if(n.endsWith(".xlsx")) return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
         if(n.endsWith(".pdf")) return "application/pdf";
+        if(n.endsWith(".png")) return "image/png";
+        if(n.endsWith(".jpg")||n.endsWith(".jpeg")) return "image/jpeg";
         if(n.endsWith(".md")) return "text/markdown";
         return "text/plain";
     }

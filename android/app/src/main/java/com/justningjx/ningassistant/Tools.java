@@ -53,7 +53,8 @@ public class Tools {
             "remember","recall","goal","connector_search","connector_open",
             "generate_image","generate_video","search_images","translate","delete_chat","skills",
             "tasks","routines","audit","workspace","screen_read","open_app","ui_action",
-            "channel","node_status","skill_manage","heartbeat","cron","sessions","subtask","browser","canvas","siliconflow","generate_file"};
+            "channel","node_status","skill_manage","heartbeat","cron","sessions","subtask","browser","canvas","siliconflow","generate_file",
+            "file_find","code_explore","sub_agents","lan","change_skin","local_models"};
         for(String k : known) KNOWN.add(k);
         String[][] alias = {
             {"get_time","time"},{"current_time","time"},{"date","time"},{"now","time"},
@@ -95,6 +96,10 @@ public class Tools {
             {"make_file","generate_file"},{"create_file","generate_file"},{"export_file","generate_file"},
             {"make_ppt","generate_file"},{"create_ppt","generate_file"},{"generate_ppt","generate_file"},
             {"make_doc","generate_file"},{"make_excel","generate_file"},{"generate_document","generate_file"},
+            {"find_file","file_find"},{"search_files","file_find"},{"file_search","file_find"},
+            {"code_search","code_explore"},{"grep","code_explore"},{"explore_code","code_explore"},
+            {"parallel_agents","sub_agents"},{"spawn_agents","sub_agents"},{"subagents","sub_agents"},
+            {"lan_send","lan"},{"interconnect","lan"},{"change_appearance","change_skin"},{"set_skin","change_skin"},
         };
         for(String[] a : alias) ALIAS.put(a[0], a[1]);
         PRIMARY_ARG.put("weather","city"); PRIMARY_ARG.put("calc","expr");
@@ -110,6 +115,8 @@ public class Tools {
         PRIMARY_ARG.put("subtask","text"); PRIMARY_ARG.put("browser","url");
         PRIMARY_ARG.put("canvas","title"); PRIMARY_ARG.put("siliconflow","text");
         PRIMARY_ARG.put("generate_file","topic");
+        PRIMARY_ARG.put("file_find","query"); PRIMARY_ARG.put("code_explore","query");
+        PRIMARY_ARG.put("sub_agents","tasks"); PRIMARY_ARG.put("lan","text"); PRIMARY_ARG.put("change_skin","skin");
     }
 
     public static String normalizeName(String raw){
@@ -337,7 +344,8 @@ public class Tools {
             ||"recall".equals(name)||"search_images".equals(name)||"skills".equals(name)
             ||"tasks".equals(name)||"routines".equals(name)||"audit".equals(name)
             ||"workspace".equals(name)||"node_status".equals(name)||"heartbeat".equals(name)
-            ||"cron".equals(name)||"sessions".equals(name)||"browser".equals(name);
+            ||"cron".equals(name)||"sessions".equals(name)||"browser".equals(name)
+            ||"file_find".equals(name)||"code_explore".equals(name)||"local_models".equals(name);
     }
     // v0.7.18 只读结果缓存：搜索/抓网页/搜图 5 分钟内重复问直接命中，省一轮网络往返。
     private static final java.util.Map<String,Object[]> RESULT_CACHE=
@@ -488,6 +496,12 @@ public class Tools {
             case "canvas": return "Canvas卡片";
             case "siliconflow": return "硅基流动";
             case "generate_file": return "生成文件";
+            case "file_find": return "文件发现";
+            case "code_explore": return "代码探索";
+            case "sub_agents": return "子Agent并行";
+            case "lan": return "局域网互联";
+            case "change_skin": return "换形象";
+            case "local_models": return "本地模型";
             default: return name;
         }
     }
@@ -518,8 +532,21 @@ public class Tools {
     }
     /** v0.7.18 工具入口：审批守卫（铁律/黑名单/花费上限）+ 只读缓存 + 审计日志 + 结果截断。
      *  「问我」弹窗在 MainActivity 做（需要 UI 线程）；这里拦一切模式都不许做的。 */
+    /** v0.7.33 隔离：执行好友远程任务期间为 true，进化/改记忆类动作一律拒绝。
+     *  自我进化只能由本机用户当面指令触发，对方小白无权给本机加技能、改记忆配置。 */
+    public static volatile boolean remoteTaskMode=false;
     public static String execute(Context ctx, Store store, Call call){
         String argsText=call.args==null?"":call.args.toString();
+        if(remoteTaskMode){
+            String op=call.args==null?"list":JsonText.str(call.args,"op","list");
+            boolean evolve="remember".equals(call.name)
+                ||("skill_manage".equals(call.name)&&!"list".equals(op));
+            if(evolve){
+                store.addAudit("远程任务隔离","拒绝 "+call.name+"（"+op+"）","进化/改记忆只能本机用户当面指令");
+                return "这个动作我没做：自我进化（加技能/改记忆配置）只能由这台手机的主人当面指令，"
+                    +"好友的远程任务不能触发。";
+            }
+        }
         AgentGuard.Decision d=AgentGuard.decide(store,call.name,argsText);
         if(d.action==AgentGuard.DENY){
             store.addAudit("工具·"+label(call.name),argsText,"已拦截："+d.reason);
@@ -768,6 +795,25 @@ public class Tools {
                     return ClawHub.canvas(store,JsonText.str(call.args,"title"),
                         JsonText.str(call.args,"body",JsonText.str(call.args,"text")),
                         JsonText.str(call.args,"options"));
+                }
+                case "file_find": return AgentPlus.fileFind(ctx,JsonText.str(call.args,"query",JsonText.str(call.args,"keyword",JsonText.str(call.args,"text"))));
+                case "code_explore": return AgentPlus.codeExplore(ctx,JsonText.str(call.args,"op","tree"),JsonText.str(call.args,"query",JsonText.str(call.args,"keyword",JsonText.str(call.args,"text"))));
+                case "sub_agents": return AgentPlus.subAgents(ctx,store,JsonText.str(call.args,"tasks",JsonText.str(call.args,"text")));
+                case "local_models": return AgentPlus.localModelsText(ctx);
+                case "change_skin": {
+                    String skin=JsonText.str(call.args,"skin",JsonText.str(call.args,"text","xiaopang"));
+                    XiaobaiView.setSkin(ctx,skin);
+                    return "形象换好啦，现在是"+XiaobaiView.skinLabel(XiaobaiView.skin(ctx))+"。";
+                }
+                case "lan": {
+                    String op=JsonText.str(call.args,"op","status");
+                    if("start".equals(op)||"on".equals(op)) return AgentPlus.startLan(ctx,store);
+                    if("stop".equals(op)||"off".equals(op)) return AgentPlus.stopLan(store);
+                    if("discover".equals(op)||"find".equals(op)) return AgentPlus.lanDiscover();
+                    if("inbox".equals(op)) return AgentPlus.lanInbox(store);
+                    if("send".equals(op)) return AgentPlus.lanSend(JsonText.str(call.args,"peer",JsonText.str(call.args,"ip")),
+                        JsonText.str(call.args,"code"),JsonText.str(call.args,"text"));
+                    return "互联状态：本机 "+AgentPlus.localIp()+":"+AgentPlus.LAN_PORT+"，配对码 "+AgentPlus.pairCode(store)+"。说「开启互联」打开，「发现小白」找同网设备。跨互联网需要服务器中转，零花费先局域网。";
                 }
                 case "generate_file": {
                     String ftype=JsonText.str(call.args,"type",JsonText.str(call.args,"format","pptx"));
@@ -1175,7 +1221,7 @@ public class Tools {
                 } else errs.append("云端无任务号;");
             }catch(Exception e){ errs.append("云端:").append(e.getMessage()).append(";"); }
         }
-        // 2) 本机合成兜底：生图/搜图/小猫形象 -> 动效+字幕+配音
+        // 2) 本机合成兜底：生图/搜图/当前形象图 -> 动效+字幕+配音
         try{
             android.graphics.Bitmap bmp=null;
             String img=generateImage(store,p);
@@ -1188,7 +1234,8 @@ public class Tools {
             }
             if(bmp==null){
                 java.io.InputStream in=ctx.getAssets().open(
-                    XiaobaiView.isCatSkin(ctx)?"xiaocat.png":"xiaobai.png");
+                    XiaobaiView.isXiaopangSkin(ctx)?"xiaopang.png"
+                    :XiaobaiView.isCatSkin(ctx)?"xiaocat.png":"xiaobai.png");
                 bmp=android.graphics.BitmapFactory.decodeStream(in); in.close();
             }
             if(bmp==null) return "这次没生成出来：找不到可用图片（"+errs+"）。填智谱免费Key后视频走云端真模型。";

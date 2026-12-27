@@ -26,6 +26,7 @@ public class ChatClient {
         cancelEpoch++;
         HttpURLConnection c=activeConnection;
         if(c!=null){ try{ c.disconnect(); }catch(Exception ignored){} }
+        LocalModel.cancel();
     }
 
     private static volatile long lastWarmUp=0;
@@ -102,7 +103,10 @@ public class ChatClient {
             +"channel{\"op\":\"list/send\",\"channel\",\"text\"}、node_status{}、skill_manage{\"op\":\"list/import/enable/disable\",\"name\",\"content\"}、"
             +"heartbeat{}、cron{\"op\":\"list/add\",\"title\",\"hour\",\"minute\"}、sessions{}、subtask{\"op\":\"add/list/run\",\"text\"}、"
             +"browser{\"op\":\"open/search\",\"url\"}、canvas{\"title\",\"body\",\"options\"}、"
-            +"siliconflow{\"op\":\"capabilities/chat/vision/ocr/image/video/tts/asr/embedding/rerank/models\",\"text\",\"image\",\"query\",\"documents\"}。"
+            +"siliconflow{\"op\":\"capabilities/chat/vision/ocr/image/video/tts/asr/embedding/rerank/models\",\"text\",\"image\",\"query\",\"documents\"}、"
+            +"file_find{\"query\"}（文件发现）、code_explore{\"op\":\"tree/grep/read/suggest\",\"query\"}（代码探索）、"
+            +"sub_agents{\"tasks\":\"子任务1;子任务2\"}（子Agent并行）、lan{\"op\":\"status/start/stop/discover/send/inbox\",\"peer\",\"code\",\"text\"}（局域网互联）、"
+            +"change_skin{\"skin\":\"xiaopang(小胖,默认)/cat(小白猫)/xiaobai/dog/rabbit/robot\"}、local_models{}。"
             +"多个互不依赖的只读查询（天气/搜索/笔记等）可以一次输出多个工具调用并行查；动手类一次一个。"
             +"读屏/打开App/点屏幕只在用户明确要求时用，付款/登录/发送类永远不代办。"
             +"【图片与记录】用户要生成/画图片必须调 generate_image、要生成视频必须调 generate_video（绝不说做不到）、要搜图片必须调 search_images，"
@@ -142,6 +146,10 @@ public class ChatClient {
                               List<String[]> history, String imageBase64, OnToken onToken) throws Exception {
         Providers.Provider prov = Providers.byId(store.providerId());
         if(prov.id.equals("mock")) return mockReply(history, onToken);
+        if(prov.id.equals("local")){
+            store.prefs.edit().putString("local_model_id",store.model()).apply();
+            return LocalModel.chat(store.appContext,store,history,onToken);
+        }
         // 填了硅基Key却没切服务商（默认Gemini需代理）是最常见的连不上：自动切硅基并保存
         if(prov.needsKey && store.apiKey(prov.id).isEmpty() && !store.apiKey("siliconflow").isEmpty()){
             prov=Providers.byId("siliconflow");
@@ -150,7 +158,7 @@ public class ChatClient {
         String key = store.apiKey(prov.id);
         if(!prov.id.equals("ollama") && key.isEmpty())
             throw new Exception("还没配置大模型（"+prov.name+" 没填 Key）。去「设置 → 模型配置」选硅基流动或智谱免费申请一个 Key 粘贴保存，手机上就能弄；没配之前记事、提醒、天气、计算这些我本机也能办。");
-        String base = prov.id.equals("ollama") ? store.prefs.getString("ollama_base", prov.base) : prov.base;
+        String base = prov.id.equals("ollama") ? AgentPlus.ollamaBaseV1(store.prefs.getString("ollama_base", prov.base)) : prov.base;
         JSONArray msgs = new JSONArray();
         msgs.put(new JSONObject().put("role","system").put("content", system));
         // v0.6.2 延迟优化：只带最近 24 条历史（约12轮），长会话不再越聊越慢
@@ -372,6 +380,13 @@ public class ChatClient {
     static String testOnce(Store store) throws Exception {
         Providers.Provider prov=Providers.byId(store.providerId());
         if(prov.id.equals("mock")) return "演示模式可用（离线模拟，不联网）。";
+        if(prov.id.equals("local")){
+            LocalModel.Spec sp=LocalModel.spec(store.model());
+            if(!LocalModel.ready(store.appContext,sp))
+                throw new Fail(sp.name+" 还没下载。去下面「手机本机模型」点下载（"+sp.note+"）。",false);
+            if(!LocalModelNative.ensureLib()) throw new Fail(LocalModelNative.libError(),false);
+            return "本机模型就绪："+sp.name+"，离线可用。";
+        }
         if(prov.needsKey && store.apiKey(prov.id).isEmpty() && !store.apiKey("siliconflow").isEmpty()){
             prov=Providers.byId("siliconflow"); store.setModel("siliconflow","Qwen/Qwen2.5-7B-Instruct");
         }

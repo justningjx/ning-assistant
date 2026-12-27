@@ -28,6 +28,8 @@ public class FileShareProvider extends ContentProvider {
         if(name == null || name.contains("/") || name.contains(".."))
             throw new FileNotFoundException("bad name");
         File f = new File(new File(getContext().getFilesDir(), "files"), name);
+        // v0.7.32 名片分享图存缓存 share/，同样只经临时授权暴露这一份
+        if(!f.exists()) f = new File(new File(getContext().getCacheDir(), "share"), name);
         if(!f.exists()) throw new FileNotFoundException(name);
         return f;
     }

@@ -56,7 +56,7 @@ public class VoiceSpeaker {
                     int lang = sysTts.setLanguage(new Locale("zh", "CN"));
                     sysChineseOk = lang != TextToSpeech.LANG_MISSING_DATA
                         && lang != TextToSpeech.LANG_NOT_SUPPORTED;
-                    sysTts.setPitch(1.15f);
+                    applyVoicePrefs();
                     pickBestChineseVoice();
                     sysTts.setOnUtteranceProgressListener(new UtteranceProgressListener(){
                         public void onStart(String id){}
@@ -88,6 +88,26 @@ public class VoiceSpeaker {
             }
             if(best!=null){ sysTts.setVoice(best); sysChineseOk=true; }
         }catch(Exception ignored){}
+    }
+    /** v0.7.26 换声音：系统TTS音色名/音调/语速存本机，朗读前现读立即生效，不下载收费语音包。 */
+    public void applyVoicePrefs(){
+        if(sysTts==null) return;
+        try{
+            sysTts.setPitch(store.prefs.getFloat("tts_pitch",1.15f));
+            sysTts.setSpeechRate(store.prefs.getFloat("tts_rate",1.0f));
+            String want=store.prefs.getString("tts_sys_voice","");
+            if(want!=null&&!want.isEmpty()&&sysTts.getVoices()!=null)
+                for(android.speech.tts.Voice v:sysTts.getVoices())
+                    if(want.equals(v.getName())){ sysTts.setVoice(v); sysChineseOk=true; break; }
+        }catch(Exception ignored){}
+    }
+    public java.util.List<String> systemVoiceNames(){
+        java.util.List<String> out=new java.util.ArrayList<>();
+        try{ if(sysTts!=null&&sysTts.getVoices()!=null)
+            for(android.speech.tts.Voice v:sysTts.getVoices())
+                if(v.getLocale()!=null&&"zh".equals(v.getLocale().getLanguage())) out.add(v.getName());
+        }catch(Exception ignored){}
+        return out;
     }
     public boolean isSpeaking(){ return speaking; }
     public String diagnostic(){ return TtsClient.diagnostic(store, systemChineseOk(), engineName()); }
@@ -202,8 +222,8 @@ public class VoiceSpeaker {
     private boolean speakSystem(String sentence, int gen){
         try{
             sysTts.setLanguage(new Locale("zh", "CN"));
-            sysTts.setPitch(1.15f);
-            sysTts.setSpeechRate(store.prefs.getFloat("tts_rate", 1.0f));
+            applyVoicePrefs();
+            applyVoicePrefs();
             sysLatch = new CountDownLatch(1);
             int r = sysTts.speak(sentence, TextToSpeech.QUEUE_FLUSH, null, "xiaobai-sys");
             if(r == TextToSpeech.ERROR) return false;

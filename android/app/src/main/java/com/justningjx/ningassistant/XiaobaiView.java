@@ -14,8 +14,10 @@ import java.io.InputStream;
 import java.util.Random;
 
 /**
- * 小白动态形象 v0.7.19：主人最新指令全面换装小猫（默认小猫，原小白保留可切换，设置→外观）。
- * 小猫真图 assets/xiaocat.png / xiaocat_call.png，只扭曲网格顶点驱动眼/嘴/耳/爪/尾，不重绘。
+ * 小白动态形象 v0.7.36：双默认形象——小胖（默认，胖胖纯白绒毛、原脸不变、粉色腮红，
+ * assets/xiaopang.png / xiaopang_call.png）与小白猫（第二默认，assets/xiaocat.png /
+ * xiaocat_call.png），随时可切换；原小白/小狗/兔子/机器人保留在后面。设置→外观或语音切换。
+ * 真图只扭曲网格顶点驱动眼/嘴/耳/爪/尾/胳膊/腿，不重绘，动作状态系统对所有形象通用。
  * 闲时全身无道具、聆听侧头、说话张嘴手势、思考歪头、工作(THINKING)小圆圈戴耳机抱电脑打字、开心蹦跳；状态平滑交叉淡入。
  * 缓动曲线+姿态平滑衔接（状态切换不跳变）、呼吸/重心/点头相位错开且周期互质、
  * 随机小动作（歪头看/小跳/伸懒腰/点头/挥手感）、说话律动跟语音节奏（onRangeStart 脉冲）。
@@ -194,15 +196,59 @@ public class XiaobaiView extends FrameLayout {
         return v;
     }
 
-    private static Bitmap fullBmp, callBmp, workBmp, catBmp, catCallBmp;
-    /** v0.7.19 形象皮肤：默认小猫（主人最新指令），原小白保留可切换。 */
-    public static boolean isCatSkin(Context c){
-        return !"xiaobai".equals(c.getSharedPreferences("ning",Context.MODE_PRIVATE)
-            .getString("mascot_skin","cat"));
+    private static Bitmap fullBmp, callBmp, workBmp, catBmp, catCallBmp, pangBmp, pangCallBmp;
+    /** v0.7.36 双默认形象：小胖为默认，小白猫为第二默认，随时可切换。 */
+    public static boolean isCatSkin(Context c){ return "cat".equals(skin(c)); }
+    public static boolean isXiaopangSkin(Context c){ return "xiaopang".equals(skin(c)); }
+    public static void setCatSkin(Context c,boolean cat){ setSkin(c,cat?"cat":"xiaobai"); }
+    /**
+     * 形象：xiaopang小胖(默认)/cat小白猫(第二默认)/xiaobai原小白/dog小狗/rabbit兔子/robot机器人，
+     * 动作系统通用、圆圈背景不动。
+     * 升级迁移：此前明确选过形象的用户 prefs 里有 mascot_skin，尊重其选择不改；
+     * 从未选过的（旧版默认小猫只是隐含默认、从未写入 prefs）与新装用户一样默认小胖。
+     */
+    public static String skin(Context c){
+        android.content.SharedPreferences p=c.getSharedPreferences("ning",Context.MODE_PRIVATE);
+        if(!p.contains("mascot_skin")) return "xiaopang";
+        String v=p.getString("mascot_skin","xiaopang");
+        if("xiaopang".equals(v)||"cat".equals(v)||"xiaobai".equals(v)
+            ||"dog".equals(v)||"rabbit".equals(v)||"robot".equals(v)) return v;
+        return "xiaopang";
     }
-    public static void setCatSkin(Context c,boolean cat){
-        c.getSharedPreferences("ning",Context.MODE_PRIVATE).edit()
-            .putString("mascot_skin",cat?"cat":"xiaobai").commit();
+    /** 归一化形象名（中文口语/英文键都认）；注意「小白猫」含「小白」，必须先判猫再判原小白。 */
+    public static String normalizeSkin(String skin){
+        String v=skin==null?"":skin.trim().toLowerCase(java.util.Locale.ROOT);
+        if(v.contains("小胖")||v.contains("xiaopang")||v.equals("pang")) return "xiaopang";
+        if(v.contains("猫")||v.equals("cat")) return "cat";
+        if(v.contains("狗")||v.equals("dog")) return "dog";
+        if(v.contains("兔")||v.equals("rabbit")) return "rabbit";
+        if(v.contains("机器人")||v.equals("robot")) return "robot";
+        if(v.contains("小白")||v.equals("xiaobai")) return "xiaobai";
+        return "xiaopang";
+    }
+    // 所有活着的形象视图（顶栏/通话大圆/侧边栏/设置预览等），切换时同步刷新、即时生效
+    private static final java.util.Set<XiaobaiView> LIVE_VIEWS=
+        java.util.Collections.synchronizedSet(
+            java.util.Collections.newSetFromMap(new java.util.WeakHashMap<XiaobaiView,Boolean>()));
+    public static void setSkin(Context c,String skin){
+        String v=normalizeSkin(skin);
+        c.getSharedPreferences("ning",Context.MODE_PRIVATE).edit().putString("mascot_skin",v).commit();
+        for(final XiaobaiView view:new java.util.ArrayList<>(LIVE_VIEWS))
+            view.post(new Runnable(){ public void run(){ view.applySkin(); } });
+    }
+    public static String skinLabel(String v){
+        if("cat".equals(v)) return "小白猫形象";
+        if("dog".equals(v)) return "小狗形象";
+        if("rabbit".equals(v)) return "兔子形象";
+        if("robot".equals(v)) return "机器人形象";
+        if("xiaobai".equals(v)) return "原小白形象";
+        return "小胖形象";
+    }
+    private static final java.util.Map<String,Bitmap> drawnSkins=new java.util.HashMap<>();
+    static Bitmap drawnSkin(String kind){
+        Bitmap b=drawnSkins.get(kind);
+        if(b==null){ b=AgentPlus.drawSkin(kind); drawnSkins.put(kind,b); }
+        return b;
     }
     private static Bitmap load(Context c, String name) {
         try (InputStream in = c.getAssets().open(name)) {
@@ -243,7 +289,30 @@ public class XiaobaiView extends FrameLayout {
         public void run() { step(); handler.postDelayed(this, 33); }
     };
 
-    private boolean catSkin = true;
+    private boolean catSkin = false, pangSkin = true;
+    private String skinKind = "xiaopang";
+    private Bitmap skinBmp(boolean circle){
+        if("dog".equals(skinKind)||"rabbit".equals(skinKind)||"robot".equals(skinKind))
+            return drawnSkin(skinKind);
+        if("cat".equals(skinKind))
+            return circle&&catCallBmp!=null?catCallBmp:(catBmp!=null?catBmp:fullBmp);
+        if("xiaobai".equals(skinKind)) return circle?callBmp:fullBmp;
+        // 小胖（默认）；图缺失时兜底原小白，不白屏
+        return circle&&pangCallBmp!=null?pangCallBmp:(pangBmp!=null?pangBmp:fullBmp);
+    }
+    /** 按当前保存的形象刷新本视图（顶栏/通话/侧边栏/预览同步切换，即时生效）。 */
+    void applySkin(){
+        skinKind = skin(getContext());
+        catSkin = "cat".equals(skinKind) && catBmp != null;
+        pangSkin = "xiaopang".equals(skinKind) && pangBmp != null;
+        img.catMode = catSkin; img.pangMode = pangSkin;
+        img.setImageBitmap(skinBmp(circleAvatar));
+        workImg.catMode = catSkin; workImg.pangMode = pangSkin;
+        // 工作态同一形象：只有原小白用戴耳机抱电脑专图，其余形象用自身全身图打字动作
+        workImg.workingImg = "xiaobai".equals(skinKind);
+        workImg.setImageBitmap("xiaobai".equals(skinKind) ? workBmp : skinBmp(false));
+        invalidate();
+    }
     public XiaobaiView(Context c) {
         super(c);
         if (fullBmp == null) fullBmp = load(c, "xiaobai.png");
@@ -251,7 +320,11 @@ public class XiaobaiView extends FrameLayout {
         if (workBmp == null) workBmp = load(c, "xiaobai_working.png");
         if (catBmp == null) catBmp = load(c, "xiaocat.png");
         if (catCallBmp == null) catCallBmp = load(c, "xiaocat_call.png");
-        catSkin = isCatSkin(c) && catBmp != null; // 小猫图缺失时兜底原小白，不白屏
+        if (pangBmp == null) pangBmp = load(c, "xiaopang.png");
+        if (pangCallBmp == null) pangCallBmp = load(c, "xiaopang_call.png");
+        skinKind = skin(c);
+        catSkin = "cat".equals(skinKind) && catBmp != null;
+        pangSkin = "xiaopang".equals(skinKind) && pangBmp != null;
         ring = new View(c);
         android.graphics.drawable.GradientDrawable rd = new android.graphics.drawable.GradientDrawable();
         rd.setShape(android.graphics.drawable.GradientDrawable.OVAL);
@@ -263,18 +336,15 @@ public class XiaobaiView extends FrameLayout {
         rp.leftMargin = dp(2); rp.rightMargin = dp(2); rp.topMargin = dp(2); rp.bottomMargin = dp(2);
         addView(ring, rp);
         img = new MeshImageView(c);
-        img.catMode = catSkin;
-        img.setImageBitmap(catSkin ? catBmp : fullBmp);
         img.setCrop(false);
         addView(img, new LayoutParams(-1, -1));
         workImg = new MeshImageView(c);
-        workImg.catMode = catSkin;
-        workImg.setImageBitmap(catSkin ? catBmp : workBmp); // 小猫工作态：同一小猫双前爪交替打字+尾尖点，不重绘道具
         workImg.setCrop(false);
-        workImg.workingImg = true;
         workImg.setAlpha(0f);
         workImg.setVisibility(GONE);
         addView(workImg, new LayoutParams(-1, -1));
+        applySkin(); // 按保存的形象（默认小胖）装图，工作态同一形象、圆圈背景不动
+        LIVE_VIEWS.add(this);
         badge = new TextView(c);
         badge.setTextSize(14); badge.setTextColor(0xFF8A8A8E);
         badge.setVisibility(GONE);
@@ -334,9 +404,7 @@ public class XiaobaiView extends FrameLayout {
     /** 头像模式：圆圈底 + 圆形裁切，真实形象半身图。 */
     public void setCircleAvatar(boolean circle) {
         circleAvatar = circle;
-        img.setImageBitmap(circle
-            ? (catSkin && catCallBmp != null ? catCallBmp : callBmp)
-            : (catSkin ? catBmp : fullBmp));
+        img.setImageBitmap(skinBmp(circle));
         img.setCrop(circle);
         if (circle) {
             android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
@@ -547,9 +615,9 @@ public class XiaobaiView extends FrameLayout {
         sy += pose.squash * 0.03f + pose.breath * 0.006f;
         sx -= pose.squash * 0.018f;
         img.invalidate();
-        // 工作圆圈平滑进出：THINKING 淡入戴耳机抱电脑，闲时淡出恢复全身无道具
+        // 工作圆圈平滑进出：THINKING/WORKING 淡入工作态（同一形象），闲时淡出恢复全身无道具
         boolean showWork = (state == State.THINKING || state == State.WORKING)
-            && (catSkin ? catBmp != null : workBmp != null);
+            && skinBmp(false) != null;
         workMix = approach(workMix, showWork ? 1f : 0f, dt, 5.5);
         if (workMix < 0.01f) workMix = showWork ? workMix : 0f;
         workImg.setVisibility(workMix > 0.01f ? VISIBLE : GONE);
@@ -586,10 +654,13 @@ public class XiaobaiView extends FrameLayout {
     }
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        LIVE_VIEWS.add(this);
+        applySkin(); // 重新上屏时对齐最新形象选择
         handler.removeCallbacks(tick); handler.post(tick);
     }
     @Override protected void onDetachedFromWindow() {
         handler.removeCallbacks(tick);
+        LIVE_VIEWS.remove(this);
         super.onDetachedFromWindow();
     }
 
@@ -602,7 +673,7 @@ public class XiaobaiView extends FrameLayout {
         float blink = 0, eyeCurve = 0, mouth = 0, lookX = 0, lookY = 0;
         float armL = 0, armR = 0, liftL = 0, liftR = 0, wave = 0, waveSwing = 0, legL = 0, legR = 0, headTilt = 0;
         float earL = 0, earR = 0, tail = 0, tailLift = 0; // v0.7.19 小猫耳/尾
-        boolean workingImg = false, catMode = false; float typing = 0; double typingPhase = 0;
+        boolean workingImg = false, catMode = false, pangMode = false; float typing = 0; double typingPhase = 0;
         private static final int COLS = 26, ROWS = 34;
         private final float[] verts = new float[(COLS + 1) * (ROWS + 1) * 2];
         private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.FILTER_BITMAP_FLAG);
@@ -624,7 +695,7 @@ public class XiaobaiView extends FrameLayout {
             float scale = crop ? Math.max(vw / bw, vh / bh) : Math.min(vw / bw, vh / bh);
             float dw = bw * scale, dh = bh * scale;
             float ox = (vw - dw) / 2f, oy = (vh - dh) / 2f;
-            if (workingImg && !catMode) { // 工作图：同一毛茸茸小白戴耳机抱电脑，只动眼/嘴/双手打字
+            if (workingImg && !catMode && !pangMode) { // 原小白工作专图：戴耳机抱电脑，只动眼/嘴/双手打字
                 int j = 0;
                 for (int r = 0; r <= ROWS; r++) for (int c = 0; c <= COLS; c++) {
                     double x = (double) c / COLS, y = (double) r / ROWS;
@@ -694,7 +765,7 @@ public class XiaobaiView extends FrameLayout {
                         dy -= pawLiftR * (0.052 * gPR + 0.026 * colR);
                         dx -= pawLiftL * 0.008 * gPL; dx += pawLiftR * 0.008 * gPR;
                         if (wave > 0) dx += wave * waveSwing * 0.022 * gPR; // 挥爪左右摆
-                        if (workingImg && typing > 0) { // 工作打字：双前爪交替敲
+                        if (typing > 0) { // 工作打字：双前爪交替敲
                             dy -= Math.max(0, Math.sin(typingPhase)) * 0.013 * typing * gPL;
                             dy -= Math.max(0, Math.sin(typingPhase + Math.PI)) * 0.013 * typing * gPR;
                         }
@@ -713,20 +784,29 @@ public class XiaobaiView extends FrameLayout {
                 canvas.drawBitmapMesh(bmp, COLS, ROWS, verts, 0, null, 0, paint);
                 return;
             }
-            // 特征点（归一化）：全身图 / 通话半身图
-            double eyeY = crop ? 0.36 : 0.226, mouthY = crop ? 0.42 : 0.267;
-            double shoulderY = crop ? 0.62 : 0.47;
+            // 特征点（归一化，实测图）：全身图 / 通话半身图。
+            // 小胖 xiaopang.png 眼(0.389/0.610,0.239) 嘴(0.507,0.280)；
+            // 小胖通话 xiaopang_call.png 眼(0.356/0.642,0.391) 嘴(0.509,0.453)。
+            double eyeY = pangMode ? (crop ? 0.391 : 0.239) : (crop ? 0.36 : 0.226);
+            double mouthY = pangMode ? (crop ? 0.453 : 0.280) : (crop ? 0.42 : 0.267);
+            double mouthX = pangMode ? (crop ? 0.509 : 0.507) : 0.5;
+            double eyeLX = pangMode ? (crop ? 0.356 : 0.389) : 0.372;
+            double eyeRX = pangMode ? (crop ? 0.642 : 0.610) : 0.628;
+            double shoulderY = pangMode ? (crop ? 0.69 : 0.44) : (crop ? 0.62 : 0.47);
+            double armEdgeL = pangMode ? (crop ? 0.16 : 0.24) : 0.20;
+            double armEdgeR = pangMode ? (crop ? 0.84 : 0.76) : 0.80;
+            double neckY = pangMode ? (crop ? 0.62 : 0.42) : 0.44;
             int i = 0;
             for (int r = 0; r <= ROWS; r++) {
                 for (int c = 0; c <= COLS; c++) {
                     double x = (double) c / COLS, y = (double) r / ROWS;
                     double dx = 0, dy = 0;
                     // 头部倾斜：越靠头顶位移越大，脖子处为0
-                    double headW = smoothBand(0.44 - y, 0, 0.3) * (crop ? 0.7 : 1);
+                    double headW = smoothBand(neckY - y, 0, 0.3) * (crop ? 0.7 : 1);
                     dx += headTilt * headW * 0.012;
                     // 眼睛：眨眼纵向压扁 + 眼神跟随
                     for (int sIdx = 0; sIdx < 2; sIdx++) {
-                        double ex = sIdx == 0 ? 0.372 : 0.628;
+                        double ex = sIdx == 0 ? eyeLX : eyeRX;
                         double g = gauss(x, y, ex, eyeY, 0.055, 0.045);
                         dy += (eyeY - y) * blink * 0.85 * g;
                         // 弯眼：眼区中部上提成弧（开心眼），两端不动
@@ -735,12 +815,12 @@ public class XiaobaiView extends FrameLayout {
                         dx += lookX * 0.008 * g; dy += lookY * 0.006 * g;
                     }
                     // 嘴巴：说话张合（下唇下拉）/开心微笑上提两角
-                    double gm = gauss(x, y, 0.5, mouthY, 0.07, 0.04);
+                    double gm = gauss(x, y, mouthX, mouthY, 0.07, 0.04);
                     dy += mouth * 0.012 * gm * (y >= mouthY ? 1 : 0.25);
-                    dx += (x - 0.5) * mouth * 0.10 * gm;
+                    dx += (x - mouthX) * mouth * 0.10 * gm;
                     // 胳膊+手：肩部为轴摆动，越靠手摆幅越大；挥手时右臂整体抬起
-                    double armMaskL = smoothBand(0.20 - x, 0, 0.10) * smoothBand(y - shoulderY, -0.05, 0.12);
-                    double armMaskR = smoothBand(x - 0.80, 0, 0.10) * smoothBand(y - shoulderY, -0.05, 0.12);
+                    double armMaskL = smoothBand(armEdgeL - x, 0, 0.10) * smoothBand(y - shoulderY, -0.05, 0.12);
+                    double armMaskR = smoothBand(x - armEdgeR, 0, 0.10) * smoothBand(y - shoulderY, -0.05, 0.12);
                     double lever = Math.max(0, y - shoulderY);
                     dx += armL * lever * 0.10 * armMaskL;
                     dy -= Math.abs(armL) * lever * 0.03 * armMaskL;
@@ -761,10 +841,15 @@ public class XiaobaiView extends FrameLayout {
                         dy -= lift * lever * 0.85;
                         dx += lift * (0.06 + waveSwing * 0.035 * lever * 2.2);
                     }
+                    if (typing > 0 && !crop) { // 工作打字：双手交替敲（小胖/原小白/程序形象通用）
+                        double handW = smoothBand(y - 0.65, 0, 0.15);
+                        dy -= Math.max(0, Math.sin(typingPhase)) * 0.012 * typing * armMaskL * handW;
+                        dy -= Math.max(0, Math.sin(typingPhase + Math.PI)) * 0.012 * typing * armMaskR * handW;
+                    }
                     // 腿+脚：交替抬脚，重心转移时轻抬
                     if (!crop) {
-                        double legMaskL = gauss(x, y, 0.31, 0.93, 0.14, 0.09);
-                        double legMaskR = gauss(x, y, 0.69, 0.93, 0.14, 0.09);
+                        double legMaskL = gauss(x, y, pangMode ? 0.34 : 0.31, pangMode ? 0.95 : 0.93, 0.14, 0.09);
+                        double legMaskR = gauss(x, y, pangMode ? 0.66 : 0.69, pangMode ? 0.95 : 0.93, 0.14, 0.09);
                         dy -= legL * 0.016 * legMaskL;
                         dy -= legR * 0.016 * legMaskR;
                         dx += legL * 0.006 * legMaskL;

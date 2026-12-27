@@ -11,7 +11,8 @@ import java.util.UUID;
 /** 本地存储：模型选择 / 长期记忆 / 目标 / 笔记 / 点子 / 动态 / 旁聊 / 空间 / 资源库 / 连接器，全部存在手机本地。 */
 public class Store {
     public final SharedPreferences prefs;
-    public Store(Context c){ prefs = c.getSharedPreferences("ning", Context.MODE_PRIVATE); }
+    public final Context appContext;
+    public Store(Context c){ appContext=c.getApplicationContext(); prefs = c.getSharedPreferences("ning", Context.MODE_PRIVATE); }
 
     // ---- 小白的模型（单助手，设置里选） ----
     public String providerId(){ return prefs.getString("provider","siliconflow"); }
