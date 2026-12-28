@@ -1,4 +1,6 @@
 import SwiftUI
+import PhotosUI
+import UIKit
 
 // v0.7.24 主人要求：工作细节隐藏——图片 markdown/裸图片链接直接显示图片，
 // 超长/签名 URL 不显示原文；工作中只显示「工作中」+特效。
@@ -78,6 +80,8 @@ struct ChatView: View {
     @State private var streamingText = ""
     @State private var options: [String] = []
     @State private var inCall = false
+    @State private var pickerItem: PhotosPickerItem?
+    @State private var pendingImage: UIImage?
 
     // 气泡配色（对齐 Muse 截图）：用户浅蓝右、小白浅灰左，大圆角
     static let userBubble = Color(red: 0.85, green: 0.92, blue: 1.00)
@@ -239,10 +243,18 @@ struct ChatView: View {
         if m.role == "user" {
             HStack {
                 Spacer(minLength: 48)
-                Text(m.text)
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(Self.userBubble)
-                    .clipShape(RoundedRectangle(cornerRadius: 22))
+                VStack(alignment: .trailing, spacing: 6) {
+                    if let b64 = m.imageBase64, let data = Data(base64Encoded: b64),
+                       let ui = UIImage(data: data) {
+                        Image(uiImage: ui).resizable().scaledToFit()
+                            .frame(maxWidth: 220, maxHeight: 260)
+                            .clipShape(RoundedRectangle(cornerRadius: 18))
+                    }
+                    Text(m.text)
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                        .background(Self.userBubble)
+                        .clipShape(RoundedRectangle(cornerRadius: 22))
+                }
             }
         } else {
             HStack(alignment: .top, spacing: 8) {
@@ -306,7 +318,38 @@ struct ChatView: View {
     private var inputBar: some View {
         VStack(spacing: 0) {
             Divider()
+            if let pendingImage {
+                HStack {
+                    ZStack(alignment: .topTrailing) {
+                        Image(uiImage: pendingImage).resizable().scaledToFill()
+                            .frame(width: 72, height: 72)
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                        Button { self.pendingImage = nil } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundColor(.gray)
+                                .background(Circle().fill(Color.white))
+                        }
+                        .offset(x: 8, y: -8)
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal).padding(.top, 10)
+            }
             HStack(spacing: 10) {
+                PhotosPicker(selection: $pickerItem, matching: .images) {
+                    Image(systemName: "plus")
+                        .foregroundColor(.secondary)
+                        .frame(width: 36, height: 36)
+                        .background(Color.gray.opacity(0.10)).clipShape(Circle())
+                }
+                .onChange(of: pickerItem) { item in
+                    Task {
+                        if let data = try? await item?.loadTransferable(type: Data.self),
+                           let img = UIImage(data: data) {
+                            pendingImage = img
+                        }
+                    }
+                }
                 Button {
                     voice.onFinalText = { text in input = text }
                     if voice.listening { voice.stopListening() } else { voice.startListening() }
@@ -327,26 +370,41 @@ struct ChatView: View {
                     Image(systemName: "arrow.up")
                         .font(.body.bold()).foregroundColor(.white)
                         .frame(width: 36, height: 36)
-                        .background(input.trimmingCharacters(in: .whitespaces).isEmpty || busy
+                        .background((input.trimmingCharacters(in: .whitespaces).isEmpty && pendingImage == nil) || busy
                                     ? Color.gray.opacity(0.35) : Color.blue)
                         .clipShape(Circle())
                 }
-                .disabled(busy || input.trimmingCharacters(in: .whitespaces).isEmpty)
+                .disabled(busy || (input.trimmingCharacters(in: .whitespaces).isEmpty && pendingImage == nil))
             }
             .padding(.horizontal).padding(.vertical, 8)
         }
     }
 
+    /// 图片压到最长边 1280 再转 JPEG base64，省流量也防超限。
+    private func jpegBase64(_ img: UIImage) -> String? {
+        let maxSide: CGFloat = 1280
+        let scale = min(1, maxSide / max(img.size.width, img.size.height))
+        let size = CGSize(width: img.size.width * scale, height: img.size.height * scale)
+        let resized = UIGraphicsImageRenderer(size: size).image { _ in
+            img.draw(in: CGRect(origin: .zero, size: size))
+        }
+        return resized.jpegData(compressionQuality: 0.8)?.base64EncodedString()
+    }
+
     private func send(_ raw: String) {
-        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !busy else { return }
-        store.messages.append(Message(role: "user", text: text))
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let image = pendingImage
+        guard (!text.isEmpty || image != nil), !busy else { return }
+        if text.isEmpty { text = "看看这张图，里面是什么？" }
+        pendingImage = nil
+        let imageB64 = image.flatMap { jpegBase64($0) }
+        store.messages.append(Message(role: "user", text: text, imageBase64: imageB64))
         options = []
         // v0.6.9 按需权限的本机命令：同步生日（读联系人/日历）/ 看今天日程
-        if LocalBrain.isBirthdaySyncCommand(text) || LocalBrain.isTodayScheduleCommand(text) {
+        if image == nil && (LocalBrain.isBirthdaySyncCommand(text) || LocalBrain.isTodayScheduleCommand(text)) {
             store.saveMessages()
             busy = true
-            status = "正在读取本机数据"
+            status = "工作中"
             Task { @MainActor in
                 let reply = LocalBrain.isBirthdaySyncCommand(text)
                     ? await LocalBrain.syncBirthdays(store: store)
@@ -360,7 +418,7 @@ struct ChatView: View {
             return
         }
         // v0.7.25 生成文件直达：本机真文件交付，不给链接（工作中只显示特效）
-        if text.range(of: #"(可以|能|会不会|能不能).*(生成|做).*(?i:ppt|word|excel|pdf|文档|表格|文件)"#,
+        if image == nil, text.range(of: #"(可以|能|会不会|能不能).*(生成|做).*(?i:ppt|word|excel|pdf|文档|表格|文件)"#,
                       options: .regularExpression) != nil, text.count <= 22 {
             let reply = "能，我本机直接做成真文件发你，点卡片就能打开，不用下载链接。支持 PPT、Word、Excel、PDF、文本/Markdown。比如说「生成一个包含佛汝德数实验内容的PPT」。"
             store.messages.append(Message(role: "assistant", text: reply))
@@ -368,7 +426,7 @@ struct ChatView: View {
             if inCall { voice.speak(reply) }
             return
         }
-        if let fileIntent = FileMaker.parseIntent(text) {
+        if image == nil, let fileIntent = FileMaker.parseIntent(text) {
             store.saveMessages()
             busy = true
             status = "工作中"
@@ -385,7 +443,7 @@ struct ChatView: View {
             return
         }
         // v0.7.18 确定性直达：任务/例行/审计本机直办（零模型往返）
-        if let agent = NoModelGuide.agentIntent(text, store: store) {
+        if image == nil, let agent = NoModelGuide.agentIntent(text, store: store) {
             store.messages.append(Message(role: "assistant", text: agent))
             store.saveMessages()
             if inCall { voice.speak(agent) }
@@ -393,7 +451,7 @@ struct ChatView: View {
         }
         // v0.6.9 本机小脑：短句明确意图本地直答（问候/时间/计算/换算/
         // 提醒/笔记/记忆/目标），匹配不上返回 nil 走云端，防误答。
-        if let local = LocalBrain.reply(to: text, store: store) {
+        if image == nil, let local = LocalBrain.reply(to: text, store: store) {
             store.messages.append(Message(role: "assistant", text: local))
             store.saveMessages()
             if inCall { voice.speak(local) }
@@ -401,7 +459,9 @@ struct ChatView: View {
         }
         // v0.7.18 没配置模型：友好引导配置，不报错不装死（本机能办的上面已办完）
         if !store.hasUsableModel {
-            store.messages.append(Message(role: "assistant", text: NoModelGuide.text(store: store)))
+            let guide = image == nil ? NoModelGuide.text(store: store)
+                : "图我收到了，但还没配模型，我现在看不了图。去设置里选硅基流动或智谱、填上免费 Key，再发一次我就看得见了。"
+            store.messages.append(Message(role: "assistant", text: guide))
             store.saveMessages()
             if inCall { voice.speak("我还没配置大模型，去设置里配一下免费 Key 就能接着办。") }
             return
@@ -417,9 +477,11 @@ struct ChatView: View {
             var history = store.messages
             var final = ""
             var spokenPrefix = ""   // v0.7.0 通话逐句早播已说部分
+            var pendingB64 = imageB64 // 图片只随第一轮发送，当次切视觉模型
             for _ in 0..<3 {   // 工具循环最多 3 轮
                 do {
-                    let reply = try await ChatClient.stream(store: store, history: history) { delta in
+                    let reply = try await ChatClient.stream(store: store, history: history,
+                                                            imageBase64: pendingB64) { delta in
                         streamingText = delta
                         if inCall {
                             let clean = ToolParser.stripProtocol(delta)
@@ -435,15 +497,16 @@ struct ChatView: View {
                             }
                         }
                     }
+                    pendingB64 = nil
                     if let call = ToolParser.parse(reply) {
-                        status = Tools.statusText(call)
+                        status = "工作中" // 只显示工作中，不显示工具步骤
                         streamingText = ""
                         let result = await Tools.run(call, store: store)
                         history.append(Message(role: "assistant", text: "（已查到：\(result)）请用大白话告诉用户。"))
                         continue
                     }
                     options = ToolParser.parseOptions(reply)
-                    final = ToolParser.stripProtocol(reply) // v0.6.2 守卫拦截内部标记
+                    final = TextGuard.clean(ToolParser.stripProtocol(reply)) // 守卫：内部标记/JSON 不进聊天记录
                     break
                 } catch {
                     final = (error as? ChatClient.ClientError)?.errorDescription
@@ -680,12 +743,21 @@ struct SettingsView: View {
                         ForEach(Providers.all) { p in Text(p.name).tag(p.id) }
                     }
                     .onChange(of: store.providerId) { _ in
-                        // 换服务商立刻保存，并把模型切到该服务商第一个
-                        store.model = store.provider.models.first ?? ""
+                        // 换服务商不破坏已配置模型：恢复该服务商上次选过的模型，
+                        // 没选过才用第一个；绝不冲掉用户配置
+                        if let saved = store.rememberedModel(for: store.providerId),
+                           store.provider.models.contains(saved) {
+                            store.model = saved
+                        } else if !store.provider.models.contains(store.model) {
+                            store.model = store.provider.models.first ?? ""
+                        }
                         keyInput = store.currentKey
                     }
                     Picker("模型", selection: $store.model) {
                         ForEach(store.provider.models, id: \.self) { Text($0).tag($0) }
+                    }
+                    .onChange(of: store.model) { _ in
+                        store.rememberModel(store.model, for: store.providerId)
                     }
                     Text(store.provider.note).font(.caption).foregroundColor(.secondary)
                     if store.provider.needsKey {
@@ -746,7 +818,7 @@ struct SettingsView: View {
                     }
                 }
                 Section("关于") {
-                    LabeledContent("版本", value: "0.7.18 iOS（源码同步，未编译验证）")
+                    LabeledContent("版本", value: "0.7.43 iOS（未签名，自签安装）")
                     Text("小白是开源免费的 AI 助手，Key 只存在你手机的钥匙串里，不经过任何服务器。")
                         .font(.caption).foregroundColor(.secondary)
                 }
@@ -760,7 +832,10 @@ struct SettingsView: View {
     }
 
     private func saveKey() {
-        store.setApiKey(keyInput, for: store.providerId)
+        // 空输入不覆盖已保存的 Key（更新/保存不破坏已配置模型）
+        if !keyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            store.setApiKey(keyInput, for: store.providerId)
+        }
         keyInput = store.currentKey
     }
 }

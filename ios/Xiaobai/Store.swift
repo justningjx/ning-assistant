@@ -5,6 +5,7 @@ struct Message: Identifiable, Codable {
     var id = UUID()
     var role: String          // user / assistant
     var text: String
+    var imageBase64: String? = nil // 用户发的图（仅内存展示，落盘时剥掉防膨胀）
 }
 
 /// 全局状态：配置单一数据源，改了立刻落盘（选择即保存，与安卓版一致）。
@@ -60,10 +61,19 @@ final class Store: ObservableObject {
     }
 
     var provider: Provider { Providers.byId(providerId) }
+
+    /// 每个服务商各记自己选过的模型，换服务商不冲掉已配置模型。
+    func rememberedModel(for providerId: String) -> String? {
+        defaults.string(forKey: "model_\(providerId)")
+    }
+    func rememberModel(_ model: String, for providerId: String) {
+        if !model.isEmpty { defaults.set(model, forKey: "model_\(providerId)") }
+    }
     var baseURL: String { customBase.isEmpty ? provider.base : customBase }
 
     func saveMessages() {
-        if let data = try? JSONEncoder().encode(Array(messages.suffix(200))) {
+        let slim = messages.suffix(200).map { Message(id: $0.id, role: $0.role, text: $0.text) }
+        if let data = try? JSONEncoder().encode(Array(slim)) {
             defaults.set(data, forKey: "messages")
         }
     }
@@ -84,12 +94,13 @@ final class Store: ObservableObject {
 
     func setApiKey(_ key: String, for providerId: String) {
         let clean = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 更新/保存不破坏已配置模型：空 Key 不覆盖、不删除已保存的 Key
+        guard !clean.isEmpty else { return }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrAccount as String: "key-\(providerId)",
         ]
         SecItemDelete(query as CFDictionary)
-        guard !clean.isEmpty else { return }
         var add = query
         add[kSecValueData as String] = Data(clean.utf8)
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock

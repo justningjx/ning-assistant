@@ -20,7 +20,7 @@ enum ChatClient {
 
         【出错时】办不到、查不到或出错了，用大白话说清发生了什么、卡在哪，再给一个用户能立刻照做的下一步，不要只说「抱歉」就没了，也不要甩错误码和英文原文。
 
-        【说人话】不要展示工具写法、函数名、代码、JSON、英文术语。介绍自己能干什么时，只说能帮用户做什么。
+        【说人话】不要展示工具写法、函数名、代码、JSON、英文术语。介绍自己能干什么时，只说能帮用户做什么。不要批注式回应用户，不要说教式点评，像朋友说话一样自然接话。
 
         【工具】需要查实时信息或执行动作时，单独一行输出完整格式：[[TOOL: 工具名 {"参数":"值"}]]，例如查天气只能写 [[TOOL: weather {"city":"章丘"}]]，不要只写 weather {"city":"章丘"} 这种没有外壳的写法，也不要在工具调用前后加解释。一次只调用一个工具。
         可用工具：time {}、weather {"city":"章丘"}、calc {"expr":"1+2*3"}、remember {"text":"..."}、recall {}。
@@ -37,12 +37,23 @@ enum ChatClient {
     }
 
     /// 流式发送，onDelta 收到累计文本。失败自动重试一次（限流/服务器/网络）。
-    static func stream(store: Store, history: [Message],
+    /// 发图当次自动切视觉模型（不改用户保存的模型）；当前服务商没有视觉模型时返回 nil。
+    static func visionModel(for providerId: String, current: String) -> String? {
+        switch providerId {
+        case "siliconflow": return "Qwen/Qwen2-VL-7B-Instruct"
+        case "zhipu": return "glm-4.6v-flash"
+        case "gemini": return current // Gemini Flash 本身能看图
+        case "openrouter": return "google/gemma-3-27b-it:free"
+        default: return nil
+        }
+    }
+
+    static func stream(store: Store, history: [Message], imageBase64: String? = nil,
                        onDelta: @escaping (String) -> Void) async throws -> String {
         var lastError: Error?
         for attempt in 0..<2 {
             do {
-                return try await streamOnce(store: store, history: history, onDelta: onDelta)
+                return try await streamOnce(store: store, history: history, imageBase64: imageBase64, onDelta: onDelta)
             } catch {
                 lastError = error
                 let text = (error as? ClientError)?.errorDescription ?? ""
@@ -57,10 +68,11 @@ enum ChatClient {
         throw lastError ?? ClientError.message("出了点问题，稍后再试。")
     }
 
-    private static func streamOnce(store: Store, history: [Message],
+    private static func streamOnce(store: Store, history: [Message], imageBase64: String? = nil,
                                    onDelta: @escaping (String) -> Void) async throws -> String {
         if store.providerId == "mock" {
-            let reply = mockReply(history: history)
+            let reply = imageBase64 == nil ? mockReply(history: history)
+                : "图我收到了，但现在是演示模式，我还看不了图。去设置里选硅基流动或智谱、填上免费 Key，再发一次我就看得见了。"
             var shown = ""
             for ch in reply {
                 shown.append(ch)
@@ -83,11 +95,27 @@ enum ChatClient {
             }
             req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         }
-        var msgs: [[String: String]] = [["role": "system", "content": systemPrompt(store: store)]]
-        for m in history.suffix(12) {  // v0.6.9 历史截断，首字更快
-            msgs.append(["role": m.role, "content": m.text])
+        var msgs: [[String: Any]] = [["role": "system", "content": systemPrompt(store: store)]]
+        let recent = Array(history.suffix(12))  // v0.6.9 历史截断，首字更快
+        for (i, m) in recent.enumerated() {
+            if let imageBase64, i == recent.count - 1, m.role == "user" {
+                msgs.append(["role": "user", "content": [
+                    ["type": "image_url",
+                     "image_url": ["url": "data:image/jpeg;base64," + imageBase64]],
+                    ["type": "text", "text": m.text],
+                ]])
+            } else {
+                msgs.append(["role": m.role, "content": m.text])
+            }
         }
-        var body: [String: Any] = ["model": store.model, "messages": msgs,
+        var useModel = store.model
+        if imageBase64 != nil {
+            guard let vision = visionModel(for: store.providerId, current: store.model) else {
+                throw ClientError.message("图我收到了，但你现在选的这个服务商看不了图。去设置里切到硅基流动或智谱再发一次，我就能看图了；你原来选的模型不会被改掉。")
+            }
+            useModel = vision // 只当次切换，不写回保存的模型
+        }
+        var body: [String: Any] = ["model": useModel, "messages": msgs,
                                    "stream": true, "max_tokens": 900, "temperature": 0.7]
         // 智谱/硅基流动关思考拖尾，首字明显更快
         if ["zhipu", "siliconflow"].contains(store.providerId) {
@@ -172,7 +200,8 @@ enum ChatClient {
         case 404: return "这个模型找不到，换一个模型试试。"
         case 429: return "被限流了，免费额度用得太快，稍等一会儿再发。"
         case 500...599: return "服务器那边出问题了，不是你的问题。过一会儿再发一次就行。"
-        default: return "这次没接上（\(status)）。先重新发一次，还不行就去设置里点「测试连接」看看。"
+        case 400: return "这次请求没发对，换个说法再发一次；发了图的话换一张图试试。"
+        default: return "这次没接上。先重新发一次，还不行就去设置里点「测试连接」看看。"
         }
     }
 

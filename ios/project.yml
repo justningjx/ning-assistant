@@ -13,8 +13,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.justningjx.ningassistant
         PRODUCT_NAME: Xiaobai
-        MARKETING_VERSION: "0.7.25"
-        CURRENT_PROJECT_VERSION: "50"
+        MARKETING_VERSION: "0.7.43"
+        CURRENT_PROJECT_VERSION: "68"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -30,6 +30,7 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+        NSPhotoLibraryUsageDescription: 小白只在你主动选图发给它看时读取你选的那张图片。
         NSMicrophoneUsageDescription: 小白需要用麦克风听你说话，进行语音对话。
         NSCalendarsUsageDescription: 小白只在你让它同步生日或看日程时读取日历，生日提前一天提醒你，数据只存本机。
         NSContactsUsageDescription: 小白只在你让它同步生日时读取联系人生日，提前一天提醒你，数据只存本机。
