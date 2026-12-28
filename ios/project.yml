@@ -25,6 +25,8 @@ targets:
       path: Xiaobai/Info.plist
       properties:
         CFBundleDisplayName: 小白
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchStoryboardName: ""
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
