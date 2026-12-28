@@ -23,7 +23,7 @@ enum StatsReport {
         }
         let digest = SHA256.hash(data: Data("xiaobai-stats-v1|\(anonId)".utf8))
         let idHash = digest.prefix(16).map { String(format: "%02x", $0) }.joined()
-        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.7.47"
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.7.48"
         let ts = Int64(Date().timeIntervalSince1970 * 1000)
         let payload = "{\"id_hash\":\"\(idHash)\",\"os\":\"ios\",\"ver\":\"\(ver)\",\"ts\":\(ts)}"
         tryHost(index: 0, idHash: idHash, payload: payload)

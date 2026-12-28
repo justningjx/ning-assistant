@@ -1185,6 +1185,18 @@ public class Tools {
     /** v0.7.45 最近一次用户附件图（聊天层写入，图生视频工具取用）。 */
     public static volatile String lastImageBase64=null;
     public static volatile String lastImagePath=null;
+    /** v0.7.48 交付前校验：文件存在、大小够、能解码抽帧且时长>0，才算真视频。 */
+    public static boolean validVideo(java.io.File f){
+        if(f==null||!f.isFile()||f.length()<=10000) return false;
+        android.media.MediaMetadataRetriever r=new android.media.MediaMetadataRetriever();
+        try{
+            r.setDataSource(f.getAbsolutePath());
+            String d=r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION);
+            if(d==null||Long.parseLong(d)<=0) return false;
+            return r.getFrameAtTime(0,android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)!=null;
+        }catch(Exception e){ return false; }
+        finally{ try{r.release();}catch(Exception ignored){} }
+    }
     public static String generateVideo(Context ctx,Store store,String prompt){
         return generateVideo(ctx,store,prompt,lastImageBase64,lastImagePath);
     }
@@ -1226,7 +1238,7 @@ public class Tools {
                             JSONArray vr=st.optJSONArray("video_result");
                             if(vr!=null&&vr.length()>0){
                                 String url=JsonText.str(vr.getJSONObject(0),"url");
-                                if(url.startsWith("http") && downloadTo(url,out) && out.length()>10000)
+                                if(url.startsWith("http") && downloadTo(url,out) && validVideo(out))
                                     return "[[VIDEO:"+out.getAbsolutePath()+"]]\n视频生成好了：「"+p
                                         +"」（智谱免费云端模型，约5秒720x1280）。点视频可以暂停/继续。";
                             }
@@ -1262,12 +1274,14 @@ public class Tools {
                     :XiaobaiView.isCatSkin(ctx)?"xiaocat.png":"xiaobai.png");
                 bmp=android.graphics.BitmapFactory.decodeStream(in); in.close();
             }
-            if(bmp==null) return "这次没生成出来：找不到可用图片（"+errs+"）。填智谱免费Key后视频走云端真模型。";
+            if(bmp==null) return "这次视频没真做出来：找不到可用图片。填智谱免费Key后视频走云端真模型（硅基没有免费视频模型）。";
             VideoMaker.makeLocal(ctx,bmp,p,out);
+            if(!validVideo(out)){ try{out.delete();}catch(Exception ignored){}
+                return "这次视频没真做出来：本机合成的文件校验没通过，我就不拿空白框糊弄你了。再试一次，或在设置里填智谱免费Key走云端真视频模型（硅基没有免费视频模型，我不会假装生成）。"; }
             return "[[VIDEO:"+out.getAbsolutePath()+"]]\n视频生成好了：「"+p
                 +"」（本机合成，6秒540x960，图片推拉动效+字幕+配音；填智谱免费Key可走云端真视频模型）。点视频可以暂停/继续。";
         }catch(Exception e){
-            return "这次没生成出来（"+errs+e.getMessage()+"）。再试一次，或在设置里填智谱免费Key走云端视频模型。";
+            return "这次视频没真做出来，我就不假装了。再试一次，或在设置里填智谱免费Key走云端真视频模型（硅基没有免费视频模型）。";
         }
     }
 

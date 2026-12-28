@@ -23,7 +23,7 @@ Section "小白" SecMain
   WriteRegStr HKLM "Software\Xiaobai" "InstallDir" "$INSTDIR"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Xiaobai" "DisplayName" "小白"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Xiaobai" "UninstallString" "$INSTDIR\uninstall.exe"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Xiaobai" "DisplayVersion" "0.7.25"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Xiaobai" "DisplayVersion" "0.7.48"
 SectionEnd
 
 Section "Uninstall"

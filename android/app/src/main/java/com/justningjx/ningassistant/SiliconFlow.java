@@ -164,9 +164,9 @@ public class SiliconFlow {
                     String url=JsonText.str(videos.getJSONObject(0),"url");
                     File dir=new File(ctx.getFilesDir(),"videos"); dir.mkdirs();
                     File out=new File(dir,"siliconflow_"+System.currentTimeMillis()+".mp4");
-                    if(url.startsWith("http") && Tools.downloadTo(url,out) && out.length()>10000)
+                    if(url.startsWith("http") && Tools.downloadTo(url,out) && Tools.validVideo(out))
                         return "[[VIDEO:"+out.getAbsolutePath()+"]]\n硅基流动视频生成好了（"+m+"）：「"+prompt+"」。点视频可以暂停/继续。";
-                    return "视频生成好了，链接约 1 小时有效："+url;
+                    return "视频文件下载下来校验没通过，我就不发空白卡了。再让我生成一次试试。";
                 }
                 return "视频任务成功但没拿到链接，稍后在硅基流动控制台查看。";
             }

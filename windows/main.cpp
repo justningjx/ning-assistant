@@ -30,7 +30,7 @@ using namespace Gdiplus;
 #define WM_APP_DONE (WM_APP+2)
 
 static HWND g_hwnd=NULL,g_chat=NULL,g_input=NULL,g_status=NULL,g_prog=NULL,g_openBtn=NULL,g_imgBtn=NULL;
-static const wchar_t* kVersion=L"0.7.47";
+static const wchar_t* kVersion=L"0.7.48";
 static std::string g_pendingImageB64; // 待发送图片（base64），发完清空
 static std::wstring g_pendingImageName;
 static HINSTANCE g_inst=NULL;
@@ -174,7 +174,7 @@ static DWORD WINAPI ReportThread(LPVOID){
                           -11644473600000ULL;
     char payload[256];
     snprintf(payload,sizeof(payload),
-        "{\"id_hash\":\"%s\",\"os\":\"windows\",\"ver\":\"0.7.47\",\"ts\":%llu}",
+        "{\"id_hash\":\"%s\",\"os\":\"windows\",\"ver\":\"0.7.48\",\"ts\":%llu}",
         idHash.c_str(),ms);
     WSADATA wsa;
     if(WSAStartup(MAKEWORD(2,2),&wsa)!=0) return 0;
@@ -335,7 +335,7 @@ static DWORD WINAPI AskThread(LPVOID lp){
     }else{
         body="{\"model\":\""+JsonEscape(ToUtf8(useModel))+"\",\"messages\":[{\"role\":\"system\",\"content\":\""+JsonEscape(sys)+"\"},{\"role\":\"user\",\"content\":\""+JsonEscape(ToUtf8(ap->q))+"\"}]}";
     }
-    HINTERNET ses=WinHttpOpen(L"Xiaobai/0.7.47",WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0);
+    HINTERNET ses=WinHttpOpen(L"Xiaobai/0.7.48",WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0);
     HINTERNET con=ses?WinHttpConnect(ses,L"api.siliconflow.cn",INTERNET_DEFAULT_HTTPS_PORT,0):NULL;
     HINTERNET req=con?WinHttpOpenRequest(con,L"POST",L"/v1/chat/completions",NULL,WINHTTP_NO_REFERER,WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE):NULL;
     if(req){
@@ -483,7 +483,7 @@ static LRESULT CALLBACK WndProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         SelectObject(dc,big); SetTextColor(dc,RGB(30,40,60));
         TextOutW(dc,118,22,L"小白",2);
         SelectObject(dc,small); SetTextColor(dc,RGB(110,120,135));
-        const wchar_t* sub=L"免费 AI 助手 · v0.7.47 · Win7 / Win11";
+        const wchar_t* sub=L"免费 AI 助手 · v0.7.48 · Win7 / Win11";
         TextOutW(dc,118,58,sub,(int)wcslen(sub));
         DeleteObject(big); DeleteObject(small);
         EndPaint(h,&ps);

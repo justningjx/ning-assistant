@@ -566,7 +566,7 @@ public class MainActivity extends Activity {
         if(headerNamePill!=null) headerNamePill.setText(headerBaseName);
         if(statusAnim!=null){ uiHandler.removeCallbacks(statusAnim); statusAnim=null; }
         if(headerStatusPill==null) return;
-        if(activity==null || activity.isEmpty()){ headerStatusPill.setVisibility(View.GONE); return; }
+        if(activity==null || activity.isEmpty() || activity.startsWith("这次由")){ headerStatusPill.setVisibility(View.GONE); return; } // v0.7.48 来源说明不是工作状态，任务结束必须清除
         final String label;
         if(activity.contains("批准")) label="需要批准";
         else if(activity.contains("聆听")) label="聆听中";
@@ -1196,19 +1196,53 @@ public class MainActivity extends Activity {
             loadChatImage(imgBox,iv,ph,url);
         }
 
-        // v0.7.21 生成的视频在聊天里直接播放（点一下暂停/继续，长按用系统播放器打开）
+        // v0.7.48 视频卡：先校验真文件，封面抽帧+播放按钮，点开播放；坏文件不发空白卡
         for(String path:vidPaths){
+            java.io.File vf=new java.io.File(path);
+            if(!Tools.validVideo(vf)){
+                TextView bad=tv("这个视频文件没真生成出来（文件不存在或已损坏），我就不拿空白框糊弄你了。再说一次「生成视频」我重新真做。",14,SUB,false);
+                bad.setBackground(round(dark?CARD:0xFFECECEC,18));
+                bad.setPadding(dp(14),dp(10),dp(14),dp(10));
+                LinearLayout.LayoutParams bp2=new LinearLayout.LayoutParams(dp(280),-2);
+                bp2.gravity=mine?Gravity.END:Gravity.START; bp2.topMargin=dp(6);
+                wrap.addView(bad,bp2);
+                continue;
+            }
+            FrameLayout vbox=new FrameLayout(this);
+            vbox.setBackground(round(CARD2,18));
             VideoView vv=new VideoView(this);
-            vv.setBackground(round(CARD2,18));
+            vbox.addView(vv,new FrameLayout.LayoutParams(-1,-1));
+            ImageView cover=new ImageView(this);
+            cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            try{
+                android.media.MediaMetadataRetriever mmr=new android.media.MediaMetadataRetriever();
+                mmr.setDataSource(path);
+                Bitmap fr=mmr.getFrameAtTime(500000,android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                if(fr==null) fr=mmr.getFrameAtTime(0,android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                if(fr!=null) cover.setImageBitmap(fr);
+                mmr.release();
+            }catch(Exception ignored){}
+            vbox.addView(cover,new FrameLayout.LayoutParams(-1,-1));
+            TextView playBtn=tv("▶",30,0xFFFFFFFF,true);
+            playBtn.setGravity(Gravity.CENTER);
+            playBtn.setBackground(circle(0x99000000));
+            FrameLayout.LayoutParams pp2=new FrameLayout.LayoutParams(dp(64),dp(64));
+            pp2.gravity=Gravity.CENTER;
+            vbox.addView(playBtn,pp2);
             LinearLayout.LayoutParams vp=new LinearLayout.LayoutParams(dp(240),dp(320));
             vp.gravity=mine?Gravity.END:Gravity.START; vp.topMargin=dp(6);
-            wrap.addView(vv,vp);
+            wrap.addView(vbox,vp);
             try{
                 vv.setVideoPath(path);
-                vv.setOnPreparedListener(mp->{ mp.setLooping(true); vv.start(); scrollChat(); });
-                vv.setOnClickListener(v->{ if(vv.isPlaying()) vv.pause(); else vv.start(); });
-                vv.setOnLongClickListener(v->{ toast("视频文件在："+path); return true; });
-            }catch(Exception e){ toast("视频播放失败"); }
+                vv.setOnPreparedListener(mp->{ mp.setLooping(true); });
+                vv.setOnErrorListener((mp,w2,e2)->{ cover.setVisibility(View.VISIBLE); playBtn.setText("▶");
+                    toast("这个视频播放不了，再让我重新生成一次吧"); return true; });
+                vbox.setOnClickListener(v->{
+                    if(vv.isPlaying()){ vv.pause(); playBtn.setVisibility(View.VISIBLE); }
+                    else { cover.setVisibility(View.GONE); playBtn.setVisibility(View.GONE); vv.start(); }
+                });
+                vbox.setOnLongClickListener(v->{ toast("视频文件 "+vf.getName()+" · "+humanSize(vf.length())); return true; });
+            }catch(Exception e){ toast("视频播放失败，再让我重新生成一次吧"); }
         }
         // v0.7.22 硅基 TTS 音频：点按钮播放/暂停
         for(String path:audPaths){
@@ -1381,8 +1415,53 @@ public class MainActivity extends Activity {
      * 按用户原话（或回复里提到的类型）真生成一份交付；生成不了就如实纠正，绝不留空承诺/空白框。
      */
     String guardFilePromise(Store.Conversation c,String out){
-        if(out==null || out.contains("[[FILE:")) return out;
-        String plain=Tools.stripProtocol(out);
+        if(out==null) return out;
+        // v0.7.48 防假交付扩展：[[VIDEO:]] 标记指向不存在/损坏文件 → 剥掉标记不发空白卡
+        {
+            java.util.regex.Matcher vm2=java.util.regex.Pattern.compile("\\[\\[VIDEO:([^\\]]+)\\]\\]").matcher(out);
+            boolean anyValid=false, anyBad=false;
+            while(vm2.find()){ if(Tools.validVideo(new File(vm2.group(1)))) anyValid=true; else anyBad=true; }
+            if(anyBad && !anyValid){
+                String cleaned=out.replaceAll("\\[\\[VIDEO:[^\\]]+\\]\\]","").trim();
+                // 声称生成好了却无真文件：真调视频工具补做，补不了明说
+                String lastU="";
+                for(int i=c.messages.size()-1;i>=0;i--)
+                    if("user".equals(c.messages.get(i)[0])){ lastU=c.messages.get(i)[1]; break; }
+                String made=Tools.generateVideo(this,store,lastU.isEmpty()?"小白视频":lastU);
+                return made.contains("[[VIDEO:") ? made
+                    : "我刚才说视频好了，其实没真做出来，是我不对。"+made;
+            }
+            if(anyValid) return out;
+        }
+        String plain0=Tools.stripProtocol(out);
+        // 声称视频/图片已生成但无真文件/真图 → 真调工具补做
+        boolean claimVideo=plain0.matches("(?s).*(视频|短片).{0,20}(生成好了|做好了|做完了|已生成|生成完成).*")
+            || plain0.matches("(?s).*(生成好了|做好了|已生成).{0,20}(视频|短片).*");
+        if(claimVideo && !out.contains("[[VIDEO:")){
+            String lastU="";
+            for(int i=c.messages.size()-1;i>=0;i--)
+                if("user".equals(c.messages.get(i)[0])){ lastU=c.messages.get(i)[1]; break; }
+            StringBuilder ctxSb=new StringBuilder();
+            int from=Math.max(0,c.messages.size()-6);
+            for(int i=from;i<c.messages.size();i++) ctxSb.append(Tools.stripProtocol(c.messages.get(i)[1])).append(" ");
+            String prompt=ctxSb.toString()+lastU;
+            if(prompt.length()>500) prompt=prompt.substring(prompt.length()-500);
+            String made=Tools.generateVideo(this,store,prompt);
+            return made.contains("[[VIDEO:") ? made
+                : "我刚才说视频好了，其实还没真做出来，是我不对。"+made;
+        }
+        boolean claimImg=plain0.matches("(?s).*(图片|照片|图).{0,20}(生成好了|做好了|已生成).*")
+            && !out.matches("(?s).*(!\\[[^\\]]*\\]\\(https?://[^)]+\\).*");
+        if(claimImg){
+            String lastU="";
+            for(int i=c.messages.size()-1;i>=0;i--)
+                if("user".equals(c.messages.get(i)[0])){ lastU=c.messages.get(i)[1]; break; }
+            String made=Tools.generateImage(store,lastU);
+            return made.contains("![") ? made
+                : "我刚才说图片好了，其实还没真做出来，是我不对。"+made;
+        }
+        if(out.contains("[[FILE:")) return out;
+        String plain=plain0;
         boolean claim=plain.matches("(?s).*(已生成|生成好了|做好了|做完了|可以下载|下载这个|下载文件|文件已|附件).{0,30}(?i:ppt|word|excel|pdf|文档|表格|文件).*")
             || plain.matches("(?s).*(?i:ppt|word|excel|pdf|文档|表格|文件).{0,30}(已生成|生成好了|做好了|可以下载|下载).*");
         if(!claim) return out;
@@ -1609,7 +1688,7 @@ public class MainActivity extends Activity {
         StringBuilder attachContext=new StringBuilder();
         for(Attachment a:sentAttachments){
             if((a.kind.equals("photo")||a.kind.equals("camera")) && a.base64!=null){
-                if(sentImages.size()<4) sentImages.add(a.base64); // v0.7.47 多图全传（至少4张）
+                if(sentImages.size()<4) sentImages.add(a.base64); // v0.7.48 多图全传（至少4张）
                 if(image==null){ image=a.base64; Tools.lastImageBase64=a.base64; Tools.lastImagePath=a.path; }
             }
             if(a.kind.equals("video") && sentVideoPath==null) sentVideoPath=a.path;
@@ -1670,8 +1749,7 @@ public class MainActivity extends Activity {
                     addOptions(Tools.parseOptions(finalOut));
                     setMascotState(XiaobaiView.State.HAPPY);
                     endTask(epoch);
-                    setWorkStatus(ChatClient.lastAnswerSource.isEmpty()?null
-                        :"这次由"+ChatClient.lastAnswerSource+"回答");
+setWorkStatus(null); // v0.7.48 任务结束清除工作中（旧版把来源说明映射成工作中永不消失）
                     if(ttsOn && !display.isEmpty()) speakWithTask(
             Markdown.sanitize(display).replace("[图片]","图片").replace("[链接已隐藏]",""),"正在朗读回复");
                     scrollChat();
@@ -1876,11 +1954,30 @@ public class MainActivity extends Activity {
             if(fileIntent!=null)
                 return FileMaker.generate(this,store,fileIntent.type,fileIntent.topic,null);
 
+            // v0.7.48 确定性直达：要看/生成某一段（没带「视频」二字也算）必须真调视频工具，
+            // 绝不让硅基等文字模型纯文字声称「视频生成好了」。上下文取最近对话拼提示词。
+            if(t.matches(".*(把)?第[一二三四五六七八九十0-9]+段.*(给我看|看看|发给我|生成|做出来|来一下).*")
+                    || t.matches(".*(给我看|发给我|看看)(一下)?(这一段|那一段|第一段|刚才那段).*")
+                    || t.matches(".*(视频|短片).*(给我看|发给我|看看).*")){
+                StringBuilder ctxSb=new StringBuilder();
+                if(conv!=null){
+                    int from=Math.max(0,conv.messages.size()-8);
+                    for(int i=from;i<conv.messages.size();i++){
+                        String[] mm=conv.messages.get(i);
+                        String tx=Tools.stripProtocol(mm[1]).trim();
+                        if(tx.length()>300) tx=tx.substring(0,300);
+                        if(!tx.isEmpty()) ctxSb.append(tx).append(" ");
+                    }
+                }
+                String prompt=(ctxSb.length()>0?ctxSb.toString():"")+t;
+                if(prompt.length()>500) prompt=prompt.substring(prompt.length()-500);
+                return Tools.generateVideo(this,store,prompt);
+            }
             // v0.7.21 生成视频直达工具，绝不让模型说做不到
             if(t.contains("视频")){
                 if(t.matches(".*(可以|能|会不会|能不能).*(生成|做).*视频.*") && t.length()<=20)
                     return "能生成视频。填了智谱Key走免费云端真视频模型（约5秒）；没填Key我本机把图片做成6秒动效+字幕+配音视频。告诉我想生成什么，比如「生成一个小白跳舞的视频」。";
-                boolean genV=t.matches(".*(生成|做|来|拍)(一个|一段|个|段)?.*视频.*")
+                boolean genV=t.matches(".*(生成|做|来|拍|给我|发我)(一个|一段|个|段)?.*视频.*")
                     || t.startsWith("生成视频") || t.startsWith("做视频");
                 if(genV){
                     String prompt=t;
@@ -2267,7 +2364,7 @@ public class MainActivity extends Activity {
                     ||call.name.equals("routines")||call.name.equals("audit")
                     ||call.name.equals("workspace")||call.name.equals("screen_read")
                     ||call.name.equals("open_app")||call.name.equals("ui_action")
-                    ||call.name.equals("generate_file"))){
+                    ||call.name.equals("generate_file")||call.name.equals("generate_video"))){
                 String direct=Tools.stripProtocol(result).trim();
                 c.messages.add(new String[]{"assistant",direct});
                 store.upsertConversation(c);
@@ -4075,7 +4172,7 @@ public class MainActivity extends Activity {
         settingsGroup(col,new String[][]{
             {"logout","退出","logout","清除连接器会话与 Key，回到演示模式"},
         });
-        col.addView(tv("小白 v0.7.47 · 小胖形象（默认，可换小白猫）· 手机独立运行，配好模型 Key 就能用，不依赖电脑/服务器",12,SUB,false),lp(-1,-2,10));
+        col.addView(tv("小白 v0.7.48 · 小胖形象（默认，可换小白猫）· 手机独立运行，配好模型 Key 就能用，不依赖电脑/服务器",12,SUB,false),lp(-1,-2,10));
         setPage("settings",settingsShell("设置",col,true));
     }
     LinearLayout subCol(String desc){
@@ -6025,7 +6122,7 @@ public class MainActivity extends Activity {
             ed.apply(); toast("API 配置已保存（仅存本地）");
         });
         apiFold.addView(saveApi,lp(-1,-2,16));
-        foldSection(col,"关于小白",false).addView(tv("关于：小白 v0.7.47。附件菜单相机/照片/视频/文件，选中预览可逐个删；版本更新不破坏已配置的在线/离线模型。好友列表只显示头像和备注名，点开才出菜单；本地+在线双模型可同时用（本地快答、在线保质）。管理员页：导入官方群发私钥后，设置→更新与自我进化出现「管理员」按钮（普通用户看不到），实时看小白用户数量与官网下载量（GitHub 真实计数），均按安卓/iOS/Windows/macOS 分类。官方公告：作者可签名群发新版本介绍等公告给所有用户，冒充公告验签不过会被丢弃，设置里可关接收。双批准技能分享：技能可分享给好友或向好友索取，双方都批准才生效。名片分享：身份与好友互联的二维码可生成名片图分享给微信/QQ好友。官网扫描更新：小白自己去官网看最新安装包，有新版提醒更新。语音通话提速：本机秒答、逐句早播、打断即停。本机小脑内置：闲聊/时间/计算/换算/提醒笔记等简单问题在本机毫秒直答不走云端，复杂问题再走免费大模型。单个助手，界面与 Muse 一致（主聊天/动态/点子/目标/小白互联功能，更多：资源库/连接器/创建空间，旁聊），"
+        foldSection(col,"关于小白",false).addView(tv("关于：小白 v0.7.48。附件菜单相机/照片/视频/文件，选中预览可逐个删；版本更新不破坏已配置的在线/离线模型。好友列表只显示头像和备注名，点开才出菜单；本地+在线双模型可同时用（本地快答、在线保质）。管理员页：导入官方群发私钥后，设置→更新与自我进化出现「管理员」按钮（普通用户看不到），实时看小白用户数量与官网下载量（GitHub 真实计数），均按安卓/iOS/Windows/macOS 分类。官方公告：作者可签名群发新版本介绍等公告给所有用户，冒充公告验签不过会被丢弃，设置里可关接收。双批准技能分享：技能可分享给好友或向好友索取，双方都批准才生效。名片分享：身份与好友互联的二维码可生成名片图分享给微信/QQ好友。官网扫描更新：小白自己去官网看最新安装包，有新版提醒更新。语音通话提速：本机秒答、逐句早播、打断即停。本机小脑内置：闲聊/时间/计算/换算/提醒笔记等简单问题在本机毫秒直答不走云端，复杂问题再走免费大模型。单个助手，界面与 Muse 一致（主聊天/动态/点子/目标/小白互联功能，更多：资源库/连接器/创建空间，旁聊），"
             +"连接器直连微信/淘宝/京东/美团/支付宝/小红书/抖音/快手/微博/汽水音乐。"
             +"体验与架构为原创高仿实现，大脑是你自选的免费大模型。没填 Key 时把模型改成「演示模式」可先体验全部流程。",13,SUB,false),lp(-1,-2,16));
         setPage("settings",settingsShell("模型配置",col,false));
@@ -6285,7 +6382,7 @@ public class MainActivity extends Activity {
         Attachment a=new Attachment(kind,name,dest.getAbsolutePath());
         a.mime=uri!=null?getContentResolver().getType(uri):FileMaker.mimeOf(name);
         if(kind.equals("photo")||kind.equals("camera")){
-            Bitmap bmp=decodeSampled(dest,1568); // v0.7.47 长边1568，细节不糊
+            Bitmap bmp=decodeSampled(dest,1568); // v0.7.48 长边1568，细节不糊
             if(bmp==null) throw new Exception("图片读不出来");
             a.thumb=decodeSampled(dest,384);
             ByteArrayOutputStream baos=new ByteArrayOutputStream();
