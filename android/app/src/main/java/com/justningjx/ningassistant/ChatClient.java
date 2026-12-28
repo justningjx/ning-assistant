@@ -265,6 +265,9 @@ public class ChatClient {
             prov=Providers.byId("siliconflow");
             if(provId==null) useModel="Qwen/Qwen2.5-7B-Instruct";
         }
+        // v0.7.45 收费模型保护：手动选了收费模型且花费上限为0（默认）时拦截不调用
+        if(Providers.isPaid(prov.id,useModel) && store.spendCapYuan()<=0 && imageBase64==null)
+            throw new Exception("你选的是收费模型（"+Providers.catalogNote(prov.id,useModel)+"，价格以官网为准），现在花费上限是 0，我先不调用、不会扣费。想用它，去「小白管家 → 审批与安全」把花费上限改成大于 0；或者换回免费模型。");
         String key = store.apiKey(prov.id);
         if(!prov.id.equals("ollama") && key.isEmpty())
             throw new Exception("我还没接上大模型呢，闲聊就先陪你聊两句。想让我更聪明，去设置里填个免费的 Key 就行；记事、提醒、天气这些我现在也能办。");
@@ -358,6 +361,7 @@ public class ChatClient {
         if(!store.apiKey("zhipu").isEmpty()) chans.add(new String[]{"zhipu","glm-4.6v-flash","vision"});
         Providers.Provider cur=Providers.byId(store.providerId());
         if(isVisionModel(store.model()) && !store.apiKey(cur.id).isEmpty()
+            && !(Providers.isPaid(cur.id,store.model()) && store.spendCapYuan()<=0)
             && !(cur.id.equals("siliconflow")&&store.model().toLowerCase(Locale.ROOT).contains("qwen2-vl")))
             chans.add(new String[]{cur.id,store.model(),"vision"});
         if(!store.apiKey("gemini").isEmpty()) chans.add(new String[]{"gemini","gemini-2.0-flash","vision"});

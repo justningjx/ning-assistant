@@ -37,7 +37,7 @@ public class SiliconFlow {
 
     /** 免费/已确认低成本白名单：不在名单里的模型视为付费，花费上限 0 时拦截。 */
     static final String[] FREE_MODELS = {
-        "Qwen/Qwen2.5-7B-Instruct","Qwen/Qwen3-8B","THUDM/glm-4-9b-chat","THUDM/GLM-4-9B-0414",
+        "Qwen/Qwen2.5-7B-Instruct","Qwen/Qwen3-8B","Qwen/Qwen3.5-4B","THUDM/glm-4-9b-chat","THUDM/GLM-4-9B-0414",
         "THUDM/GLM-Z1-9B-0414","deepseek-ai/DeepSeek-R1-Distill-Qwen-7B",
         "deepseek-ai/DeepSeek-R1-0528-Qwen3-8B","Qwen/Qwen2.5-Coder-7B-Instruct",
         "internlm/internlm2_5-7b-chat","PaddlePaddle/PaddleOCR-VL-1.5","deepseek-ai/DeepSeek-OCR",

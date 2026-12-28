@@ -5743,8 +5743,8 @@ public class MainActivity extends Activity {
         mascotRow.addView(makeMascot(88,108,false));
         col.addView(mascotRow,lp(-1,-2,4));
         // 模型选择
-        col.addView(tv("小白的大脑（免费模型）",17,TEXT,true),lp(-1,-2,24));
-        col.addView(tv("下拉选服务商和模型，选择即保存。国内直连推荐硅基流动 / 智谱。",14,SUB,false),lp(-1,-2,6));
+        col.addView(tv("小白的大脑（默认免费，收费明码标注）",17,TEXT,true),lp(-1,-2,24));
+        col.addView(tv("下拉选服务商和模型，选择即保存。默认免费模型；收费模型标注价格（$/百万token 输入/输出，2026-12-28核实，以服务商官网为准），绝不自动切换，手动选会先确认。国内直连推荐智谱 / 硅基流动。",14,SUB,false),lp(-1,-2,6));
         Spinner provSpin=new Spinner(this);
         String[] provNames=new String[Providers.ALL.length];
         for(int i=0;i<Providers.ALL.length;i++) provNames[i]=Providers.ALL[i].name;
@@ -5764,7 +5764,9 @@ public class MainActivity extends Activity {
         };
         java.util.function.Consumer<String> fillModels=(selectModel)->{
             Providers.Provider pr=Providers.ALL[Math.max(0,provSpin.getSelectedItemPosition())];
-            modelSpin.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,pr.models));
+            String[] labels=new String[pr.models.length];
+            for(int i=0;i<pr.models.length;i++) labels[i]=Providers.modelLabel(pr.id,pr.models[i]);
+            modelSpin.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,labels));
             filledFor[0]=pr.id;
             int idx=0;
             for(int i=0;i<pr.models.length;i++) if(pr.models[i].equals(selectModel)) idx=i;
@@ -5788,6 +5790,21 @@ public class MainActivity extends Activity {
                 if(!pr.id.equals(filledFor[0])) return; // 列表还没切到该服务商，忽略过期回调
                 String model=pr.models[Math.min(i,pr.models.length-1)];
                 if(pr.id.equals(store.providerId()) && model.equals(store.model())) return;
+                if(Providers.isPaid(pr.id,model)){
+                    // v0.7.45 收费模型手动选时弹一次确认，不确认不保存
+                    new AlertDialog.Builder(MainActivity.this).setTitle("这是收费模型")
+                        .setMessage(model+"\n"+Providers.catalogNote(pr.id,model)
+                            +"（$/百万token 输入/输出，2026-12-28核实，价格以服务商官网为准）\n\n"
+                            +"调用会从你的服务商账户余额扣费。花费上限默认 0 时小白会拦截不调用；"
+                            +"想真正用它，还要去「小白管家 → 审批与安全」把花费上限改成大于 0。")
+                        .setPositiveButton("我知道，选它",(d,w)->{ store.setModel(pr.id,model); refreshCurrent.run(); })
+                        .setNegativeButton("不选，换免费的",(d,w)->{
+                            int idx=0; for(int k=0;k<pr.models.length;k++)
+                                if(pr.models[k].equals(store.model())) idx=k;
+                            modelSpin.setSelection(idx); })
+                        .show();
+                    return;
+                }
                 store.setModel(pr.id,model); // 选择即保存
                 refreshCurrent.run();
             }
@@ -5816,6 +5833,20 @@ public class MainActivity extends Activity {
             store.prefs.edit().putBoolean("dual_model",checked).apply());
         col.addView(dualBox,lp(-1,-2,14));
         col.addView(tv("装了本机模型又配了在线 Key 时自动分工：简单短问本地秒回，复杂/长文/工具编排走在线，在线连不上本地兜底，本地不确定升级在线。聊天顶栏会标明这次由谁回答。只有一个模型时照常单用。",13,SUB,false),lp(-1,-2,6));
+        // v0.7.45 模型分组一览：免费推荐 / 免费 / 收费（自愿，默认收起）
+        String[] groupNames={"免费推荐","免费","收费（自愿，明码标价）"};
+        for(int g=0;g<3;g++){
+            LinearLayout gf=foldSection(col,groupNames[g],false);
+            StringBuilder gb=new StringBuilder();
+            for(Providers.Provider pr2:Providers.ALL)
+                for(String m:pr2.models)
+                    if(Providers.groupOf(pr2.id,m)==g)
+                        gb.append("· ").append(Providers.modelLabel(pr2.id,m))
+                          .append("（").append(pr2.name.split("（")[0]).append("）\n");
+            if(gb.length()==0) gb.append("暂无\n");
+            if(g==2) gb.append("价格为 $/百万token 输入/输出，2026-12-28核实，以服务商官网为准；收费模型绝不自动切换，花费上限默认0时拦截不扣费。");
+            gf.addView(tv(gb.toString().trim(),13,SUB,false),lp(-1,-2,6));
+        }
         // Keys（折叠，平时收起）
         LinearLayout keysFold=foldSection(col,"免费模型 Key",false);
         Map<String,EditText> fields=new HashMap<>();
