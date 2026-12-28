@@ -1,6 +1,8 @@
 # 小白 iOS 版
 
-> v0.7.43 源码同步（未编译验证：开发机无 Xcode，IPA 仍为 v0.7.1 未签名旧版，新 IPA 需 GitHub Actions 构建）：MARKETING_VERSION 0.7.43；新增相册选图发送（缩略图+×、无注解，当次自动切视觉模型——硅基 Qwen/Qwen2-VL-7B-Instruct / 智谱 glm-4.6v-flash / Gemini 本模型 / OpenRouter gemma-3，无视觉模型的服务商如实说明不装看懂）；报错不显示状态码；换服务商各记已选模型、空 Key 不删已保存 Key；工作中只显示「工作中」。
+> v0.7.44 源码同步（未编译验证：开发机无 Xcode，IPA 仍为 v0.7.1 未签名旧版，新 IPA 需 GitHub Actions 构建）：提醒进主聊天——前台到达直接成小白消息不弹横幅，后台系统通知点开/打开 App 后补进主聊天并去重。
+
+> v0.7.44 源码同步（未编译验证：开发机无 Xcode，IPA 仍为 v0.7.1 未签名旧版，新 IPA 需 GitHub Actions 构建）：MARKETING_VERSION 0.7.44；新增相册选图发送（缩略图+×、无注解，当次自动切视觉模型——硅基 Qwen/Qwen2-VL-7B-Instruct / 智谱 glm-4.6v-flash / Gemini 本模型 / OpenRouter gemma-3，无视觉模型的服务商如实说明不装看懂）；报错不显示状态码；换服务商各记已选模型、空 Key 不删已保存 Key；工作中只显示「工作中」。
 
 > v0.7.18 源码同步（未编译验证：开发机无 Xcode）：动作逐帧帧表（idle/listening/speaking/thinking/working/happy/wave/sleepy，与安卓同参数）、
 > 小白管家（任务/例行本地通知/记忆/审批模式/黑名单/花费上限/审计/长对话摘要）、相关记忆召回、没配置模型本机兜底+友好引导。

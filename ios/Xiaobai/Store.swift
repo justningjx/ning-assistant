@@ -46,6 +46,21 @@ final class Store: ObservableObject {
         }
     }
 
+    /// v0.7.44 主人定版：所有提醒进主聊天成小白消息，不在下方/横幅蹦字。
+    /// 同一条提醒（标识+日期）只进一次；后台通知打开 App 后补进主聊天。
+    func appendReminderMessage(identifier: String, title: String, body: String) {
+        let day = DateFormatter(); day.dateFormat = "yyyyMMdd"
+        let key = identifier + "|" + day.string(from: Date())
+        var seen = defaults.stringArray(forKey: "reminder_seen") ?? []
+        if seen.contains(key) { return }
+        seen.append(key); if seen.count > 200 { seen = Array(seen.suffix(200)) }
+        defaults.set(seen, forKey: "reminder_seen")
+        let text = title.isEmpty ? body : (body.isEmpty ? title : title + "\n" + body)
+        DispatchQueue.main.async {
+            self.messages.append(Message(role: "assistant", text: text))
+            self.saveMessages()
+        }
+    }
     func addReminder(text: String, due: Date) {
         reminders.append("\(Int(due.timeIntervalSince1970))|\(text)")
     }
