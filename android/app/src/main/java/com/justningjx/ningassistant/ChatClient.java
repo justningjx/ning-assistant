@@ -281,6 +281,9 @@ public class ChatClient {
             String v=tryVisionChannels(store,system,history,images,onToken);
             if(v!=null) return v;
             sendImage=false;
+            // v0.7.46 免费视觉全失败后绝不落到收费文字模型扣费
+            if(Providers.isPaid(prov.id,useModel) && store.spendCapYuan()<=0)
+                throw new Exception("图我收到了，就是这会儿看不清里面是什么。你选的是收费模型，现在花费上限是 0，我不会调用它扣费；把上限改成大于 0，或者换免费模型再发我看看。");
         }
         JSONArray msgs = new JSONArray();
         msgs.put(new JSONObject().put("role","system").put("content", system));
@@ -441,7 +444,8 @@ public class ChatClient {
         if(m==null) return false;
         String x=m.toLowerCase(Locale.ROOT);
         return x.contains("-vl")||x.contains("vl-")||x.contains("vision")||x.contains("4.6v")
-            ||x.contains("gemini")||x.contains("gemma-3")||x.contains("qwen2-vl")||x.contains("qwen-vl");
+            ||x.contains("gemini")||x.contains("gemma-3")||x.contains("qwen2-vl")||x.contains("qwen-vl")
+            ||x.contains("claude")||x.contains("gpt-")||x.contains("grok")||x.contains("mistral-5");
     }
     /** 发图时该用哪个视觉模型；当前模型能看就用它，同服务商有视觉模型就切它，没有返回 null。 */
     static String visionModelFor(Providers.Provider prov,String useModel){

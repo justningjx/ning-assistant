@@ -17,9 +17,19 @@ public class Providers {
         new Provider("groq","Groq（免费额度·极速·需代理）","https://api.groq.com/openai/v1",
             "https://console.groq.com/keys","注册即有免费额度，速度很快",false,
             "llama-3.3-70b-versatile","openai/gpt-oss-120b","openai/gpt-oss-20b","llama-3.1-8b-instant","qwen/qwen3-32b"),
-        new Provider("openrouter","OpenRouter（免费模型）","https://openrouter.ai/api/v1",
-            "https://openrouter.ai/keys","带 :free 后缀的模型免费",true,
-            "openrouter/free","meta-llama/llama-3.3-70b-instruct:free","deepseek/deepseek-r1:free","deepseek/deepseek-r1-0528:free","google/gemma-3-27b-it:free","openai/gpt-oss-120b:free","qwen/qwen3-8b:free"),
+        new Provider("openrouter","OpenRouter（免费+国外收费模型）","https://openrouter.ai/api/v1",
+            "https://openrouter.ai/keys","带 :free 后缀免费；国外收费模型填同一个 Key 即可用，充值另有约5.5%手续费；大陆网络可能需自备网络",true,
+            "openrouter/free","meta-llama/llama-3.3-70b-instruct:free","deepseek/deepseek-r1:free","deepseek/deepseek-r1-0528:free","google/gemma-3-27b-it:free","openai/gpt-oss-120b:free","qwen/qwen3-8b:free",
+            "anthropic/claude-sonnet-5.6","anthropic/claude-opus-5.6","anthropic/claude-haiku-5.5","openai/gpt-6.2-sol","openai/gpt-6.1-terra","openai/gpt-6-luna","openai/gpt-6.3-astra","google/gemini-helium","google/gemini-3.8-flash","x-ai/grok-4.7","mistralai/mistral-5-nano"),
+        new Provider("openai","OpenAI 直连（收费·国外）","https://api.openai.com/v1",
+            "https://platform.openai.com/api-keys","填 OpenAI 官方 Key；大陆不可用，需自备网络与境外支付",true,
+            "gpt-6.2-sol","gpt-6.1-terra","gpt-6-luna"),
+        new Provider("anthropic","Anthropic Claude 直连（收费·国外）","https://api.anthropic.com/v1",
+            "https://console.anthropic.com/settings/keys","填 Anthropic 官方 Key（OpenAI兼容端点）；大陆不可用，需自备网络与境外支付",true,
+            "claude-sonnet-5.6","claude-opus-5.6","claude-haiku-5.5"),
+        new Provider("xai","xAI Grok 直连（收费·国外）","https://api.x.ai/v1",
+            "https://console.x.ai","填 xAI 官方 Key；大陆不可用，需自备网络与境外支付",true,
+            "grok-4.7","grok-4.6"),
         new Provider("siliconflow","硅基流动（免费·国内直连·最快★推荐，首字通常1-3秒）","https://api.siliconflow.cn/v1",
             "https://cloud.siliconflow.cn/account/ak","小参数模型免费，国内可直连；新版pk-/旧版sk- Key都行；全功能见技能菜单",true,
             "Qwen/Qwen2.5-7B-Instruct","Qwen/Qwen3-8B","Qwen/Qwen3.5-4B","THUDM/glm-4-9b-chat","THUDM/GLM-4-9B-0414","THUDM/GLM-Z1-9B-0414","deepseek-ai/DeepSeek-R1-Distill-Qwen-7B","deepseek-ai/DeepSeek-R1-0528-Qwen3-8B","Qwen/Qwen2.5-Coder-7B-Instruct","internlm/internlm2_5-7b-chat","PaddlePaddle/PaddleOCR-VL-1.5","deepseek-ai/DeepSeek-OCR",
@@ -86,6 +96,28 @@ public class Providers {
         CATALOG.put("openrouter/google/gemma-3-27b-it:free","免费·视觉·免费");
         CATALOG.put("gemini/gemini-2.0-flash","免费·视觉·免费层（大陆不可用）");
         CATALOG.put("gemini/gemini-2.5-flash","免费·视觉·免费层（大陆不可用）");
+        // v0.7.46 国外收费（OpenRouter官方models API 2026-12-28核实，$/百万token 输入/输出，以官网为准；充值另有约5.5%手续费）
+        CATALOG.put("openrouter/anthropic/claude-sonnet-5.6","收费·国外·视觉/文本·$2/$10");
+        CATALOG.put("openrouter/anthropic/claude-opus-5.6","收费·国外·视觉/文本·$4/$20");
+        CATALOG.put("openrouter/anthropic/claude-haiku-5.5","收费·国外·视觉/文本·$0.10/$0.50");
+        CATALOG.put("openrouter/openai/gpt-6.2-sol","收费·国外·视觉/文本·$2/$10");
+        CATALOG.put("openrouter/openai/gpt-6.1-terra","收费·国外·视觉/文本·$1/$5");
+        CATALOG.put("openrouter/openai/gpt-6-luna","收费·国外·视觉/文本·$0.10/$0.50");
+        CATALOG.put("openrouter/openai/gpt-6.3-astra","收费·国外·视觉/文本·$8/$40");
+        CATALOG.put("openrouter/google/gemini-helium","收费·国外·视觉/文本·$1.50/$7.50");
+        CATALOG.put("openrouter/google/gemini-3.8-flash","收费·国外·视觉/文本·$0.825/$4.125");
+        CATALOG.put("openrouter/x-ai/grok-4.7","收费·国外·视觉/文本·$2/$6");
+        CATALOG.put("openrouter/mistralai/mistral-5-nano","收费·国外·视觉/文本·$0.042/$0.12");
+        // 直连（价格参考同档官方价，2026-12-28核实口径，以各官网为准）
+        CATALOG.put("openai/gpt-6.2-sol","收费·国外直连·视觉/文本·$2/$10");
+        CATALOG.put("openai/gpt-6.1-terra","收费·国外直连·视觉/文本·$1/$5");
+        CATALOG.put("openai/gpt-6-luna","收费·国外直连·视觉/文本·$0.10/$0.50");
+        CATALOG.put("anthropic/claude-sonnet-5.6","收费·国外直连·视觉/文本·$2/$10");
+        CATALOG.put("anthropic/claude-opus-5.6","收费·国外直连·视觉/文本·$4/$20");
+        CATALOG.put("anthropic/claude-haiku-5.5","收费·国外直连·视觉/文本·$0.10/$0.50");
+        CATALOG.put("xai/grok-4.7","收费·国外直连·视觉/文本·$2/$6");
+        CATALOG.put("xai/grok-4.6","收费·国外直连·视觉/文本·$2/$6");
+
     }
     public static String catalogNote(String provId,String model){
         String n=CATALOG.get(provId+"/"+model);
@@ -101,12 +133,12 @@ public class Providers {
     public static String modelLabel(String provId,String model){
         return model+"  ["+catalogNote(provId,model)+"]";
     }
-    /** 分组：0免费推荐 1免费 2收费 */
+    /** 分组只分两组（主人2026-12-28定版，简洁）：0免费 1收费（国外收费并入收费组，备注标国外） */
     public static int groupOf(String provId,String model){
-        String n=catalogNote(provId,model);
-        if(n.startsWith("收费")) return 2;
-        if(n.contains("免费推荐")) return 0;
-        return 1;
+        return catalogNote(provId,model).startsWith("收费")?1:0;
+    }
+    public static boolean isRecommended(String provId,String model){
+        return catalogNote(provId,model).contains("推荐");
     }
     public static Provider byId(String id){
         for(Provider p:ALL) if(p.id.equals(id)) return p;
