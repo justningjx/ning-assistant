@@ -37,6 +37,9 @@ public class Providers {
         new Provider("zhipu","智谱 BigModel（免费·国内直连·快★推荐，首字通常1-3秒）","https://open.bigmodel.cn/api/paas/v4",
             "https://bigmodel.cn/usercenter/proj-mgmt/apikeys","GLM-4.7-Flash（文本200K）/GLM-4.6V-Flash（视觉，识图首选）等长期免费，需实名",true,
             "glm-4.7-flash","glm-4.6v-flash","glm-4.5-flash","glm-4-flash-250414"),
+        new Provider("amd","AMD Token Factory（免费·国内直连）","https://developer.amd.com.cn/radeon/api/v1",
+            "https://developer.amd.com.cn/radeon/tokenfactory","免费基础档每天1.0点、约20次/分钟、零点重置；千万别开积分兑换/翻倍档开关（开了当天首请求扣1积分）；新账号送100积分，建Key前只兑1分拿优惠码再到控制台兑换，其余保留；Beta服务禁止转售，模型以接口列表为准，可手动填模型名；不绑卡不付费。Key为rc-开头",true,
+            "DeepSeek-V4-Flash","DeepSeek-V4.1-Flash","GLM-5.3-Flash","Qwen3.8-27B","Qwen3.8-Flash-Next","Qwen4-35B-A3B","Gemma-4-31B-IT","MiMo-V2.6-Flash","Hy4-flash","MiniCPM-V-4.7-35B-A3B","MiniCPM5-2B"),
         new Provider("modelscope","魔搭 ModelScope（免费额度·国内直连）","https://api-inference.modelscope.cn/v1",
             "https://modelscope.cn/my/myaccesstoken","注册用户每日免费调用额度（约2000次/天），需绑阿里云实名",false,
             "Qwen/Qwen3-8B","Qwen/Qwen3-32B","Qwen/Qwen3-Coder-480B-A35B-Instruct","Qwen/Qwen3-235B-A22B-Thinking-2507"),
@@ -91,6 +94,12 @@ public class Providers {
         CATALOG.put("siliconflow/Qwen/Qwen3-VL-8B-Instruct","收费·视觉·$0.075/$0.299");
         CATALOG.put("siliconflow/THUDM/GLM-4.5-Air","收费·文本·$0.149/$0.897");
         CATALOG.put("siliconflow/moonshotai/Kimi-K2.6","收费·文本/代码·约$0.97/$4.04");
+        // AMD Token Factory 免费（2026-12-28查证，模型以 GET /v1/models 为准）
+        CATALOG.put("amd/DeepSeek-V4-Flash","★免费推荐·文本·免费（每天1.0点）");
+        CATALOG.put("amd/GLM-5.3-Flash","★免费推荐·文本·免费（每天1.0点）");
+        CATALOG.put("amd/Qwen3.8-27B","免费·文本·免费");
+        CATALOG.put("amd/Gemma-4-31B-IT","免费·视觉·免费");
+        CATALOG.put("amd/MiniCPM-V-4.7-35B-A3B","免费·视觉·免费");
         // OpenRouter / Gemini
         CATALOG.put("openrouter/openrouter/free","★免费推荐·文本·免费路由器（每日50次）");
         CATALOG.put("openrouter/google/gemma-3-27b-it:free","免费·视觉·免费");
@@ -122,6 +131,7 @@ public class Providers {
     public static String catalogNote(String provId,String model){
         String n=CATALOG.get(provId+"/"+model);
         if(n!=null) return n;
+        if("amd".equals(provId)) return "免费·文本·免费（模型以接口列表为准）";
         if(model!=null&&model.endsWith(":free")) return "免费·文本·免费";
         if("ollama".equals(provId)||"local".equals(provId)||"mock".equals(provId)) return "免费·本机·免费";
         return "免费额度/以官网为准";

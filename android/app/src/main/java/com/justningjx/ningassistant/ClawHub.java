@@ -181,12 +181,23 @@ public class ClawHub {
         {"读屏与操作","无障碍读屏、打开 App、滑动、点普通按钮（付款登录永不代点）"},
         {"翻译文案计划","走你选的免费云端模型"},
         {"Canvas 卡片","聊天内交互卡片+选项按钮"},
+        {"AMD免费额度使用须知","AMD Token Factory 免费额度领取与注意事项，问 AMD/免费额度按此提醒"},
     };
+    // v0.7.47 内置技能正文（随包 assets/skills/amd-token-factory/SKILL.md 同步）
+    static final String AMD_SKILL_BODY=
+        "AMD 中国站 Token Factory：热门开源模型免费调用，兼容 OpenAI/Anthropic 接口，入口 developer.amd.com.cn/radeon/tokenfactory，接口 https://developer.amd.com.cn/radeon/api/v1，Key 以 rc- 开头，不绑卡不付费。"
+        +"必须提醒：①只用免费基础档，每天1.0点、约20次/分钟、北京时间零点重置，额度按账号而异以控制台为准；"
+        +"②千万不要打开积分兑换/翻倍档开关，开了当天第一次请求扣1个云平台积分，不开也能用；"
+        +"③新账号送100开发者积分，第一次建Key前先只兑1分拿优惠码，再到控制台积分与用量兑换入账，其余保留不要兑完；"
+        +"④Beta服务不适合生产、禁止转售、可能满载优先挑空闲模型；"
+        +"⑤模型以 GET /v1/models 接口列表为准，可手动填模型名；⑥任何要付款绑卡的步骤停下来不要操作。"
+        +"小白里用：设置→模型配置选 AMD Token Factory（免费），粘贴 rc- Key 选免费组模型。";
     public static List<SkillItem> skills(Store store){
         List<SkillItem> out=new ArrayList<>();
         for(String[] b:BUILTIN_SKILLS){
             boolean en=store.prefs.getBoolean("skill_on_"+b[0],true);
-            out.add(new SkillItem(b[0],b[1],"",en,true));
+            String body=b[0].equals("AMD免费额度使用须知")?AMD_SKILL_BODY:"";
+            out.add(new SkillItem(b[0],b[1],body,en,true));
         }
         try{
             JSONArray a=new JSONArray(store.prefs.getString("custom_skills","[]"));
@@ -327,7 +338,7 @@ public class ClawHub {
     public static String skillsBlock(Store store){
         StringBuilder sb=new StringBuilder();
         for(SkillItem s:skills(store)){
-            if(s.builtin||!s.enabled||s.body.isEmpty()) continue;
+            if(!s.enabled||s.body.isEmpty()) continue;
             sb.append("\n【技能：").append(s.name).append("】")
               .append(s.body.substring(0,Math.min(1200,s.body.length()))).append("\n");
             if(sb.length()>3600) break;
@@ -352,7 +363,7 @@ public class ClawHub {
         sb.append(open>0?"\n未完成任务 "+open+" 件："+tasks:"\n任务清单清空啦。");
         sb.append(routines.length()>0?"\n今日例行："+routines:"\n还没有例行任务，可在「小白管家」添加。");
         if(!notifs.isEmpty()) sb.append("\n最近通知记录：").append(notifs.get(0));
-        sb.append("\n每天首次打开 App 会自动心跳汇总进动态；说「心跳检查」随时手动查。");
+        sb.append("\n每天首次打开 App 会自动心跳汇总到主聊天；说「心跳检查」随时手动查。");
         return sb.toString();
     }
     public static String cronList(Store store){

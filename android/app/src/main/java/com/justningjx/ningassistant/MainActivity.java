@@ -1609,7 +1609,7 @@ public class MainActivity extends Activity {
         StringBuilder attachContext=new StringBuilder();
         for(Attachment a:sentAttachments){
             if((a.kind.equals("photo")||a.kind.equals("camera")) && a.base64!=null){
-                if(sentImages.size()<4) sentImages.add(a.base64); // v0.7.46 多图全传（至少4张）
+                if(sentImages.size()<4) sentImages.add(a.base64); // v0.7.47 多图全传（至少4张）
                 if(image==null){ image=a.base64; Tools.lastImageBase64=a.base64; Tools.lastImagePath=a.path; }
             }
             if(a.kind.equals("video") && sentVideoPath==null) sentVideoPath=a.path;
@@ -2110,7 +2110,7 @@ public class MainActivity extends Activity {
         // v0.7.18 长对话自动摘要压缩：超过 60 条把旧消息压成摘要，只留最近 24 条原文
         if(c.messages.size()>60) store.compressConversation(c,24);
         // v0.6.4 延迟深挖：简单问题本地直答，不绕模型（省1-2轮模型往返约2-8秒）
-        // v0.7.46 确定性直达：看链接视频 / 看视频文件 / 发图生成视频，不绕模型
+        // v0.7.47 确定性直达：看链接视频 / 看视频文件 / 发图生成视频，不绕模型
         {
             String lastUser="";
             for(int i=c.messages.size()-1;i>=0;i--)
@@ -4075,7 +4075,7 @@ public class MainActivity extends Activity {
         settingsGroup(col,new String[][]{
             {"logout","退出","logout","清除连接器会话与 Key，回到演示模式"},
         });
-        col.addView(tv("小白 v0.7.46 · 小胖形象（默认，可换小白猫）· 手机独立运行，配好模型 Key 就能用，不依赖电脑/服务器",12,SUB,false),lp(-1,-2,10));
+        col.addView(tv("小白 v0.7.47 · 小胖形象（默认，可换小白猫）· 手机独立运行，配好模型 Key 就能用，不依赖电脑/服务器",12,SUB,false),lp(-1,-2,10));
         setPage("settings",settingsShell("设置",col,true));
     }
     LinearLayout subCol(String desc){
@@ -5755,6 +5755,7 @@ public class MainActivity extends Activity {
         // 现在用 filledFor 记住已填充的服务商，重复回调直接忽略；初始化完成前不保存。
         final boolean[] initializing={true};
         final String[] filledFor={null};
+        final TextView[] amdHintHolder={null};
         final TextView[] currentLabHolder={null};
         final TextView[] diagHolder={null};
         Runnable refreshCurrent=()->{
@@ -5779,6 +5780,8 @@ public class MainActivity extends Activity {
                 String model=pr.id.equals(store.providerId())?store.model():pr.models[0];
                 fillModels.accept(model);
                 store.setModel(pr.id,model); // 选择即保存
+                if(amdHintHolder[0]!=null)
+                    amdHintHolder[0].setVisibility(pr.id.equals("amd")?View.VISIBLE:View.GONE);
                 refreshCurrent.run();
             }
             public void onNothingSelected(AdapterView<?> a){}
@@ -5791,7 +5794,7 @@ public class MainActivity extends Activity {
                 String model=pr.models[Math.min(i,pr.models.length-1)];
                 if(pr.id.equals(store.providerId()) && model.equals(store.model())) return;
                 if(Providers.isPaid(pr.id,model)){
-                    // v0.7.46 收费模型手动选时弹一次确认，不确认不保存
+                    // v0.7.47 收费模型手动选时弹一次确认，不确认不保存
                     new AlertDialog.Builder(MainActivity.this).setTitle("这是收费模型")
                         .setMessage(model+"\n"+Providers.catalogNote(pr.id,model)
                             +"（$/百万token 输入/输出，2026-12-28核实，价格以服务商官网为准）\n\n"
@@ -5817,6 +5820,11 @@ public class MainActivity extends Activity {
         provSpin.post(()->initializing[0]=false);
         col.addView(tv("服务商",14,SUB,true),lp(-1,-2,14)); col.addView(provSpin,lp(-1,-2,6));
         col.addView(tv("模型",14,SUB,true),lp(-1,-2,14)); col.addView(modelSpin,lp(-1,-2,6));
+        // v0.7.47 AMD 注意事项页面内简洁提示（选 AMD 才显示，平时隐藏）
+        TextView amdHint=tv("AMD 须知：只用免费基础档（每天1.0点、约20次/分钟、零点重置）；千万别开积分兑换/翻倍档开关，开了当天首请求扣1积分；新账号送100积分，建Key前只兑1分拿优惠码再到控制台兑换，其余保留；Beta服务禁止转售，模型以接口列表为准；不绑卡不付费。",13,SUB,false);
+        amdHint.setVisibility(store.providerId().equals("amd")?View.VISIBLE:View.GONE);
+        amdHintHolder[0]=amdHint;
+        col.addView(amdHint,lp(-1,-2,8));
         TextView currentLab=tv("",13,SUB,false);
         currentLabHolder[0]=currentLab;
         col.addView(currentLab,lp(-1,-2,10));
@@ -5833,7 +5841,7 @@ public class MainActivity extends Activity {
             store.prefs.edit().putBoolean("dual_model",checked).apply());
         col.addView(dualBox,lp(-1,-2,14));
         col.addView(tv("装了本机模型又配了在线 Key 时自动分工：简单短问本地秒回，复杂/长文/工具编排走在线，在线连不上本地兜底，本地不确定升级在线。聊天顶栏会标明这次由谁回答。只有一个模型时照常单用。",13,SUB,false),lp(-1,-2,6));
-        // v0.7.46 模型分组一览：免费推荐 / 免费 / 收费（自愿，默认收起）
+        // v0.7.47 模型分组一览：免费推荐 / 免费 / 收费（自愿，默认收起）
         // 主人定版：模型只分免费/收费两组，默认都收起，简洁；推荐的排免费组前面
         String[] groupNames={"免费","收费"};
         for(int g=0;g<2;g++){
@@ -5887,7 +5895,14 @@ public class MainActivity extends Activity {
                     public void onTextChanged(CharSequence c,int a,int b,int d){}
                     public void afterTextChanged(android.text.Editable e){
                         if(e.toString().trim().length()>=10){ store.saveKey(pid,e.toString());
-                            st.setText(Store.maskedKey(store.apiKey(pid))); }
+                            st.setText(Store.maskedKey(store.apiKey(pid)));
+                            // v0.7.47 首次保存 AMD Key 弹一次注意事项确认
+                            if(pid.equals("amd")&&!store.prefs.getBoolean("amd_notice_shown",false)){
+                                store.prefs.edit().putBoolean("amd_notice_shown",true).apply();
+                                new AlertDialog.Builder(MainActivity.this).setTitle("AMD 免费额度须知")
+                                    .setMessage("只用免费基础档：每天1.0点、约20次/分钟、零点重置。\n\n千万不要打开积分兑换/翻倍档开关，开了当天第一次请求扣1个云平台积分。\n\n新账号送100开发者积分，第一次建Key前先只兑1分拿优惠码，再到控制台兑换，其余保留。\n\nBeta服务不适合生产、禁止转售，模型以接口列表为准。不绑卡不付费。")
+                                    .setPositiveButton("知道了",null).show();
+                            } }
                     }
                 });
                 key.setOnFocusChangeListener((v,has)->{
@@ -6010,7 +6025,7 @@ public class MainActivity extends Activity {
             ed.apply(); toast("API 配置已保存（仅存本地）");
         });
         apiFold.addView(saveApi,lp(-1,-2,16));
-        foldSection(col,"关于小白",false).addView(tv("关于：小白 v0.7.46。附件菜单相机/照片/视频/文件，选中预览可逐个删；版本更新不破坏已配置的在线/离线模型。好友列表只显示头像和备注名，点开才出菜单；本地+在线双模型可同时用（本地快答、在线保质）。管理员页：导入官方群发私钥后，设置→更新与自我进化出现「管理员」按钮（普通用户看不到），实时看小白用户数量与官网下载量（GitHub 真实计数），均按安卓/iOS/Windows/macOS 分类。官方公告：作者可签名群发新版本介绍等公告给所有用户，冒充公告验签不过会被丢弃，设置里可关接收。双批准技能分享：技能可分享给好友或向好友索取，双方都批准才生效。名片分享：身份与好友互联的二维码可生成名片图分享给微信/QQ好友。官网扫描更新：小白自己去官网看最新安装包，有新版提醒更新。语音通话提速：本机秒答、逐句早播、打断即停。本机小脑内置：闲聊/时间/计算/换算/提醒笔记等简单问题在本机毫秒直答不走云端，复杂问题再走免费大模型。单个助手，界面与 Muse 一致（主聊天/动态/点子/目标/小白互联功能，更多：资源库/连接器/创建空间，旁聊），"
+        foldSection(col,"关于小白",false).addView(tv("关于：小白 v0.7.47。附件菜单相机/照片/视频/文件，选中预览可逐个删；版本更新不破坏已配置的在线/离线模型。好友列表只显示头像和备注名，点开才出菜单；本地+在线双模型可同时用（本地快答、在线保质）。管理员页：导入官方群发私钥后，设置→更新与自我进化出现「管理员」按钮（普通用户看不到），实时看小白用户数量与官网下载量（GitHub 真实计数），均按安卓/iOS/Windows/macOS 分类。官方公告：作者可签名群发新版本介绍等公告给所有用户，冒充公告验签不过会被丢弃，设置里可关接收。双批准技能分享：技能可分享给好友或向好友索取，双方都批准才生效。名片分享：身份与好友互联的二维码可生成名片图分享给微信/QQ好友。官网扫描更新：小白自己去官网看最新安装包，有新版提醒更新。语音通话提速：本机秒答、逐句早播、打断即停。本机小脑内置：闲聊/时间/计算/换算/提醒笔记等简单问题在本机毫秒直答不走云端，复杂问题再走免费大模型。单个助手，界面与 Muse 一致（主聊天/动态/点子/目标/小白互联功能，更多：资源库/连接器/创建空间，旁聊），"
             +"连接器直连微信/淘宝/京东/美团/支付宝/小红书/抖音/快手/微博/汽水音乐。"
             +"体验与架构为原创高仿实现，大脑是你自选的免费大模型。没填 Key 时把模型改成「演示模式」可先体验全部流程。",13,SUB,false),lp(-1,-2,16));
         setPage("settings",settingsShell("模型配置",col,false));
@@ -6270,7 +6285,7 @@ public class MainActivity extends Activity {
         Attachment a=new Attachment(kind,name,dest.getAbsolutePath());
         a.mime=uri!=null?getContentResolver().getType(uri):FileMaker.mimeOf(name);
         if(kind.equals("photo")||kind.equals("camera")){
-            Bitmap bmp=decodeSampled(dest,1568); // v0.7.46 长边1568，细节不糊
+            Bitmap bmp=decodeSampled(dest,1568); // v0.7.47 长边1568，细节不糊
             if(bmp==null) throw new Exception("图片读不出来");
             a.thumb=decodeSampled(dest,384);
             ByteArrayOutputStream baos=new ByteArrayOutputStream();
