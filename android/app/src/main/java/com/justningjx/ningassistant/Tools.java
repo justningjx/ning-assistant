@@ -1078,7 +1078,7 @@ public class Tools {
         BufferedReader br=new BufferedReader(new InputStreamReader(in,StandardCharsets.UTF_8));
         StringBuilder sb=new StringBuilder(); String line;
         while((line=br.readLine())!=null) sb.append(line);
-        if(code>=400) throw new Exception("HTTP "+code+" "+sb.toString().substring(0,Math.min(200,sb.length())));
+        if(code>=400) throw new Exception("这边没接上，稍后再试。");
         return sb.toString();
     }
 

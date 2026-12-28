@@ -157,9 +157,7 @@ public class LiveVoice {
                     try { connectOnce(apiKey, m); return; }
                     catch (Exception e) { last = e; }
                 }
-                if (running) listener.onError("实时语音连不上（" +
-                    (last == null ? "未知错误" : last.getMessage()) +
-                    "）。Gemini 在国内通常需要代理；没有代理可以改用硅基流动 Key 走近实时模式。");
+                if (running) listener.onError("实时语音这会儿连不上，咱们先打字聊，或者挂断重拨试试。");
             });
         }
 

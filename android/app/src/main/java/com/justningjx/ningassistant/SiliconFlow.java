@@ -76,7 +76,7 @@ public class SiliconFlow {
         int code=c.getResponseCode();
         InputStream in=code>=400?c.getErrorStream():c.getInputStream();
         String body=readAll(in);
-        if(code>=400) throw new Exception("硅基流动 HTTP "+code+"："+body.substring(0,Math.min(220,body.length())));
+        if(code>=400) throw new Exception("这边没接上，你再试一次好吗？");
         return body;
     }
     static String getJson(String path,String key) throws Exception {
@@ -85,7 +85,7 @@ public class SiliconFlow {
         c.setRequestProperty("Authorization","Bearer "+key);
         int code=c.getResponseCode();
         String body=readAll(code>=400?c.getErrorStream():c.getInputStream());
-        if(code>=400) throw new Exception("硅基流动 HTTP "+code+"："+body.substring(0,Math.min(220,body.length())));
+        if(code>=400) throw new Exception("这边没接上，你再试一次好吗？");
         return body;
     }
     static String readAll(InputStream in) throws Exception {
@@ -191,7 +191,7 @@ public class SiliconFlow {
         os.write(body.toString().getBytes(StandardCharsets.UTF_8)); os.close();
         int code=c.getResponseCode();
         if(code>=400){ String err=readAll(c.getErrorStream());
-            throw new Exception("硅基流动 TTS HTTP "+code+"："+err.substring(0,Math.min(200,err.length()))); }
+            throw new Exception("语音没合成出来，你再试一次好吗？"); }
         File dir=new File(ctx.getFilesDir(),"audio"); dir.mkdirs();
         File out=new File(dir,"tts_"+System.currentTimeMillis()+".mp3");
         InputStream in=c.getInputStream(); FileOutputStream fos=new FileOutputStream(out);
@@ -225,7 +225,7 @@ public class SiliconFlow {
         os.close();
         int code=c.getResponseCode();
         String body=readAll(code>=400?c.getErrorStream():c.getInputStream());
-        if(code>=400) throw new Exception("硅基流动 ASR HTTP "+code+"："+body.substring(0,Math.min(220,body.length())));
+        if(code>=400) throw new Exception("刚才没听清，你再说一次好吗？");
         String text=JsonText.str(new JSONObject(body),"text");
         return text.isEmpty()?"转写没返回文字："+body.substring(0,Math.min(200,body.length())):"转写结果："+text;
     }

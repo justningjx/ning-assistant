@@ -90,7 +90,7 @@ public class ChatClient {
             +"【像朋友】像真人朋友说话：自然口语中文，简短温暖有来有回。问什么直接答什么，第一句就是答案，不要先应承再回答；"+ "只有真要去办事（查、记、提醒、打开）才可以说好嘞，闲聊、问答、问时间天气绝不说好嘞，也不要每句都嗯嗯好的。"+"不列提纲、不客服腔、不每句总结，语气词偶尔用、别套模板。"
             +"闲聊好好聊，可适度追问/开玩笑；情绪不好先陪伴。记住上下文，长期记忆自然提起、不复述条目。\n"
             +"【办事】聊天倾诉直接聊不用工具；需查实时信息或执行动作时直接调工具办，办完一两句汇报结果+下一步。"
-            +"能查证先查证、不编造；不确定明说并给查证办法。出错用大白话说卡在哪+一个马上能做的下一步，不甩错误码/英文/清单。\n"
+            +"能查证先查证、不编造；不确定明说并给查证办法。出错就自然地说一句、顺手给个下一步，像朋友聊天；绝不甩错误码/英文/清单，绝不批注式说教、不点评用户。看不了图就自然说看不清、请对方说说图里有什么，别装看懂。\n"
             +"【上下文】现在 "+now+"（手机本地时间），城市："+city+"。问几点/日期/星期直接答不用工具；问天气没说城市默认"+city+"。\n"
             +"【工具】需实时信息或动作时只输出一行完整工具调用：[[TOOL: 工具名 {\"参数\":\"值\"}]]，"
             +"如 [[TOOL: weather {\"city\":\""+city+"\"}]]。不要裸写 weather {...}/time {}，前后不加解释，一次一个。"
@@ -230,6 +230,8 @@ public class ChatClient {
         String useModel = modelName!=null?modelName:store.model();
         if(prov.id.equals("mock")) return mockReply(history, onToken);
         if(prov.id.equals("local")){
+            if(imageBase64!=null)
+                return "图我收到了，就是我现在看不清里面是什么。你跟我说说图里有什么，我陪你一起聊。";
             // v0.7.39 不回写 local_model_id：用户选的离线模型以保存值为准，请求不改配置
             return LocalModel.chat(store.appContext,store,history,onToken);
         }
@@ -241,8 +243,16 @@ public class ChatClient {
         }
         String key = store.apiKey(prov.id);
         if(!prov.id.equals("ollama") && key.isEmpty())
-            throw new Exception("还没配置大模型（"+prov.name+" 没填 Key）。去「设置 → 模型配置」选硅基流动或智谱免费申请一个 Key 粘贴保存，手机上就能弄；没配之前记事、提醒、天气、计算这些我本机也能办。");
+            throw new Exception("我还没接上大模型呢，闲聊就先陪你聊两句。想让我更聪明，去设置里填个免费的 Key 就行；记事、提醒、天气这些我现在也能办。");
         String base = prov.id.equals("ollama") ? AgentPlus.ollamaBaseV1(store.prefs.getString("ollama_base", prov.base)) : prov.base;
+        // v0.7.42 发图自动切视觉模型（只影响当次，不改用户保存的选择）：
+        // 服务商标了能看图不等于当前模型能看图，纯文字模型收到图会被拒，绝不把报错贴进聊天。
+        boolean sendImage = imageBase64!=null;
+        if(sendImage){
+            String vm = visionModelFor(prov,useModel);
+            if(vm!=null) useModel=vm;
+            else sendImage=false; // 没有视觉模型：不发图，下面让模型自然回应
+        }
         JSONArray msgs = new JSONArray();
         msgs.put(new JSONObject().put("role","system").put("content", system));
         // v0.6.2 延迟优化：只带最近 24 条历史（约12轮），长会话不再越聊越慢
@@ -250,7 +260,7 @@ public class ChatClient {
         for(int i=from;i<history.size();i++){
             String[] m = history.get(i);
             boolean lastUser = i==history.size()-1 && m[0].equals("user") && imageBase64!=null;
-            if(lastUser && prov.vision){
+            if(lastUser && sendImage){
                 JSONArray content = new JSONArray();
                 content.put(new JSONObject().put("type","text").put("text", m[1]));
                 content.put(new JSONObject().put("type","image_url")
@@ -258,7 +268,7 @@ public class ChatClient {
                 msgs.put(new JSONObject().put("role","user").put("content", content));
             } else {
                 String text = m[1];
-                if(lastUser && !prov.vision) text += "\n（用户附了一张图片，但当前模型不支持看图，请说明并请用户描述图片内容。）";
+                if(lastUser && !sendImage) text += "\n（用户发了一张图片，你看不到图。自然地回应：先接住他的话，坦白说这张图你看不清，请他说说图里有什么，或者聊聊他想让你看什么。像朋友说话，不要批注、不要说教、不要提模型和参数。）";
                 msgs.put(new JSONObject().put("role",m[0]).put("content", text));
             }
         }
@@ -268,6 +278,7 @@ public class ChatClient {
         // 401/404 不重试，直接报准原因。
         final int epoch=cancelEpoch;
         Fail last=null;
+        try{
         for(int attempt=0;attempt<2;attempt++){
             if(epoch!=cancelEpoch) throw new Exception("已停止。");
             try{ return attemptOnce(store,prov,useModel,base,key,msgs,true,onToken); }
@@ -277,18 +288,66 @@ public class ChatClient {
                 if(!f.retryable) throw new Exception(f.getMessage());
                 // 模型失效/参数不兼容：硅基自动换快模型兜底再试，不让用户卡死
                 if(prov.id.equals("siliconflow") && provId==null && !useModel.equals("Qwen/Qwen2.5-7B-Instruct")
-                    && f.getMessage()!=null && (f.getMessage().contains("模型不存在")||f.getMessage().contains("请求被拒绝")))
+                    && ("model".equals(f.kind)))
                     useModel="Qwen/Qwen2.5-7B-Instruct"; // 当次重试换模型，不覆盖用户保存的选择
                 if(attempt==0){ try{ Thread.sleep(400); }catch(InterruptedException ignored){} }
             }
         }
         if(epoch!=cancelEpoch) throw new Exception("已停止。");
         try{ return attemptOnce(store,prov,useModel,base,key,msgs,false,onToken); }
-        catch(Fail f){ throw new Exception(epoch!=cancelEpoch?"已停止。":f.getMessage()); }
+        catch(Fail f){ throw f; }
+        }catch(Fail f){
+            if(epoch!=cancelEpoch) throw new Exception("已停止。");
+            logInternal(store,prov,useModel,f);
+            // 视觉模型也没看成：去掉图片、自然回应，绝不把技术报错给用户看
+            if(sendImage && "vision".equals(f.kind)){
+                try{
+                    JSONArray textMsgs=new JSONArray();
+                    textMsgs.put(new JSONObject().put("role","system").put("content",system));
+                    for(int i=from;i<history.size();i++){
+                        String[] m=history.get(i);
+                        String text=m[1];
+                        if(i==history.size()-1 && m[0].equals("user"))
+                            text+="\n（用户发了一张图片，你看不到图。自然地回应：坦白说这张图你看不清，请他说说图里有什么。像朋友说话，不要批注、不要说教、不要提模型和参数。）";
+                        textMsgs.put(new JSONObject().put("role",m[0]).put("content",text));
+                    }
+                    String fb = isVisionModel(useModel) ? "Qwen/Qwen2.5-7B-Instruct" : useModel;
+                    if(prov.id.equals("siliconflow")) return attemptOnce(store,prov,fb,base,key,textMsgs,false,onToken);
+                    return attemptOnce(store,prov,useModel,base,key,textMsgs,false,onToken);
+                }catch(Exception ignored){
+                    return "图我收到了，就是这会儿看不清里面是什么。你跟我说说图里有什么，我陪你一起聊。";
+                }
+            }
+            throw new Exception(f.getMessage());
+        }
+    }
+    /** v0.7.42 当前模型能不能看图（按模型名判，不按服务商）。 */
+    static boolean isVisionModel(String m){
+        if(m==null) return false;
+        String x=m.toLowerCase(Locale.ROOT);
+        return x.contains("-vl")||x.contains("vl-")||x.contains("vision")||x.contains("4.6v")
+            ||x.contains("gemini")||x.contains("gemma-3")||x.contains("qwen2-vl")||x.contains("qwen-vl");
+    }
+    /** 发图时该用哪个视觉模型；当前模型能看就用它，同服务商有视觉模型就切它，没有返回 null。 */
+    static String visionModelFor(Providers.Provider prov,String useModel){
+        if(isVisionModel(useModel)) return useModel;
+        if(prov.id.equals("siliconflow")) return "Qwen/Qwen2-VL-7B-Instruct";
+        if(prov.id.equals("zhipu")) return "glm-4.6v-flash";
+        if(prov.id.equals("gemini")) return "gemini-2.0-flash";
+        if(prov.id.equals("openrouter")) return "google/gemma-3-27b-it:free";
+        return null;
+    }
+    /** 技术详情只进内部日志（审计），绝不进聊天记录。 */
+    static void logInternal(Store store,Providers.Provider prov,String model,Fail f){
+        try{ store.addAudit("模型请求",prov.id+"/"+model+" "+(f.internal==null?"":f.internal),"没成功，已转人话回复"); }catch(Exception ignored){}
+    }
+    static String shortName(Providers.Provider prov){
+        String n=prov.name; int i=n.indexOf("（"); return i>0?n.substring(0,i):n;
     }
 
     static class Fail extends Exception {
         final boolean retryable;
+        String kind=""; String internal="";
         Fail(String msg,boolean retryable){ super(msg); this.retryable=retryable; }
     }
 
@@ -315,7 +374,12 @@ public class ChatClient {
         catch(java.io.IOException e){ throw new Fail(friendlyNetwork(prov,e),true); }
         if(code>=400){
             String resp = new String(readAll(c.getErrorStream()), StandardCharsets.UTF_8);
-            throw new Fail(friendlyError(prov,code,resp), code==429||code>=500||code==400||code==404);
+            Fail f=new Fail(friendlyError(prov,code,resp), code==429||code>=500||code==400||code==404);
+            f.internal="HTTP "+code+" "+resp;
+            String low=resp==null?"":resp.toLowerCase(Locale.ROOT);
+            if(low.contains("vlm")||low.contains("vision")||low.contains("image_url")||low.contains("multimodal")) f.kind="vision";
+            else if(code==400||code==404) f.kind="model";
+            throw f;
         }
         String type = c.getContentType()==null?"":c.getContentType();
         if(!stream || !type.contains("text/event-stream")){
@@ -333,7 +397,7 @@ public class ChatClient {
                 }
             }catch(Exception ignored){}
             if(out.trim().isEmpty())
-                throw new Fail("模型没有返回内容（"+prov.name+" / "+useModel+"）。推理模型偶尔会这样，已自动重试；还不行就换 Qwen/Qwen2.5-7B-Instruct 这类响应快的模型。",true);
+                throw new Fail("我刚才走神了，没想出话来。你再跟我说一遍好吗？",true);
             out=JsonText.clean(out);
             if(onToken!=null) onToken.token(out);
             return out;
@@ -391,8 +455,8 @@ public class ChatClient {
             return JsonText.clean(reasoning.toString()); // 个别模型把工具调用写进 reasoning
         if(full.toString().trim().isEmpty())
             throw new Fail(reasoning.length()>0
-                ? "模型只输出了思考过程、没给正文（"+useModel+"）。已自动重试；还不行就换 Qwen/Qwen2.5-7B-Instruct 这类响应快的模型。"
-                : "模型没有返回内容（"+prov.name+" / "+useModel+"）。已自动重试；还不行就换个模型试试。",true);
+                ? "我刚才想了半天没组织好语言，你再问我一次好吗？"
+                : "我刚才走神了，没想出话来。你再跟我说一遍好吗？",true);
         return JsonText.clean(full.toString());
     }
 
@@ -420,24 +484,23 @@ public class ChatClient {
         return "[[TOOL: "+Tools.normalizeName(name)+" "+a+"]]";
     }
 
+    /** v0.7.42 错误一律转人话：不贴错误码/JSON/详情/服务商长名，技术详情只进内部日志。 */
     public static String friendlyError(Providers.Provider prov,int code,String resp){
-        String detail=resp==null?"":JsonText.clean(resp).replaceAll("\\s+"," ").trim();
-        if(detail.length()>160) detail=detail.substring(0,160)+"…";
-        String head;
-        if(code==401||code==403) head="Key 无效或填错了（"+prov.name+" 不认这个 Key）。请到设置里重新粘贴该服务商官网申请的 Key，再点「测试连接」。注意别把别的平台的 Key 填进来。";
-        else if(code==404) head="模型不存在或已下线（"+prov.name+"）。请到设置里换一个模型再试。";
-        else if(code==429) head="免费额度限流了（"+prov.name+" 请求太频繁或今日免费额度用完）。已自动重试一次，还是限流就等一会儿再试，或换一家免费模型。";
-        else if(code==408||code==504) head="等太久了（"+prov.name+" 超时）。推理模型首字慢，换 Qwen/Qwen2.5-7B-Instruct 这类响应快的模型会稳很多。";
-        else if(code==400) head="请求被拒绝（"+prov.name+" 参数或模型不匹配）。换个模型试试。";
-        else if(code>=500) head=prov.name+" 服务器暂时出问题了，过一会儿再试。";
-        else head=prov.name+" 请求失败（HTTP "+code+"）。";
-        return head+(detail.isEmpty()?"":"\n（详情："+detail+"）");
+        String low=resp==null?"":resp.toLowerCase(Locale.ROOT);
+        if(low.contains("vlm")||low.contains("vision")||low.contains("image_url")||low.contains("multimodal"))
+            return "图我收到了，就是这会儿看不清里面是什么。你跟我说说图里有什么，我陪你一起聊。";
+        if(code==401||code==403) return "我这边钥匙对不上，暂时连不上大模型。你去设置里看看 Key 是不是填错了，重新粘贴一次就好。";
+        if(code==404) return "我现在用的这个模型好像下线了。你去设置里换一个模型，我马上就能接着聊。";
+        if(code==429) return "这会儿问的人有点多，我被限流了。等一小会儿你再跟我说，或者换一家模型也行。";
+        if(code==408||code==504) return "等太久了，我都有点困了。你再发一次，或者换个响应快的模型会顺很多。";
+        if(code==400) return "刚才那句我没接住，换个说法再跟我说一次好吗？";
+        if(code>=500) return "我脑子那边暂时有点卡，过一会儿再聊好吗？";
+        return "刚才没连上，你再跟我说一次好吗？";
     }
     public static String friendlyNetwork(Providers.Provider prov,Exception e){
         if(e instanceof java.net.SocketTimeoutException)
-            return "等太久了（"+prov.name+" 超时，Key 没问题）。推理模型首字慢，换 Qwen/Qwen2.5-7B-Instruct 这类响应快的模型会稳很多；或检查网络后重试。";
-        return "连不上 "+prov.name+"（网络问题，不是 Key 的问题）。检查手机网络；Gemini/Groq/OpenRouter 在国内可能需要代理，硅基流动可直连。"
-            +"\n（详情："+e.getClass().getSimpleName()+"）";
+            return "等太久了，网络有点慢。你再发一次，或者检查一下网络。";
+        return "我这边网络断了，没连上。你看看手机网络，再跟我说一次。";
     }
     /** 测试连接：用当前保存的服务商+模型+Key 发一条最小请求。成功返回说明，失败抛友好错误。 */
     public static String testConnection(Store store) throws Exception {

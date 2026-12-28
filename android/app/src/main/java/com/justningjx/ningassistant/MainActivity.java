@@ -1499,6 +1499,20 @@ public class MainActivity extends Activity {
         }
         return false;
     }
+    /** v0.7.42 聊天里绝不出现技术报错原文：带错误码/JSON/详情的一律转人话，详情只记内部日志。 */
+    String humanChatError(Exception e){
+        String m=e==null?null:e.getMessage();
+        if(m==null||m.trim().isEmpty()) return "我刚才走神了，你再跟我说一次好吗？";
+        String low=m.toLowerCase(java.util.Locale.ROOT);
+        if(m.contains("详情")||m.contains("{")||low.contains("http")||low.contains("code")
+                ||low.contains("exception")||low.contains("vlm")||low.contains("json")||m.contains("请求被拒绝")){
+            try{ store.addAudit("聊天出错",m,"已转人话回复"); }catch(Exception ignored){}
+            if(low.contains("vlm")||m.contains("图片")||m.contains("看图"))
+                return "图我收到了，就是这会儿看不清里面是什么。你跟我说说图里有什么，我陪你一起聊。";
+            return "刚才没接上，你再跟我说一次好吗？";
+        }
+        return m;
+    }
     void sendMessage(String text){ sendMessage(text,false); }
     void sendMessage(String text,boolean consumeAttachments){
         if(text.trim().equals("去配置模型")||text.trim().equals("配置模型")){
@@ -1588,7 +1602,7 @@ public class MainActivity extends Activity {
                         scrollChat();
                         return;
                     }
-                    ensureReplyBubble(holder,e.getMessage()==null?"出错了，再试一次。":e.getMessage());
+                    ensureReplyBubble(holder,humanChatError(e));
                     setWorkStatus(null);
                     setMascotState(XiaobaiView.State.IDLE);
                     endTask(epoch);
@@ -4570,14 +4584,26 @@ public class MainActivity extends Activity {
             TextView ft=tv(remarkName,16,TEXT,true);
             LinearLayout.LayoutParams flp=new LinearLayout.LayoutParams(0,-2,1); flp.leftMargin=dp(12);
             head.addView(ft,flp);
-            head.addView(tv("›",20,SUB,false));
-            head.setClickable(true);
+            TextView chev=tv("›",20,SUB,false);
+            head.addView(chev);
+            head.setClickable(true); head.setFocusable(true);
+            head.setMinimumHeight(dp(64));
+            av.setClickable(false); ft.setClickable(false); chev.setClickable(false);
             fc.addView(head);
             LinearLayout menu=new LinearLayout(this); menu.setOrientation(LinearLayout.VERTICAL);
             menu.setVisibility(View.GONE);
             menu.addView(tv(XiaobaiView.skinLabel(f.skin)+" · 昵称 "+f.name+" · "+Identity.tail(f.pub),13,SUB,false),lp(-1,-2,10));
-            head.setOnClickListener(v->menu.setVisibility(
-                menu.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
+            // v0.7.41 修复：菜单必须加入好友卡片，否则点头像展开了也看不见
+            fc.addView(menu);
+            View.OnClickListener toggle=v->{
+                boolean open=menu.getVisibility()!=View.VISIBLE;
+                menu.setVisibility(open?View.VISIBLE:View.GONE);
+                chev.setText(open?"⌄":"›");
+                menu.requestLayout(); fc.requestLayout();
+            };
+            head.setOnClickListener(toggle);
+            av.setOnClickListener(toggle);
+            ft.setOnClickListener(toggle);
             EditText remark=input("备注名，如「老张的小白」",false);
             remark.setText(f.remark==null?"":f.remark);
             menu.addView(remark,lp(-1,-2,10));
@@ -6171,8 +6197,7 @@ public class MainActivity extends Activity {
             }
             final int fok=ok; final String ferr=err;
             runOnUiThread(()->{
-                if(fok>0) toast("已添加"+fok+"个附件，点右上角×可删，输入问题后点发送");
-                else if(ferr!=null) toast("附件没加上："+ferr);
+                if(fok==0 && ferr!=null) toast("附件没加上："+ferr);
             });
         });
     }
