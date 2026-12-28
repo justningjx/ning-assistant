@@ -132,28 +132,112 @@ public class ChatClient {
     }
 
     /** messages: [role, content] 列表；imageBase64 可为 null。流式回调 partial 全文。 */
+    /** v0.7.38 最近一次回答来源（界面明示由谁回答）。 */
+    public static volatile String lastAnswerSource = "";
     public static String chat(Store store, List<String[]> history,
                               String imageBase64, OnToken onToken) throws Exception {
-        // v0.7.18 相关记忆召回：用最后一条用户消息挑最相关的记忆进提示
         String query = null;
         for(int i=history.size()-1;i>=0;i--)
             if("user".equals(history.get(i)[0])){ query = history.get(i)[1]; break; }
-        return chatCustom(store, systemPrompt(store, query), history, imageBase64, onToken);
+        String system = systemPrompt(store, query);
+        // v0.7.38 本地+在线双模型：本地快答简单问题，在线保质复杂问题
+        boolean localReady=false;
+        for(LocalModel.Spec sp:LocalModel.SPECS)
+            if(LocalModel.ready(store.appContext,sp)){ localReady=true; break; }
+        String[] online = onlineChoice(store); // {providerId, model} 或 null
+        if(store.dualModelOn() && localReady && online!=null && imageBase64==null){
+            boolean toolRound = query!=null && query.startsWith("【工具结果】");
+            if(!toolRound && isSimpleQuery(query)){
+                try{
+                    String out = LocalModel.chat(store.appContext,store,history,onToken);
+                    if(!looksUncertain(out)){
+                        lastAnswerSource="本地模型 "+LocalModel.current(store).name;
+                        return out;
+                    }
+                    // 本地不确定 → 升级在线（下面走在线）
+                }catch(Exception e){
+                    if("已停止".equals(e.getMessage())||"已停止。".equals(e.getMessage())) throw e;
+                    // 本地失败 → 在线兜底
+                }
+            }
+            try{
+                String out = chatCustomAs(store,online[0],online[1],system,history,null,onToken);
+                lastAnswerSource="在线模型 "+Providers.byId(online[0]).name+" / "+online[1];
+                return out;
+            }catch(Exception e){
+                if(e.getMessage()!=null && e.getMessage().startsWith("已停止")) throw e;
+                // 在线超时/失败 → 本地兜底
+                String out = LocalModel.chat(store.appContext,store,history,onToken);
+                lastAnswerSource="本地模型（在线没连上，已兜底）";
+                return out;
+            }
+        }
+        String out = chatCustom(store, system, history, imageBase64, onToken);
+        lastAnswerSource = "local".equals(store.providerId())
+            ? "本地模型 "+LocalModel.current(store).name
+            : "mock".equals(store.providerId()) ? "演示模式"
+            : "在线模型 "+Providers.byId(store.providerId()).name+" / "+store.model();
+        return out;
+    }
+    /** 可用的在线选择：当前在线服务商（有Key）优先，其次记住的在线服务商，其次硅基。 */
+    static String[] onlineChoice(Store store){
+        String[][] cands={
+            {store.providerId(),store.model()},
+            {store.prefs.getString("online_provider",""),store.prefs.getString("online_model","")},
+            {"siliconflow","Qwen/Qwen2.5-7B-Instruct"}};
+        for(String[] c:cands){
+            if(c[0]==null||c[0].isEmpty()||c[0].equals("local")||c[0].equals("mock")) continue;
+            Providers.Provider p=Providers.byId(c[0]);
+            if(!p.id.equals(c[0])) continue;
+            if(p.needsKey && store.apiKey(p.id).isEmpty()) continue;
+            String m=c[1]; boolean ok=false;
+            for(String x:p.models) if(x.equals(m)) ok=true;
+            if(!ok) m=p.models[0];
+            return new String[]{p.id,m};
+        }
+        return null;
+    }
+    /** 简单短问走本地：短、闲聊/常识/短答；复杂/长文/要查要写走在线。 */
+    static boolean isSimpleQuery(String q){
+        if(q==null) return false;
+        String s=q.trim();
+        if(s.isEmpty()||s.length()>40) return false;
+        String[] complex={"写","分析","为什么","怎么","如何","方案","代码","程序","总结","对比","比较",
+            "计划","详细","文章","故事","检查","搜索","查一下","查查","最新","新闻","翻译","解释",
+            "区别","推荐","排行","生成","画","做一个","帮我做","列出","步骤","原因","评价","设计"};
+        for(String w:complex) if(s.contains(w)) return false;
+        return true;
+    }
+    static boolean looksUncertain(String out){
+        if(out==null||out.trim().isEmpty()) return true;
+        String s=out.trim();
+        if(Tools.parseCall(s)!=null) return false; // 本地决定调工具，尊重它
+        String[] unsure={"不知道","不确定","无法回答","没法回答","我不清楚","不太清楚","抱歉，我",
+            "作为AI","作为 AI","无法确定","没有足够"};
+        for(String w:unsure) if(s.contains(w)) return true;
+        return false;
     }
 
     /** 自定义系统提示版：简报 / 点子 / 空间生成等内部任务用。 */
     public static String chatCustom(Store store, String system,
                               List<String[]> history, String imageBase64, OnToken onToken) throws Exception {
-        Providers.Provider prov = Providers.byId(store.providerId());
+        return chatCustomAs(store,null,null,system,history,imageBase64,onToken);
+    }
+    /** v0.7.38 指定服务商/模型版（双模型在线路用，不改用户保存的选择）。 */
+    public static String chatCustomAs(Store store, String provId, String modelName, String system,
+                              List<String[]> history, String imageBase64, OnToken onToken) throws Exception {
+        Providers.Provider prov = Providers.byId(provId!=null?provId:store.providerId());
+        String useModel = modelName!=null?modelName:store.model();
         if(prov.id.equals("mock")) return mockReply(history, onToken);
         if(prov.id.equals("local")){
-            store.prefs.edit().putString("local_model_id",store.model()).apply();
+            // v0.7.39 不回写 local_model_id：用户选的离线模型以保存值为准，请求不改配置
             return LocalModel.chat(store.appContext,store,history,onToken);
         }
-        // 填了硅基Key却没切服务商（默认Gemini需代理）是最常见的连不上：自动切硅基并保存
+        // 填了硅基Key却没切服务商时当次请求改走硅基；v0.7.39 只影响当次，
+        // 绝不回写覆盖用户已保存的服务商/模型选择（更新/兜底不破坏已配置模型）
         if(prov.needsKey && store.apiKey(prov.id).isEmpty() && !store.apiKey("siliconflow").isEmpty()){
             prov=Providers.byId("siliconflow");
-            store.setModel("siliconflow","Qwen/Qwen2.5-7B-Instruct");
+            if(provId==null) useModel="Qwen/Qwen2.5-7B-Instruct";
         }
         String key = store.apiKey(prov.id);
         if(!prov.id.equals("ollama") && key.isEmpty())
@@ -186,20 +270,20 @@ public class ChatClient {
         Fail last=null;
         for(int attempt=0;attempt<2;attempt++){
             if(epoch!=cancelEpoch) throw new Exception("已停止。");
-            try{ return attemptOnce(store,prov,base,key,msgs,true,onToken); }
+            try{ return attemptOnce(store,prov,useModel,base,key,msgs,true,onToken); }
             catch(Fail f){
                 last=f;
                 if(epoch!=cancelEpoch) throw new Exception("已停止。");
                 if(!f.retryable) throw new Exception(f.getMessage());
                 // 模型失效/参数不兼容：硅基自动换快模型兜底再试，不让用户卡死
-                if(prov.id.equals("siliconflow") && !store.model().equals("Qwen/Qwen2.5-7B-Instruct")
+                if(prov.id.equals("siliconflow") && provId==null && !useModel.equals("Qwen/Qwen2.5-7B-Instruct")
                     && f.getMessage()!=null && (f.getMessage().contains("模型不存在")||f.getMessage().contains("请求被拒绝")))
-                    store.setModel("siliconflow","Qwen/Qwen2.5-7B-Instruct");
+                    useModel="Qwen/Qwen2.5-7B-Instruct"; // 当次重试换模型，不覆盖用户保存的选择
                 if(attempt==0){ try{ Thread.sleep(400); }catch(InterruptedException ignored){} }
             }
         }
         if(epoch!=cancelEpoch) throw new Exception("已停止。");
-        try{ return attemptOnce(store,prov,base,key,msgs,false,onToken); }
+        try{ return attemptOnce(store,prov,useModel,base,key,msgs,false,onToken); }
         catch(Fail f){ throw new Exception(epoch!=cancelEpoch?"已停止。":f.getMessage()); }
     }
 
@@ -208,10 +292,10 @@ public class ChatClient {
         Fail(String msg,boolean retryable){ super(msg); this.retryable=retryable; }
     }
 
-    static String attemptOnce(Store store,Providers.Provider prov,String base,String key,
+    static String attemptOnce(Store store,Providers.Provider prov,String useModel,String base,String key,
                               JSONArray msgs,boolean stream,OnToken onToken) throws Exception {
-        JSONObject body = new JSONObject().put("model",store.model()).put("messages",msgs).put("stream",stream).put("max_tokens",voiceFast?320:900); // v0.7.0 通话限长320，防长篇拖尾
-        String mdl=store.model();
+        JSONObject body = new JSONObject().put("model",useModel).put("messages",msgs).put("stream",stream).put("max_tokens",voiceFast?320:900); // v0.7.0 通话限长320，防长篇拖尾
+        String mdl=useModel;
         // enable_thinking只发给支持思考开关的模型；发给Qwen2.5等普通模型会被硅基400拒绝（连不上根源之一）
         if((prov.id.equals("siliconflow")||prov.id.equals("zhipu"))
             && (mdl.contains("Qwen3")||mdl.contains("GLM-Z1")||mdl.contains("glm-4.7")||mdl.contains("DeepSeek-R1")))
@@ -249,7 +333,7 @@ public class ChatClient {
                 }
             }catch(Exception ignored){}
             if(out.trim().isEmpty())
-                throw new Fail("模型没有返回内容（"+prov.name+" / "+store.model()+"）。推理模型偶尔会这样，已自动重试；还不行就换 Qwen/Qwen2.5-7B-Instruct 这类响应快的模型。",true);
+                throw new Fail("模型没有返回内容（"+prov.name+" / "+useModel+"）。推理模型偶尔会这样，已自动重试；还不行就换 Qwen/Qwen2.5-7B-Instruct 这类响应快的模型。",true);
             out=JsonText.clean(out);
             if(onToken!=null) onToken.token(out);
             return out;
@@ -307,8 +391,8 @@ public class ChatClient {
             return JsonText.clean(reasoning.toString()); // 个别模型把工具调用写进 reasoning
         if(full.toString().trim().isEmpty())
             throw new Fail(reasoning.length()>0
-                ? "模型只输出了思考过程、没给正文（"+store.model()+"）。已自动重试；还不行就换 Qwen/Qwen2.5-7B-Instruct 这类响应快的模型。"
-                : "模型没有返回内容（"+prov.name+" / "+store.model()+"）。已自动重试；还不行就换个模型试试。",true);
+                ? "模型只输出了思考过程、没给正文（"+useModel+"）。已自动重试；还不行就换 Qwen/Qwen2.5-7B-Instruct 这类响应快的模型。"
+                : "模型没有返回内容（"+prov.name+" / "+useModel+"）。已自动重试；还不行就换个模型试试。",true);
         return JsonText.clean(full.toString());
     }
 

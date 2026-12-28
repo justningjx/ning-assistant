@@ -127,7 +127,7 @@ public class Identity {
         f.remark=useRemark;
         list.add(f); saveFriends(store,list);
         store.addAudit("加好友",f.display()+"（扫码）","成功");
-        return "好友加好啦："+f.display()+"（"+XiaobaiView.skinLabel(f.skin)+"形象）。"
+        return "好友加好啦："+f.display()+"（"+XiaobaiView.skinLabel(f.skin)+"）。"
             +(dup?"注意：已经有同名的好友了，建议给它改个备注名区分，点好友就能改。":"");
     }
     public static void setRemark(Store store,String pub,String remark){

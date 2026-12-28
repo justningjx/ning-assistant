@@ -12,7 +12,50 @@ import java.util.UUID;
 public class Store {
     public final SharedPreferences prefs;
     public final Context appContext;
-    public Store(Context c){ appContext=c.getApplicationContext(); prefs = c.getSharedPreferences("ning", Context.MODE_PRIVATE); }
+    public Store(Context c){
+        appContext=c.getApplicationContext();
+        prefs = c.getSharedPreferences("ning", Context.MODE_PRIVATE);
+        preserveModelConfigOnUpgrade();
+    }
+    /**
+     * v0.7.39 开发规范（主人指令）：版本更新绝不破坏用户已配置好的模型。
+     * 在线服务商/Key/模型名、离线本地模型选择、双模型开关升级后完整保留，
+     * 不能每更新一次就让用户重新配置一回。规则：
+     * 1) prefs 键名永久稳定：provider/model/online_provider/online_model/
+     *    key_<服务商>/ollama_base/local_model_id/dual_model，不得改名或换文件；
+     * 2) 默认值只在键不存在时补齐，绝不覆盖已有值；
+     * 3) 本地模型文件放 getFilesDir()/models 持久目录（见 LocalModel.dir），
+     *    不放 cache，升级/清缓存都不丢；
+     * 4) 自动兜底/自动切换只影响当次请求，绝不回写覆盖用户保存的选择；
+     * 5) 空值保存不覆盖已有 Key/地址（删 Key 走显式删除入口）。
+     */
+    void preserveModelConfigOnUpgrade(){
+        android.content.SharedPreferences.Editor ed=prefs.edit();
+        boolean changed=false;
+        if(!prefs.contains("provider")){ ed.putString("provider","siliconflow"); changed=true; }
+        if(!prefs.contains("model")){
+            Providers.Provider prov=Providers.byId(prefs.getString("provider","siliconflow"));
+            ed.putString("model",prov.models[0]); changed=true;
+        }
+        if(!prefs.contains("dual_model")){ ed.putBoolean("dual_model",true); changed=true; }
+        if(!prefs.contains("local_model_id")){
+            // 已选本机模型就沿用其 id；否则默认主推，已下载的其他模型运行时自动兜底
+            String sel="local".equals(prefs.getString("provider",""))
+                ? prefs.getString("model","") : "";
+            boolean valid=false;
+            for(LocalModel.Spec sp:LocalModel.SPECS) if(sp.id.equals(sel)) valid=true;
+            ed.putString("local_model_id",valid?sel:LocalModel.SPECS[0].id); changed=true;
+        }
+        if(!prefs.contains("online_provider")){
+            String cur=prefs.getString("provider","");
+            if(!cur.isEmpty() && !"local".equals(cur) && !"mock".equals(cur)){
+                ed.putString("online_provider",cur);
+                ed.putString("online_model",prefs.getString("model",""));
+                changed=true;
+            }
+        }
+        if(changed) ed.commit();
+    }
 
     // ---- 小白的模型（单助手，设置里选） ----
     public String providerId(){ return prefs.getString("provider","siliconflow"); }
@@ -24,8 +67,16 @@ public class Store {
         return m;
     }
     public void setModel(String providerId,String model){
-        prefs.edit().putString("provider",providerId).putString("model",model).commit();
+        android.content.SharedPreferences.Editor ed=prefs.edit()
+            .putString("provider",providerId).putString("model",model);
+        // v0.7.38 双模型：记住在线服务商，切到本机模型也不丢在线配置
+        if(!"local".equals(providerId)&&!"mock".equals(providerId))
+            ed.putString("online_provider",providerId).putString("online_model",model);
+        if("local".equals(providerId)) ed.putString("local_model_id",model);
+        ed.commit();
     }
+    /** v0.7.38 双模型开关（默认开，两者都具备时生效）。 */
+    public boolean dualModelOn(){ return prefs.getBoolean("dual_model",true); }
     /** 清洗粘贴的 Key：去首尾/内部空白换行、误带的 Bearer 前缀与引号。 */
     public static String cleanKey(String raw){
         if(raw==null) return "";
@@ -45,16 +96,23 @@ public class Store {
     public boolean hasUsableModel(){
         Providers.Provider p=Providers.byId(providerId());
         if(p.id.equals("mock")) return false;
-        if(!p.needsKey) return true; // Ollama 本地（用户自选）
+        if(!p.needsKey) return true; // Ollama/本机模型（用户自选）
+        // v0.7.38 双模型：在线没 Key 但本机模型已下载，也算可用（本地兜底）
+        for(LocalModel.Spec sp:LocalModel.SPECS) if(LocalModel.ready(appContext,sp)) return true;
         if(!apiKey(p.id).isEmpty()) return true;
         return !apiKey("siliconflow").isEmpty(); // 填了硅基 Key 会自动切换（ChatClient 已有逻辑）
     }
     /** 单个 Key 立即保存（commit 同步落盘），输入框失焦时调用，不依赖保存按钮。 */
     public boolean saveKey(String providerId,String raw){
-        return prefs.edit().putString("key_"+providerId,cleanKey(raw)).commit();
+        String k=cleanKey(raw);
+        // v0.7.39 空值不覆盖已保存 Key（输入框被清空/未加载时保存不能把配置冲掉）
+        if(k.isEmpty() && !apiKey(providerId).isEmpty()) return true;
+        return prefs.edit().putString("key_"+providerId,k).commit();
     }
     public boolean saveOllamaBase(String raw){
-        return prefs.edit().putString("ollama_base",raw==null?"":raw.trim()).commit();
+        String v=raw==null?"":raw.trim();
+        if(v.isEmpty() && !prefs.getString("ollama_base","").isEmpty()) return true;
+        return prefs.edit().putString("ollama_base",v).commit();
     }
     // ---- 连接诊断：上次测试结果（只存结论与时间，不存 Key） ----
     public void recordTestResult(boolean ok,String msg){
@@ -74,9 +132,16 @@ public class Store {
     public boolean saveModelAndKeys(String providerId,String model,java.util.Map<String,String> keys){
         android.content.SharedPreferences.Editor ed=prefs.edit();
         ed.putString("provider",providerId).putString("model",model);
+        if(!"local".equals(providerId)&&!"mock".equals(providerId))
+            ed.putString("online_provider",providerId).putString("online_model",model);
+        if("local".equals(providerId)) ed.putString("local_model_id",model);
         for(java.util.Map.Entry<String,String> e:keys.entrySet()){
-            if(e.getKey().equals("ollama_base")) ed.putString("ollama_base",e.getValue().trim());
-            else ed.putString("key_"+e.getKey(),cleanKey(e.getValue()));
+            // v0.7.39 空值不覆盖已保存 Key/地址，保存全部配置不能冲掉旧配置
+            if(e.getKey().equals("ollama_base")){
+                if(!e.getValue().trim().isEmpty()) ed.putString("ollama_base",e.getValue().trim());
+            } else if(!cleanKey(e.getValue()).isEmpty()){
+                ed.putString("key_"+e.getKey(),cleanKey(e.getValue()));
+            }
         }
         return ed.commit();
     }

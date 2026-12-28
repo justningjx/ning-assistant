@@ -220,6 +220,38 @@ public class Icons extends View {
                 line(c, 15.1f, 6.6f, 17.4f, 8.9f);
                 break;
             }
+            case "camera": // 相机：圆角机身+镜头+取景器凸起（附件菜单）
+                path(c, poly(8.5f, 6.5f, 10, 4.5f, 14, 4.5f, 15.5f, 6.5f), false);
+                rrect(c, 3.5f, 6.5f, 20.5f, 19, 3, false);
+                circle(c, 12, 12.8f, 3.6f, false);
+                circle(c, 17.6f, 9.3f, 0.7f, true);
+                break;
+            case "video": // 视频：圆圈+播放三角（附件菜单）
+                circle(c, 12, 12, 8.6f, false);
+                Path tri=new Path();
+                tri.moveTo(u(10.2f),u(8.8f)); tri.lineTo(u(16.2f),u(12)); tri.lineTo(u(10.2f),u(15.2f)); tri.close();
+                path(c, tri, true);
+                break;
+            case "paperclip": { // 文件：回形针（附件菜单）
+                Path clip=new Path();
+                clip.moveTo(u(19.5f),u(11.5f));
+                clip.lineTo(u(11.8f),u(19.2f));
+                clip.quadTo(u(8.6f),u(22.4f),u(5.4f),u(19.2f));
+                clip.quadTo(u(2.2f),u(16),u(5.4f),u(12.8f));
+                clip.lineTo(u(14.6f),u(3.6f));
+                clip.quadTo(u(16.8f),u(1.4f),u(19f),u(3.6f));
+                clip.quadTo(u(21.2f),u(5.8f),u(19f),u(8f));
+                clip.lineTo(u(10.6f),u(16.4f));
+                clip.quadTo(u(9.2f),u(17.8f),u(7.8f),u(16.4f));
+                clip.quadTo(u(6.4f),u(15),u(7.8f),u(13.6f));
+                clip.lineTo(u(15.2f),u(6.2f));
+                path(c, clip, false);
+                break;
+            }
+            case "arrowUp": // 发送上箭头（浅蓝圆底由界面绘制）
+                line(c, 12, 18.5f, 12, 6);
+                path(c, poly(6.2f, 11.2f, 12, 5.4f, 17.8f, 11.2f), false);
+                break;
             case "image":
                 rrect(c, 3.5f, 5, 20.5f, 19, 2.5f, false);
                 circle(c, 9, 10, 1.8f, false);
