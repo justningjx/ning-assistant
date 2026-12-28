@@ -7,7 +7,7 @@ import Foundation
 enum ClawSiliconFlow {
     static let siliconFlowBase = "https://api.siliconflow.cn/v1" // 国内基址，pk-/sk- Key 均 Bearer
     static let chatModel = "Qwen/Qwen2.5-7B-Instruct"
-    static let visionModel = "Qwen/Qwen2-VL-7B-Instruct" // 视觉理解/OCR
+    static let visionModel = "PaddlePaddle/PaddleOCR-VL-1.5" // 视觉理解/OCR
     static let imageModel = "Kwai-Kolors/Kolors"
     static let videoModel = "Wan-AI/Wan2.1-T2V-14B" // 付费：花费上限 0 时拦截不调用
     static let ttsModel = "FunAudioLLM/CosyVoice2-0.5B"

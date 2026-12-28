@@ -27,7 +27,7 @@ public class SiliconFlow {
 
     // 默认模型（免费优先；模型广场上下线以官方为准，可在工具参数里传 model 覆盖）
     public static final String M_CHAT = "Qwen/Qwen2.5-7B-Instruct";
-    public static final String M_VISION = "Qwen/Qwen2-VL-7B-Instruct";
+    public static final String M_VISION = "PaddlePaddle/PaddleOCR-VL-1.5"; // v0.7.45 硅基免费视觉只剩OCR类（Qwen2-VL已不在免费表）
     public static final String M_IMAGE = "Kwai-Kolors/Kolors";
     public static final String M_VIDEO = "Wan-AI/Wan2.1-T2V-14B"; // 付费：上限0时拦截
     public static final String M_TTS = "FunAudioLLM/CosyVoice2-0.5B";
@@ -40,7 +40,7 @@ public class SiliconFlow {
         "Qwen/Qwen2.5-7B-Instruct","Qwen/Qwen3-8B","THUDM/glm-4-9b-chat","THUDM/GLM-4-9B-0414",
         "THUDM/GLM-Z1-9B-0414","deepseek-ai/DeepSeek-R1-Distill-Qwen-7B",
         "deepseek-ai/DeepSeek-R1-0528-Qwen3-8B","Qwen/Qwen2.5-Coder-7B-Instruct",
-        "internlm/internlm2_5-7b-chat","Qwen/Qwen2-VL-7B-Instruct",
+        "internlm/internlm2_5-7b-chat","PaddlePaddle/PaddleOCR-VL-1.5","deepseek-ai/DeepSeek-OCR",
         "Kwai-Kolors/Kolors","black-forest-labs/FLUX.1-schnell",
         "FunAudioLLM/SenseVoiceSmall","FunAudioLLM/CosyVoice2-0.5B",
         "BAAI/bge-m3","BAAI/bge-large-zh-v1.5","BAAI/bge-reranker-v2-m3",

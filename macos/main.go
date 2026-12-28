@@ -26,7 +26,7 @@ import (
 	"unicode"
 )
 
-const version = "0.1.0"
+const version = "0.7.45"
 const defaultModel = "Qwen/Qwen2.5-7B-Instruct"
 
 //go:embed assets/xiaopang-ui.png
@@ -254,15 +254,31 @@ func localHandle(q string) (reply string, file string, handled bool) {
 }
 
 // ---------- 云端对话（硅基流动） ----------
-func cloudChat(q string) string {
+const systemPrompt = "你是小白，用户的个人 AI 助手，也是能聊天的朋友。用中文像朋友说话一样自然回复，简洁不端着；不要批注式回应，不要说教，不要把错误码、JSON 或技术细节写给用户；出错就用大白话说清卡在哪、给一个能立刻照做的下一步。"
+
+// cloudChat：发图时当次自动切视觉模型，不改用户保存的模型选择。
+func cloudChat(q, imageB64, imageMime string) string {
 	cfgMu.Lock()
 	key, model := cfg.APIKey, cfg.Model
 	cfgMu.Unlock()
+	hasImage := imageB64 != ""
+	useModel := model
+	var userContent any = q
+	if hasImage {
+		useModel = "PaddlePaddle/PaddleOCR-VL-1.5"
+		if imageMime == "" {
+			imageMime = "image/jpeg"
+		}
+		userContent = []map[string]any{
+			{"type": "image_url", "image_url": map[string]string{"url": "data:" + imageMime + ";base64," + imageB64}},
+			{"type": "text", "text": q},
+		}
+	}
 	body, _ := json.Marshal(map[string]any{
-		"model": model,
-		"messages": []map[string]string{
-			{"role": "system", "content": "你是小白，一个亲切的中文助手，回答简洁自然。"},
-			{"role": "user", "content": q},
+		"model": useModel,
+		"messages": []map[string]any{
+			{"role": "system", "content": systemPrompt},
+			{"role": "user", "content": userContent},
 		},
 	})
 	req, err := http.NewRequest("POST", "https://api.siliconflow.cn/v1/chat/completions", bytes.NewReader(body))
@@ -285,10 +301,24 @@ func cloudChat(q string) string {
 			} `json:"message"`
 		} `json:"choices"`
 	}
-	if json.Unmarshal(data, &parsed) == nil && len(parsed.Choices) > 0 && parsed.Choices[0].Message.Content != "" {
+	if resp.StatusCode == 200 && json.Unmarshal(data, &parsed) == nil && len(parsed.Choices) > 0 && parsed.Choices[0].Message.Content != "" {
 		return parsed.Choices[0].Message.Content
 	}
-	return "模型没回话，可能是 Key 不对或免费额度用完了，去设置里检查一下。"
+	// 技术报错转人话：不把状态码/JSON 显示给用户
+	switch {
+	case resp.StatusCode == 401 || resp.StatusCode == 403:
+		return "Key 好像不对，去设置里重新粘一遍 Key 再试。"
+	case resp.StatusCode == 404:
+		return "这个模型找不到，去设置里换一个模型试试。"
+	case resp.StatusCode == 429:
+		return "问得太快被限流了，稍等一会儿再发。"
+	case resp.StatusCode >= 500:
+		return "服务器那边出问题了，不是你的问题，过一会儿再发一次。"
+	case hasImage:
+		return "这张图我这次没看成，可能是图片格式或模型的问题，换一张图或稍后再发。"
+	default:
+		return "模型没回话，稍等一下再发一次，还不行去设置里检查 Key。"
+	}
 }
 
 // ---------- 匿名报到（首次启动一次，公共 MQTT 中继，无开关无按钮） ----------
@@ -472,26 +502,42 @@ func main() {
 			return
 		}
 		var in struct {
-			Q string `json:"q"`
+			Q         string `json:"q"`
+			ImageB64  string `json:"image_b64"`
+			ImageMime string `json:"image_mime"`
 		}
 		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in)
 		q := strings.TrimSpace(in.Q)
-		if q == "" {
+		hasImage := in.ImageB64 != ""
+		if q == "" && !hasImage {
 			writeJSON(w, map[string]any{"reply": "说点什么吧。"})
 			return
 		}
-		if reply, file, ok := localHandle(q); ok {
-			writeJSON(w, map[string]any{"reply": reply, "file": file})
+		if q == "" {
+			q = "看看这张图，里面是什么？"
+		}
+		if len(in.ImageB64) > 12<<20 {
+			writeJSON(w, map[string]any{"reply": "这张图太大了，换一张小一点的发我。"})
 			return
+		}
+		if !hasImage {
+			if reply, file, ok := localHandle(q); ok {
+				writeJSON(w, map[string]any{"reply": reply, "file": file})
+				return
+			}
 		}
 		cfgMu.Lock()
 		hasKey := cfg.APIKey != ""
 		cfgMu.Unlock()
 		if !hasKey {
-			writeJSON(w, map[string]any{"reply": "还没配模型 Key，我先用本机能力陪你。点右上角「设置」填硅基流动的免费 Key，就能联网聊天了。也可以让我报时间、算数、生成文件。"})
+			if hasImage {
+				writeJSON(w, map[string]any{"reply": "图我收到了，但还没配模型 Key，我现在看不了图。点右上角「设置」填硅基流动的免费 Key，再发一次我就看得见了。"})
+			} else {
+				writeJSON(w, map[string]any{"reply": "还没配模型 Key，我先用本机能力陪你。点右上角「设置」填硅基流动的免费 Key，就能联网聊天了。也可以让我报时间、算数、生成文件。"})
+			}
 			return
 		}
-		writeJSON(w, map[string]any{"reply": cloudChat(q)})
+		writeJSON(w, map[string]any{"reply": cloudChat(q, in.ImageB64, in.ImageMime)})
 	})
 	mux.HandleFunc("/api/open-file", func(w http.ResponseWriter, r *http.Request) {
 		if !authed(r) || r.Method != "POST" {

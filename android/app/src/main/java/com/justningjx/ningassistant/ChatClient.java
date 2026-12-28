@@ -136,6 +136,14 @@ public class ChatClient {
     public static volatile String lastAnswerSource = "";
     public static String chat(Store store, List<String[]> history,
                               String imageBase64, OnToken onToken) throws Exception {
+        java.util.List<String> imgs=new java.util.ArrayList<>();
+        if(imageBase64!=null) imgs.add(imageBase64);
+        return chatImages(store,history,imgs,onToken);
+    }
+    /** v0.7.45 多图版：最多4张全部传入视觉通道。 */
+    public static String chatImages(Store store, List<String[]> history,
+                              List<String> images, OnToken onToken) throws Exception {
+        String imageBase64=(images==null||images.isEmpty())?null:images.get(0);
         String query = null;
         for(int i=history.size()-1;i>=0;i--)
             if("user".equals(history.get(i)[0])){ query = history.get(i)[1]; break; }
@@ -172,7 +180,7 @@ public class ChatClient {
                 return out;
             }
         }
-        String out = chatCustom(store, system, history, imageBase64, onToken);
+        String out = chatCustomImages(store, system, history, images, onToken);
         lastAnswerSource = "local".equals(store.providerId())
             ? "本地模型 "+LocalModel.current(store).name
             : "mock".equals(store.providerId()) ? "演示模式"
@@ -221,17 +229,33 @@ public class ChatClient {
     /** 自定义系统提示版：简报 / 点子 / 空间生成等内部任务用。 */
     public static String chatCustom(Store store, String system,
                               List<String[]> history, String imageBase64, OnToken onToken) throws Exception {
-        return chatCustomAs(store,null,null,system,history,imageBase64,onToken);
+        java.util.List<String> imgs=new java.util.ArrayList<>();
+        if(imageBase64!=null) imgs.add(imageBase64);
+        return chatCustomImages(store,system,history,imgs,onToken);
+    }
+    public static String chatCustomImages(Store store, String system,
+                              List<String[]> history, List<String> images, OnToken onToken) throws Exception {
+        return chatCustomAsImages(store,null,null,system,history,images,onToken);
     }
     /** v0.7.38 指定服务商/模型版（双模型在线路用，不改用户保存的选择）。 */
     public static String chatCustomAs(Store store, String provId, String modelName, String system,
                               List<String[]> history, String imageBase64, OnToken onToken) throws Exception {
+        java.util.List<String> imgs=new java.util.ArrayList<>();
+        if(imageBase64!=null) imgs.add(imageBase64);
+        return chatCustomAsImages(store,provId,modelName,system,history,imgs,onToken);
+    }
+    public static String chatCustomAsImages(Store store, String provId, String modelName, String system,
+                              List<String[]> history, List<String> images, OnToken onToken) throws Exception {
+        String imageBase64=(images==null||images.isEmpty())?null:images.get(0);
         Providers.Provider prov = Providers.byId(provId!=null?provId:store.providerId());
         String useModel = modelName!=null?modelName:store.model();
         if(prov.id.equals("mock")) return mockReply(history, onToken);
         if(prov.id.equals("local")){
-            if(imageBase64!=null)
+            if(imageBase64!=null){
+                String v=tryVisionChannels(store,system,history,images,onToken);
+                if(v!=null) return v;
                 return "图我收到了，就是我现在看不清里面是什么。你跟我说说图里有什么，我陪你一起聊。";
+            }
             // v0.7.39 不回写 local_model_id：用户选的离线模型以保存值为准，请求不改配置
             return LocalModel.chat(store.appContext,store,history,onToken);
         }
@@ -249,9 +273,11 @@ public class ChatClient {
         // 服务商标了能看图不等于当前模型能看图，纯文字模型收到图会被拒，绝不把报错贴进聊天。
         boolean sendImage = imageBase64!=null;
         if(sendImage){
-            String vm = visionModelFor(prov,useModel);
-            if(vm!=null) useModel=vm;
-            else sendImage=false; // 没有视觉模型：不发图，下面让模型自然回应
+            // v0.7.45 多免费通道依次真试（智谱免费视觉优先），全失败才说看不清；
+            // 绝不把带图消息重试给纯文字模型。
+            String v=tryVisionChannels(store,system,history,images,onToken);
+            if(v!=null) return v;
+            sendImage=false;
         }
         JSONArray msgs = new JSONArray();
         msgs.put(new JSONObject().put("role","system").put("content", system));
@@ -263,8 +289,8 @@ public class ChatClient {
             if(lastUser && sendImage){
                 JSONArray content = new JSONArray();
                 content.put(new JSONObject().put("type","text").put("text", m[1]));
-                content.put(new JSONObject().put("type","image_url")
-                    .put("image_url", new JSONObject().put("url","data:image/jpeg;base64,"+imageBase64)));
+                for(String im:images) content.put(new JSONObject().put("type","image_url")
+                    .put("image_url", new JSONObject().put("url","data:image/jpeg;base64,"+im)));
                 msgs.put(new JSONObject().put("role","user").put("content", content));
             } else {
                 String text = m[1];
@@ -287,7 +313,7 @@ public class ChatClient {
                 if(epoch!=cancelEpoch) throw new Exception("已停止。");
                 if(!f.retryable) throw new Exception(f.getMessage());
                 // 模型失效/参数不兼容：硅基自动换快模型兜底再试，不让用户卡死
-                if(prov.id.equals("siliconflow") && provId==null && !useModel.equals("Qwen/Qwen2.5-7B-Instruct")
+                if(imageBase64==null && prov.id.equals("siliconflow") && provId==null && !useModel.equals("Qwen/Qwen2.5-7B-Instruct")
                     && ("model".equals(f.kind)))
                     useModel="Qwen/Qwen2.5-7B-Instruct"; // 当次重试换模型，不覆盖用户保存的选择
                 if(attempt==0){ try{ Thread.sleep(400); }catch(InterruptedException ignored){} }
@@ -321,6 +347,91 @@ public class ChatClient {
             throw new Exception(f.getMessage());
         }
     }
+
+    /** v0.7.45 免费视觉通道（顺序）：智谱 glm-4.6v-flash（官方免费）→ 当前已选视觉模型
+     *  → Gemini 免费额度 → OpenRouter :free 视觉 → 硅基免费 OCR（PaddleOCR-VL-1.5/DeepSeek-OCR）。
+     *  任一成功即用；回复自称看不清视为失败换下一通道；全失败返回 null。 */
+    static String tryVisionChannels(Store store,String system,List<String[]> history,
+                                    List<String> images,OnToken onToken){
+        if(images==null||images.isEmpty()) return null;
+        List<String[]> chans=new java.util.ArrayList<>(); // provId, model, kind(vision/ocr)
+        if(!store.apiKey("zhipu").isEmpty()) chans.add(new String[]{"zhipu","glm-4.6v-flash","vision"});
+        Providers.Provider cur=Providers.byId(store.providerId());
+        if(isVisionModel(store.model()) && !store.apiKey(cur.id).isEmpty()
+            && !(cur.id.equals("siliconflow")&&store.model().toLowerCase(Locale.ROOT).contains("qwen2-vl")))
+            chans.add(new String[]{cur.id,store.model(),"vision"});
+        if(!store.apiKey("gemini").isEmpty()) chans.add(new String[]{"gemini","gemini-2.0-flash","vision"});
+        if(!store.apiKey("openrouter").isEmpty()) chans.add(new String[]{"openrouter","google/gemma-3-27b-it:free","vision"});
+        if(!store.apiKey("siliconflow").isEmpty()){
+            chans.add(new String[]{"siliconflow","PaddlePaddle/PaddleOCR-VL-1.5","ocr"});
+            chans.add(new String[]{"siliconflow","deepseek-ai/DeepSeek-OCR","ocr"});
+        }
+        java.util.Set<String> seen=new java.util.HashSet<>();
+        for(String[] ch:chans){
+            if(!seen.add(ch[0]+"/"+ch[1])) continue;
+            if(cancelEpoch<0) return null;
+            try{
+                Providers.Provider p=Providers.byId(ch[0]);
+                String key=store.apiKey(p.id);
+                JSONArray msgs=new JSONArray();
+                msgs.put(new JSONObject().put("role","system").put("content",
+                    "ocr".equals(ch[2])
+                    ? "你是图片文字提取助手。逐字提取图片中全部文字并简述画面主体，只输出提取结果，不解释、不寒暄。"
+                    : system+"\n【看图】用户发了"+Math.min(4,images.size())+"张图片，全部认真看完再回答，描述具体内容，不要说看不清。"));
+                int from=Math.max(0,history.size()-12);
+                for(int i=from;i<history.size();i++){
+                    String[] m=history.get(i);
+                    boolean lastUser=i==history.size()-1 && "user".equals(m[0]);
+                    if(lastUser){
+                        JSONArray content=new JSONArray();
+                        String text=m[1]==null?"":m[1].replaceAll("!\\[图片\\]\\(file://[^)]+\\)","").trim();
+                        if(text.isEmpty()) text="请看看这张图片，说说里面有什么。";
+                        content.put(new JSONObject().put("type","text").put("text",text));
+                        int n=0;
+                        for(String im:images){ if(n++>=4) break;
+                            content.put(new JSONObject().put("type","image_url")
+                                .put("image_url",new JSONObject().put("url","data:image/jpeg;base64,"+im)));
+                        }
+                        msgs.put(new JSONObject().put("role","user").put("content",content));
+                    }else{
+                        String text=m[1]==null?"":m[1].replaceAll("!\\[图片\\]\\(file://[^)]+\\)","[图片]");
+                        msgs.put(new JSONObject().put("role",m[0]).put("content",text));
+                    }
+                }
+                String out=attemptOnce(store,p,ch[1],p.base,key,msgs,false,null);
+                if(out==null||out.trim().length()<2||looksCannotSee(out)) continue;
+                lastAnswerSource="视觉模型 "+shortName(p)+" / "+ch[1];
+                if("ocr".equals(ch[2])){
+                    // OCR 只认字：把提取结果交给当前文字模型组织回答，失败就直接给提取结果
+                    try{
+                        List<String[]> h=new java.util.ArrayList<>();
+                        String q="请看看这张图片";
+                        for(int i=history.size()-1;i>=0;i--) if("user".equals(history.get(i)[0])){q=history.get(i)[1];break;}
+                        h.add(new String[]{"user","用户问："+q+"\n图片里提取到的内容：\n"+out+"\n请根据提取内容自然回答用户，不要提提取过程。"});
+                        String ans=chatCustom(store,system,h,null,null);
+                        if(ans!=null&&!ans.trim().isEmpty()&&!looksCannotSee(ans)){
+                            if(onToken!=null) onToken.token(ans);
+                            return ans;
+                        }
+                    }catch(Exception ignored){}
+                    if(onToken!=null) onToken.token(out);
+                    return out;
+                }
+                if(onToken!=null) onToken.token(out);
+                return out;
+            }catch(Exception e){
+                try{ store.addAudit("视觉通道",ch[0]+"/"+ch[1],"没成功，换下一免费通道"); }catch(Exception ignored){}
+            }
+        }
+        return null;
+    }
+    static boolean looksCannotSee(String out){
+        if(out==null) return true;
+        String s=out.replaceAll("\\s+","");
+        return s.contains("看不清")||s.contains("无法查看")||s.contains("不能查看")
+            ||s.contains("看不到图")||s.contains("无法识别图片")||s.contains("无法看到")
+            ||s.contains("没有图片")||s.contains("未提供图片");
+    }
     /** v0.7.42 当前模型能不能看图（按模型名判，不按服务商）。 */
     static boolean isVisionModel(String m){
         if(m==null) return false;
@@ -331,7 +442,7 @@ public class ChatClient {
     /** 发图时该用哪个视觉模型；当前模型能看就用它，同服务商有视觉模型就切它，没有返回 null。 */
     static String visionModelFor(Providers.Provider prov,String useModel){
         if(isVisionModel(useModel)) return useModel;
-        if(prov.id.equals("siliconflow")) return "Qwen/Qwen2-VL-7B-Instruct";
+        if(prov.id.equals("siliconflow")) return null; // v0.7.45 硅基无免费通用视觉，只有免费OCR，走多通道
         if(prov.id.equals("zhipu")) return "glm-4.6v-flash";
         if(prov.id.equals("gemini")) return "gemini-2.0-flash";
         if(prov.id.equals("openrouter")) return "google/gemma-3-27b-it:free";

@@ -40,7 +40,7 @@ enum ChatClient {
     /// 发图当次自动切视觉模型（不改用户保存的模型）；当前服务商没有视觉模型时返回 nil。
     static func visionModel(for providerId: String, current: String) -> String? {
         switch providerId {
-        case "siliconflow": return "Qwen/Qwen2-VL-7B-Instruct"
+        case "siliconflow": return "PaddlePaddle/PaddleOCR-VL-1.5"
         case "zhipu": return "glm-4.6v-flash"
         case "gemini": return current // Gemini Flash 本身能看图
         case "openrouter": return "google/gemma-3-27b-it:free"

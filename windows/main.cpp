@@ -14,6 +14,7 @@
 #include <vector>
 #include <cmath>
 #include <ctime>
+#include <commdlg.h>
 using namespace Gdiplus;
 
 #define IDC_CHAT 101
@@ -24,10 +25,14 @@ using namespace Gdiplus;
 #define IDC_PROGRESS 106
 #define IDC_OPENFILE 107
 #define IDC_SKIN 108
+#define IDC_IMAGE 109
 #define WM_APP_REPLY (WM_APP+1)
 #define WM_APP_DONE (WM_APP+2)
 
-static HWND g_hwnd=NULL,g_chat=NULL,g_input=NULL,g_status=NULL,g_prog=NULL,g_openBtn=NULL;
+static HWND g_hwnd=NULL,g_chat=NULL,g_input=NULL,g_status=NULL,g_prog=NULL,g_openBtn=NULL,g_imgBtn=NULL;
+static const wchar_t* kVersion=L"0.7.45";
+static std::string g_pendingImageB64; // 待发送图片（base64），发完清空
+static std::wstring g_pendingImageName;
 static HINSTANCE g_inst=NULL;
 static ULONG_PTR g_gdiplus=0;
 static Image* g_cat=NULL;   // 第二形象：小白猫
@@ -169,7 +174,7 @@ static DWORD WINAPI ReportThread(LPVOID){
                           -11644473600000ULL;
     char payload[256];
     snprintf(payload,sizeof(payload),
-        "{\"id_hash\":\"%s\",\"os\":\"windows\",\"ver\":\"0.7.25\",\"ts\":%llu}",
+        "{\"id_hash\":\"%s\",\"os\":\"windows\",\"ver\":\"0.7.45\",\"ts\":%llu}",
         idHash.c_str(),ms);
     WSADATA wsa;
     if(WSAStartup(MAKEWORD(2,2),&wsa)!=0) return 0;
@@ -254,6 +259,42 @@ static bool LocalHandle(const std::wstring& q,std::wstring& reply){
     }
     return false;
 }
+// ---------- 发图（v0.7.42 对齐安卓：自动切视觉模型，不改用户保存的模型） ----------
+static std::string Base64Encode(const unsigned char* data,size_t len){
+    static const char* T="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string o;
+    for(size_t i=0;i<len;i+=3){
+        unsigned v=data[i]<<16;
+        if(i+1<len)v|=data[i+1]<<8;
+        if(i+2<len)v|=data[i+2];
+        o+=T[(v>>18)&63]; o+=T[(v>>12)&63];
+        o+=(i+1<len)?T[(v>>6)&63]:'=';
+        o+=(i+2<len)?T[v&63]:'=';
+    }
+    return o;
+}
+static bool PickImage(){
+    wchar_t file[MAX_PATH]={0};
+    OPENFILENAMEW ofn={0};
+    ofn.lStructSize=sizeof(ofn); ofn.hwndOwner=g_hwnd;
+    ofn.lpstrFilter=L"图片\0*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp\0所有文件\0*.*\0";
+    ofn.lpstrFile=file; ofn.nMaxFile=MAX_PATH;
+    ofn.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST;
+    if(!GetOpenFileNameW(&ofn)) return false;
+    HANDLE h=CreateFileW(file,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+    if(h==INVALID_HANDLE_VALUE){ AppendChat(L"小白",L"这张图我没打开，换一张试试。"); return false; }
+    DWORD size=GetFileSize(h,NULL);
+    if(size==INVALID_FILE_SIZE||size>8*1024*1024){ CloseHandle(h); AppendChat(L"小白",L"这张图太大了，换一张小一点的发我。"); return false; }
+    std::vector<unsigned char> buf(size); DWORD read=0;
+    BOOL ok=ReadFile(h,buf.data(),size,&read,NULL); CloseHandle(h);
+    if(!ok||read!=size){ AppendChat(L"小白",L"这张图没读全，重新选一次吧。"); return false; }
+    g_pendingImageB64=Base64Encode(buf.data(),buf.size());
+    const wchar_t* base=wcsrchr(file,L'\\');
+    g_pendingImageName=base?base+1:file;
+    // 只显示缩略信息（文件名），不加「已添加」类注解
+    SetWindowTextW(g_status,(L"待发送图片："+g_pendingImageName).c_str());
+    return true;
+}
 // ---------- 云端对话 (WinHTTP) ----------
 static std::string JsonEscape(const std::string& s){
     std::string o;
@@ -280,12 +321,21 @@ static std::wstring JsonContent(const std::string& json){
     }
     return FromUtf8(out);
 }
-struct AskParam{ std::wstring q; };
+struct AskParam{ std::wstring q; std::string imageB64; };
 static DWORD WINAPI AskThread(LPVOID lp){
     AskParam* ap=(AskParam*)lp;
     std::wstring reply;
-    std::string body="{\"model\":\""+JsonEscape(ToUtf8(g_model))+"\",\"messages\":[{\"role\":\"system\",\"content\":\"你是小白，一个亲切的中文助手，回答简洁自然。\"},{\"role\":\"user\",\"content\":\""+JsonEscape(ToUtf8(ap->q))+"\"}]}";
-    HINTERNET ses=WinHttpOpen(L"Xiaobai/0.7.25",WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0);
+    bool hasImage=!ap->imageB64.empty();
+    // 发图当次切视觉模型，不改用户保存的模型选择
+    std::wstring useModel=hasImage?L"PaddlePaddle/PaddleOCR-VL-1.5":g_model;
+    std::string sys="你是小白，用户的个人 AI 助手，也是能聊天的朋友。用中文像朋友说话一样自然回复，简洁不端着；不要批注式回应，不要说教，不要把错误码、JSON 或技术细节写给用户；出错就用大白话说清卡在哪、给一个能立刻照做的下一步。";
+    std::string body;
+    if(hasImage){
+        body="{\"model\":\""+JsonEscape(ToUtf8(useModel))+"\",\"messages\":[{\"role\":\"system\",\"content\":\""+JsonEscape(sys)+"\"},{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jpeg;base64,"+ap->imageB64+"\"}},{\"type\":\"text\",\"text\":\""+JsonEscape(ToUtf8(ap->q))+"\"}]}]}";
+    }else{
+        body="{\"model\":\""+JsonEscape(ToUtf8(useModel))+"\",\"messages\":[{\"role\":\"system\",\"content\":\""+JsonEscape(sys)+"\"},{\"role\":\"user\",\"content\":\""+JsonEscape(ToUtf8(ap->q))+"\"}]}";
+    }
+    HINTERNET ses=WinHttpOpen(L"Xiaobai/0.7.45",WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0);
     HINTERNET con=ses?WinHttpConnect(ses,L"api.siliconflow.cn",INTERNET_DEFAULT_HTTPS_PORT,0):NULL;
     HINTERNET req=con?WinHttpOpenRequest(con,L"POST",L"/v1/chat/completions",NULL,WINHTTP_NO_REFERER,WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE):NULL;
     if(req){
@@ -298,8 +348,18 @@ static DWORD WINAPI AskThread(LPVOID lp){
                 if(!WinHttpReadData(req,&chunk[0],avail,&read)||read==0) break;
                 resp.append(chunk.c_str(),read);
             }
+            DWORD statusCode=0, scSize=sizeof(statusCode);
+            WinHttpQueryHeaders(req,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,
+                                WINHTTP_HEADER_NAME_BY_INDEX,&statusCode,&scSize,WINHTTP_NO_HEADER_INDEX);
             reply=JsonContent(resp);
-            if(reply.empty()) reply=L"模型没回话，可能是 Key 不对或免费额度用完了，去设置里检查一下。";
+            if(reply.empty()){
+                if(statusCode==401||statusCode==403) reply=L"Key 好像不对，去设置里重新粘一遍 Key 再试。";
+                else if(statusCode==404) reply=L"这个模型找不到，去设置里换一个模型试试。";
+                else if(statusCode==429) reply=L"问得太快被限流了，稍等一会儿再发。";
+                else if(statusCode>=500) reply=L"服务器那边出问题了，不是你的问题，过一会儿再发一次。";
+                else if(hasImage) reply=L"这张图我这次没看成，可能是图片格式或模型的问题，换一张图或稍后再发。";
+                else reply=L"模型没回话，稍等一下再发一次，还不行去设置里检查 Key。";
+            }
         } else reply=L"连不上硅基流动，检查一下网络，或者稍后再试。本机功能（时间、计算、生成文件）不受影响。";
     } else reply=L"连不上硅基流动，检查一下网络。本机功能不受影响。";
     if(req)WinHttpCloseHandle(req); if(con)WinHttpCloseHandle(con); if(ses)WinHttpCloseHandle(ses);
@@ -327,9 +387,11 @@ static INT_PTR CALLBACK SettingsProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     if(msg==WM_COMMAND){
         if(LOWORD(wp)==IDOK){
             wchar_t buf[1024]={0};
-            GetWindowTextW(keyEdit,buf,1024); g_apiKey=buf;
-            GetWindowTextW(modelEdit,buf,1024); g_model=buf;
-            if(g_model.empty()) g_model=L"Qwen/Qwen2.5-7B-Instruct";
+            // 更新/保存不破坏已配置模型：留空 = 不改动，绝不冲掉已保存的 Key/模型
+            GetWindowTextW(keyEdit,buf,1024);
+            if(buf[0]) g_apiKey=buf;
+            GetWindowTextW(modelEdit,buf,1024);
+            if(buf[0]) g_model=buf;
             g_skin=(SendMessageW(skinBox,CB_GETCURSEL,0,0)==1)?L"xiaocat":L"xiaopang";
             SaveConfig();
             if(g_hwnd) InvalidateRect(g_hwnd,NULL,TRUE);
@@ -351,7 +413,8 @@ static void Layout(HWND h){
     MoveWindow(g_chat,10,110,W-20,H-210,TRUE);
     MoveWindow(g_prog,10,H-92,W-20,14,TRUE);
     MoveWindow(g_status,10,H-74,W-20,20,TRUE);
-    MoveWindow(g_input,10,H-48,W-220,38,TRUE);
+    MoveWindow(g_input,10,H-48,W-310,38,TRUE);
+    MoveWindow(g_imgBtn,W-290,H-48,80,38,TRUE);
     MoveWindow(g_openBtn,W-200,H-48,90,38,TRUE);
     MoveWindow(GetDlgItem(h,IDC_SEND),W-100,H-48,90,38,TRUE);
     InvalidateRect(h,NULL,TRUE);
@@ -361,17 +424,23 @@ static void Send(){
     wchar_t buf[4096]={0};
     GetWindowTextW(g_input,buf,4096);
     std::wstring q=buf;
-    if(q.empty()) return;
+    bool hasImage=!g_pendingImageB64.empty();
+    if(q.empty()&&!hasImage) return;
+    if(q.empty()) q=L"看看这张图，里面是什么？";
     SetWindowTextW(g_input,L"");
-    AppendChat(L"你",q);
+    AppendChat(L"你",hasImage?(L"[图片 "+g_pendingImageName+L"] "+q):q);
     std::wstring reply;
-    if(LocalHandle(q,reply)){ AppendChat(L"小白",reply); return; }
+    if(!hasImage&&LocalHandle(q,reply)){ AppendChat(L"小白",reply); return; }
     if(g_apiKey.empty()){
-        AppendChat(L"小白",L"还没配模型 Key，我先用本机能力陪你。点右上角「设置」填硅基流动的免费 Key，就能联网聊天了。也可以让我报时间、算数、生成文件。");
+        g_pendingImageB64.clear(); g_pendingImageName.clear();
+        AppendChat(L"小白",hasImage
+            ? L"图我收到了，但还没配模型 Key，我现在看不了图。点右上角「设置」填硅基流动的免费 Key，再发一次我就看得见了。"
+            : L"还没配模型 Key，我先用本机能力陪你。点右上角「设置」填硅基流动的免费 Key，就能联网聊天了。也可以让我报时间、算数、生成文件。");
         return;
     }
     SetWorking(true);
-    AskParam* ap=new AskParam{q};
+    AskParam* ap=new AskParam{q,g_pendingImageB64};
+    g_pendingImageB64.clear(); g_pendingImageName.clear();
     HANDLE th=CreateThread(NULL,0,AskThread,ap,0,NULL);
     if(th) CloseHandle(th);
 }
@@ -386,8 +455,9 @@ static LRESULT CALLBACK WndProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         g_status=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,0,0,0,0,h,(HMENU)IDC_STATUS,g_inst,NULL);
         g_input=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL,0,0,0,0,h,(HMENU)IDC_INPUT,g_inst,NULL);
         g_openBtn=CreateWindowW(L"BUTTON",L"打开文件",WS_CHILD|WS_VISIBLE|WS_DISABLED,0,0,0,0,h,(HMENU)IDC_OPENFILE,g_inst,NULL);
+        g_imgBtn=CreateWindowW(L"BUTTON",L"发图片",WS_CHILD|WS_VISIBLE,0,0,0,0,h,(HMENU)IDC_IMAGE,g_inst,NULL);
         CreateWindowW(L"BUTTON",L"发送",WS_CHILD|WS_VISIBLE|BS_DEFPUSHBUTTON,0,0,0,0,h,(HMENU)IDC_SEND,g_inst,NULL);
-        HWND kids[]={g_chat,g_status,g_input,g_openBtn,GetDlgItem(h,IDC_SEND),GetDlgItem(h,IDC_SETTINGS)};
+        HWND kids[]={g_chat,g_status,g_input,g_openBtn,g_imgBtn,GetDlgItem(h,IDC_SEND),GetDlgItem(h,IDC_SETTINGS)};
         for(HWND k:kids) SendMessageW(k,WM_SETFONT,(WPARAM)font,TRUE);
         LoadConfig(); SetWorking(false);
         AppendChat(L"小白",L"你好呀，我是小白。配好硅基流动 Key 就能联网聊天，没配也能报时间、算数、生成文件。");
@@ -413,7 +483,7 @@ static LRESULT CALLBACK WndProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         SelectObject(dc,big); SetTextColor(dc,RGB(30,40,60));
         TextOutW(dc,118,22,L"小白",2);
         SelectObject(dc,small); SetTextColor(dc,RGB(110,120,135));
-        const wchar_t* sub=L"免费 AI 助手 · Win7 / Win11";
+        const wchar_t* sub=L"免费 AI 助手 · v0.7.45 · Win7 / Win11";
         TextOutW(dc,118,58,sub,(int)wcslen(sub));
         DeleteObject(big); DeleteObject(small);
         EndPaint(h,&ps);
@@ -437,6 +507,7 @@ static LRESULT CALLBACK WndProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         int id=LOWORD(wp);
         if(id==IDC_SEND) Send();
         else if(id==IDC_SETTINGS) OpenSettings();
+        else if(id==IDC_IMAGE) PickImage();
         else if(id==IDC_OPENFILE&&!g_lastFile.empty())
             ShellExecuteW(h,L"open",g_lastFile.c_str(),NULL,NULL,SW_SHOWNORMAL);
         return 0;

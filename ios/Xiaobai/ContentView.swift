@@ -818,7 +818,7 @@ struct SettingsView: View {
                     }
                 }
                 Section("关于") {
-                    LabeledContent("版本", value: "0.7.44 iOS（未签名，自签安装）")
+                    LabeledContent("版本", value: "0.7.45 iOS（未签名，自签安装）")
                     Text("小白是开源免费的 AI 助手，Key 只存在你手机的钥匙串里，不经过任何服务器。")
                         .font(.caption).foregroundColor(.secondary)
                 }

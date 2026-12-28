@@ -51,7 +51,7 @@ public class Tools {
     static {
         String[] known = {"time","calc","weather","search","fetch","note","notes","remind",
             "remember","recall","goal","connector_search","connector_open",
-            "generate_image","generate_video","search_images","translate","delete_chat","skills",
+            "generate_image","generate_video","search_images","translate","delete_chat","skills","watch_video",
             "tasks","routines","audit","workspace","screen_read","open_app","ui_action",
             "channel","node_status","skill_manage","heartbeat","cron","sessions","subtask","browser","canvas","siliconflow","generate_file",
             "file_find","code_explore","sub_agents","lan","change_skin","local_models"};
@@ -71,7 +71,7 @@ public class Tools {
             {"open_app","connector_open"},{"open_connector","connector_open"},{"platform_open","connector_open"},
             {"image_gen","generate_image"},{"generate_pic","generate_image"},{"draw","generate_image"},
             {"text_to_image","generate_image"},{"create_image","generate_image"},{"make_image","generate_image"},
-            {"video_gen","generate_video"},{"generate_vid","generate_video"},{"text_to_video","generate_video"},{"make_video","generate_video"},{"create_video","generate_video"},
+            {"video_gen","generate_video"},{"generate_vid","generate_video"},{"text_to_video","generate_video"},{"make_video","generate_video"},{"create_video","generate_video"},{"watch_link","watch_video"},{"video_watch","watch_video"},
             {"image_search","search_images"},{"search_image","search_images"},{"find_images","search_images"},
             {"find_image","search_images"},{"picture_search","search_images"},
             {"translation","translate"},
@@ -107,7 +107,7 @@ public class Tools {
         PRIMARY_ARG.put("note","text"); PRIMARY_ARG.put("remember","text");
         PRIMARY_ARG.put("recall","query"); PRIMARY_ARG.put("goal","title");
         PRIMARY_ARG.put("remind","text"); PRIMARY_ARG.put("connector_open","service");
-        PRIMARY_ARG.put("generate_image","prompt"); PRIMARY_ARG.put("generate_video","prompt"); PRIMARY_ARG.put("search_images","query");
+        PRIMARY_ARG.put("generate_image","prompt"); PRIMARY_ARG.put("generate_video","prompt"); PRIMARY_ARG.put("watch_video","url"); PRIMARY_ARG.put("search_images","query");
         PRIMARY_ARG.put("translate","text"); PRIMARY_ARG.put("delete_chat","keyword");
         PRIMARY_ARG.put("tasks","title"); PRIMARY_ARG.put("open_app","app");
         PRIMARY_ARG.put("ui_action","action"); PRIMARY_ARG.put("routines","title");
@@ -382,6 +382,7 @@ public class Tools {
     public static String stripProtocol(String text){
         if(text==null) return "";
         String s=OPTIONS_RE.matcher(JsonText.clean(text)).replaceAll("");
+        s=s.replaceAll("\\[\\[UPDATE:[^\\]]+\\]\\]",""); // 去更新按钮标记不显示原文
         s=s.replaceAll("<\\|[^|]*\\|>",""); // 特殊 token
         // [[TOOL: ...]]（含未闭合的半截）
         while(true){
@@ -474,6 +475,7 @@ public class Tools {
             case "connector_open": return "打开平台";
             case "generate_image": return "生成图片";
             case "generate_video": return "生成视频";
+            case "watch_video": return "看链接视频";
             case "search_images": return "搜索图片";
             case "translate": return "翻译";
             case "delete_chat": return "删除聊天记录";
@@ -656,7 +658,13 @@ public class Tools {
                         +"[打开"+svc.name+"]("+svc.homeUrl+")";
                 }
                 case "generate_image": return generateImage(store,JsonText.str(call.args,"prompt",JsonText.str(call.args,"text")));
-                case "generate_video": return generateVideo(ctx,store,JsonText.str(call.args,"prompt",JsonText.str(call.args,"text")));
+                case "generate_video": return generateVideo(ctx,store,JsonText.str(call.args,"prompt",JsonText.str(call.args,"text")),lastImageBase64,lastImagePath);
+                case "watch_video": {
+                    String u=JsonText.str(call.args,"url",JsonText.str(call.args,"link"));
+                    if(u.isEmpty()||!u.startsWith("http")) u=VideoWatch.firstUrl(JsonText.str(call.args,"text"));
+                    if(u==null) return "把视频链接发给我，我抽帧看画面讲给你听。";
+                    return VideoWatch.watchLink(ctx,store,u,JsonText.str(call.args,"question"));
+                }
                 case "search_images": return searchImages(JsonText.str(call.args,"query",JsonText.str(call.args,"q")));
                 case "translate": {
                     String t=JsonText.str(call.args,"text");
@@ -1055,7 +1063,8 @@ public class Tools {
             +"🔎 联网搜索、抓网页内容（免费）\n"
             +"📝 记笔记、记事、长期记忆、定目标、⏰ 提醒和闹钟（本机）\n"
             +"🌐 翻译、写文案、做计划、总结、改写（走你选的免费云端模型）\n"
-            +"👀 看图：点左下角 + 发图片给我看（需视觉模型）\n"
+            +"👀 看图/看视频：点左下角 + 发图片（可多张）或视频文件给我看；发抖音/Facebook/B站等视频链接我也能抽帧看画面讲内容（免费视觉通道，填智谱免费Key最稳）\n"
+            +"🎞️ 图生视频：发一张图说「让这张图动起来生成视频」，用你的图作首帧生成（智谱免费云端，没Key本机用你的图做动效）\n"
             +"📱 平台搜索：淘宝/京东/小红书/抖音等生成官方搜索链接（下单付款要你自己确认）\n"
             +"🗂️ 小白管家：任务清单、每天例行（简报/清单提醒）、记忆查看编辑、审批模式（问我/自动安全/禁止危险）+黑名单+花费上限、操作审计日志，都在 + 菜单里\n"
             +"👁️ 读屏与操作：你在系统设置手动开启无障碍后，我能读屏幕文字、打开App、返回/主页/滑动、点普通按钮；付款/登录/发送类永远不代点\n"
@@ -1173,7 +1182,13 @@ public class Tools {
     /** v0.7.21 生成视频：智谱免费 CogVideoX-Flash 云端真视频优先（零花费），
      *  没Key/失败本机合成：先生成或搜一张图，Ken Burns 动效+字幕+TTS配音编码 MP4。
      *  返回 [[VIDEO:路径]] 标记，聊天里直接播放。硅基视频模型收费，不调用（零花费）。 */
+    /** v0.7.45 最近一次用户附件图（聊天层写入，图生视频工具取用）。 */
+    public static volatile String lastImageBase64=null;
+    public static volatile String lastImagePath=null;
     public static String generateVideo(Context ctx,Store store,String prompt){
+        return generateVideo(ctx,store,prompt,lastImageBase64,lastImagePath);
+    }
+    public static String generateVideo(Context ctx,Store store,String prompt,String imageBase64,String imagePath){
         if(prompt==null||prompt.trim().isEmpty())
             return "能生成视频。你想生成什么视频？比如「生成一个小白跳舞的视频」。";
         String p=prompt.trim();
@@ -1188,6 +1203,9 @@ public class Tools {
                 JSONObject body=new JSONObject().put("model","cogvideox-flash").put("prompt",p)
                     .put("quality","speed").put("with_audio",false)
                     .put("size","720x1280").put("fps",30).put("duration",5);
+                // v0.7.45 图生视频：用户发的图作首帧（官方 image_url，接受 base64 data URI）
+                if(imageBase64!=null&&!imageBase64.isEmpty())
+                    body.put("image_url","data:image/jpeg;base64,"+imageBase64);
                 JSONObject r=new JSONObject(postJson(
                     "https://open.bigmodel.cn/api/paas/v4/videos/generations",body.toString(),zp));
                 String id=JsonText.str(r,"id");
@@ -1224,7 +1242,13 @@ public class Tools {
         // 2) 本机合成兜底：生图/搜图/当前形象图 -> 动效+字幕+配音
         try{
             android.graphics.Bitmap bmp=null;
-            String img=generateImage(store,p);
+            // v0.7.45 本机合成优先用用户发的图，不用搜图图
+            if(imagePath!=null) bmp=android.graphics.BitmapFactory.decodeFile(imagePath);
+            if(bmp==null&&imageBase64!=null){
+                byte[] raw=android.util.Base64.decode(imageBase64,android.util.Base64.DEFAULT);
+                bmp=android.graphics.BitmapFactory.decodeByteArray(raw,0,raw.length);
+            }
+            String img=bmp!=null?"":generateImage(store,p);
             Matcher m=Pattern.compile("!\\[[^\\]]*\\]\\((https?://[^)\\s]+)\\)").matcher(img);
             if(m.find()) bmp=downloadBitmap(m.group(1));
             if(bmp==null){
