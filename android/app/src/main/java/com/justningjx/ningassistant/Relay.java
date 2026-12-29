@@ -96,7 +96,7 @@ public class Relay {
                     try{ packet(s.getOutputStream(),0xE0,new byte[0]); }catch(Exception ignored){}
                     s.close();
                     store.addAudit("跨网发送","给 "+to.display()+"（"+type+"，经 "+host+"）","已发出");
-                    return "已发给 "+to.display()+"（经免费公共中继 "+host+"，对方打开小白就能收到；公共中继无保障，偶尔会延迟）。";
+                    return "已发出给 "+to.display()+"（经免费公共中继，对方打开小白在线时收到；对方离线可能收不到，重要消息请再确认）。";
                 }catch(Exception e){ lastErr=e.getMessage(); }
             }
             return "没发出去：公共中继都连不上（"+lastErr+"）。检查网络，或两只小白在同一 WiFi 时用局域网互联。";
@@ -195,12 +195,19 @@ public class Relay {
                 if(entry==null||entry.isEmpty()) return;
             }else if("friend_req".equals(type)){
                 entry="["+who+"] 想加你为好友（扫码后已发起，确认后互发消息）";
-                store.prefs.edit().putString("relay_pending_friend",json).apply();
+                String pf=store.prefs.getString("relay_pending_friends","");
+                store.prefs.edit().putString("relay_pending_friends",(pf+"\n"+json).trim())
+                    .putString("relay_pending_friend",json).apply();
             }else{
                 entry="["+who+"] "+body;
             }
             String inbox=store.prefs.getString("relay_inbox","");
-            store.prefs.edit().putString("relay_inbox",(inbox+"\n"+entry).trim()).apply();
+            String merged=(inbox+"\n"+entry).trim();
+            if(merged.length()>8000) merged=merged.substring(merged.length()-8000);
+            store.prefs.edit().putString("relay_inbox",merged).apply();
+            // v0.7.49 好友请求/任务/文件进主聊天提醒
+            if("friend_req".equals(type)||"task".equals(type)||"file".equals(type))
+                store.addMainChatMessage("互联提醒："+entry+"（到互联页处理）");
             store.addAudit("跨网收件",entry.length()>60?entry.substring(0,60):entry,"已验签");
         }catch(Exception ignored){}
     }

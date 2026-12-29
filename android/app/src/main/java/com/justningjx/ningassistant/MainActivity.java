@@ -566,7 +566,7 @@ public class MainActivity extends Activity {
         if(headerNamePill!=null) headerNamePill.setText(headerBaseName);
         if(statusAnim!=null){ uiHandler.removeCallbacks(statusAnim); statusAnim=null; }
         if(headerStatusPill==null) return;
-        if(activity==null || activity.isEmpty() || activity.startsWith("这次由")){ headerStatusPill.setVisibility(View.GONE); return; } // v0.7.48 来源说明不是工作状态，任务结束必须清除
+        if(activity==null || activity.isEmpty() || activity.startsWith("这次由")){ headerStatusPill.setVisibility(View.GONE); return; } // v0.7.49 来源说明不是工作状态，任务结束必须清除
         final String label;
         if(activity.contains("批准")) label="需要批准";
         else if(activity.contains("聆听")) label="聆听中";
@@ -1196,7 +1196,7 @@ public class MainActivity extends Activity {
             loadChatImage(imgBox,iv,ph,url);
         }
 
-        // v0.7.48 视频卡：先校验真文件，封面抽帧+播放按钮，点开播放；坏文件不发空白卡
+        // v0.7.49 视频卡：先校验真文件，封面抽帧+播放按钮，点开播放；坏文件不发空白卡
         for(String path:vidPaths){
             java.io.File vf=new java.io.File(path);
             if(!Tools.validVideo(vf)){
@@ -1316,7 +1316,8 @@ public class MainActivity extends Activity {
         card.addView(texts,tp);
         TextView arrow=tv("›",22,SUB,false);
         card.addView(arrow);
-        LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp(300),-2);
+        int cardW=Math.min(dp(300),getResources().getDisplayMetrics().widthPixels-dp(72));
+        LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(cardW,-2);
         cp.gravity=mine?Gravity.END:Gravity.START;
         cp.topMargin=dp(6); cp.rightMargin=mine?0:dp(24);
         card.setLayoutParams(cp);
@@ -1416,7 +1417,7 @@ public class MainActivity extends Activity {
      */
     String guardFilePromise(Store.Conversation c,String out){
         if(out==null) return out;
-        // v0.7.48 防假交付扩展：[[VIDEO:]] 标记指向不存在/损坏文件 → 剥掉标记不发空白卡
+        // v0.7.49 防假交付扩展：[[VIDEO:]] 标记指向不存在/损坏文件 → 剥掉标记不发空白卡
         {
             java.util.regex.Matcher vm2=java.util.regex.Pattern.compile("\\[\\[VIDEO:([^\\]]+)\\]\\]").matcher(out);
             boolean anyValid=false, anyBad=false;
@@ -1460,7 +1461,14 @@ public class MainActivity extends Activity {
             return made.contains("![") ? made
                 : "我刚才说图片好了，其实还没真做出来，是我不对。"+made;
         }
-        if(out.contains("[[FILE:")) return out;
+        // v0.7.49 [[FILE:]]/[[AUDIO:]] 坏路径不放行，与视频对齐
+        {
+            java.util.regex.Matcher fm=java.util.regex.Pattern.compile("\\[\\[(?:FILE|AUDIO):([^\\]]+)\\]\\]").matcher(out);
+            boolean anyF=false,anyBadF=false;
+            while(fm.find()){ File ff=new File(fm.group(1)); if(ff.exists()&&ff.length()>0) anyF=true; else anyBadF=true; }
+            if(anyF&&!anyBadF) return out;
+            if(anyBadF) out=out.replaceAll("\\[\\[(?:FILE|AUDIO):[^\\]]+\\]\\]","").trim();
+        }
         String plain=plain0;
         boolean claim=plain.matches("(?s).*(已生成|生成好了|做好了|做完了|可以下载|下载这个|下载文件|文件已|附件).{0,30}(?i:ppt|word|excel|pdf|文档|表格|文件).*")
             || plain.matches("(?s).*(?i:ppt|word|excel|pdf|文档|表格|文件).{0,30}(已生成|生成好了|做好了|可以下载|下载).*");
@@ -1565,7 +1573,7 @@ public class MainActivity extends Activity {
             b.setOnClickListener(v->{ chatMsgs.removeView(row); sendMessage(opt); });
             row.addView(b,lp(-1,-2,6));
         }
-        setWorkStatus("需要批准"); chatMsgs.addView(row,lp(-1,-2,4)); scrollChat(); return row;
+        chatMsgs.addView(row,lp(-1,-2,4)); scrollChat(); return row;
     }
     void setMascotState(XiaobaiView.State s){
         if(chatMascot!=null) chatMascot.setState(s);
@@ -1688,7 +1696,7 @@ public class MainActivity extends Activity {
         StringBuilder attachContext=new StringBuilder();
         for(Attachment a:sentAttachments){
             if((a.kind.equals("photo")||a.kind.equals("camera")) && a.base64!=null){
-                if(sentImages.size()<4) sentImages.add(a.base64); // v0.7.48 多图全传（至少4张）
+                if(sentImages.size()<4) sentImages.add(a.base64); // v0.7.49 多图全传（至少4张）
                 if(image==null){ image=a.base64; Tools.lastImageBase64=a.base64; Tools.lastImagePath=a.path; }
             }
             if(a.kind.equals("video") && sentVideoPath==null) sentVideoPath=a.path;
@@ -1749,7 +1757,7 @@ public class MainActivity extends Activity {
                     addOptions(Tools.parseOptions(finalOut));
                     setMascotState(XiaobaiView.State.HAPPY);
                     endTask(epoch);
-setWorkStatus(null); // v0.7.48 任务结束清除工作中（旧版把来源说明映射成工作中永不消失）
+setWorkStatus(null); // v0.7.49 任务结束清除工作中（旧版把来源说明映射成工作中永不消失）
                     if(ttsOn && !display.isEmpty()) speakWithTask(
             Markdown.sanitize(display).replace("[图片]","图片").replace("[链接已隐藏]",""),"正在朗读回复");
                     scrollChat();
@@ -1954,7 +1962,7 @@ setWorkStatus(null); // v0.7.48 任务结束清除工作中（旧版把来源说
             if(fileIntent!=null)
                 return FileMaker.generate(this,store,fileIntent.type,fileIntent.topic,null);
 
-            // v0.7.48 确定性直达：要看/生成某一段（没带「视频」二字也算）必须真调视频工具，
+            // v0.7.49 确定性直达：要看/生成某一段（没带「视频」二字也算）必须真调视频工具，
             // 绝不让硅基等文字模型纯文字声称「视频生成好了」。上下文取最近对话拼提示词。
             if(t.matches(".*(把)?第[一二三四五六七八九十0-9]+段.*(给我看|看看|发给我|生成|做出来|来一下).*")
                     || t.matches(".*(给我看|发给我|看看)(一下)?(这一段|那一段|第一段|刚才那段).*")
@@ -2424,7 +2432,7 @@ setWorkStatus(null); // v0.7.48 任务结束清除工作中（旧版把来源说
         // v0.6.2：展开时通话层用不透明背景盖住聊天内容，绝不与空状态/顶栏文字重叠；
         // 收起时透明，只留小头像+胶囊悬浮。展开层吃掉触摸，避免误点背景。
         callLayer.setBackgroundColor(callExpanded?0x1AFFFFFF:0x00000000); // v0.7.1 更透明，背景气泡可见不被盖死
-        callLayer.setClickable(false);
+        callLayer.setClickable(true); // v0.7.49 通话层吃触摸防穿透
         // v0.6.2 单头像：通话展开时隐藏顶栏小头像，只剩放大的同一个头像，不重叠
         if(headerMascot!=null) headerMascot.setVisibility(callExpanded?View.INVISIBLE:View.VISIBLE);
         if(headerNamePill!=null && headerNamePill.getParent() instanceof View)
@@ -4172,7 +4180,7 @@ setWorkStatus(null); // v0.7.48 任务结束清除工作中（旧版把来源说
         settingsGroup(col,new String[][]{
             {"logout","退出","logout","清除连接器会话与 Key，回到演示模式"},
         });
-        col.addView(tv("小白 v0.7.48 · 小胖形象（默认，可换小白猫）· 手机独立运行，配好模型 Key 就能用，不依赖电脑/服务器",12,SUB,false),lp(-1,-2,10));
+        col.addView(tv("小白 v0.7.49 · 小胖形象（默认，可换小白猫）· 手机独立运行，配好模型 Key 就能用，不依赖电脑/服务器",12,SUB,false),lp(-1,-2,10));
         setPage("settings",settingsShell("设置",col,true));
     }
     LinearLayout subCol(String desc){
@@ -4877,6 +4885,43 @@ setWorkStatus(null); // v0.7.48 任务结束清除工作中（旧版把来源说
         Button relayOff=btn("关闭跨网互联",CARD,TEXT);
         relayOff.setOnClickListener(v->toast(Relay.stopListen(store)));
         crossFold.addView(relayOff,lp(-1,-2,10));
+        // v0.7.49 好友请求审批（队列，批准即回加）
+        {
+            String pf=store.prefs.getString("relay_pending_friends","");
+            if(pf.isEmpty()) pf=store.prefs.getString("relay_pending_friend","");
+            if(!pf.isEmpty()){
+                String[] reqs=pf.split("\n");
+                crossFold.addView(tv("待批准的好友请求（"+reqs.length+"条）：",14,TEXT,true),lp(-1,-2,10));
+                for(String req:reqs){
+                    if(req.trim().isEmpty()) continue;
+                    String fromPub="",fromName="小白";
+                    try{ org.json.JSONObject o=new org.json.JSONObject(req);
+                        fromPub=JsonText.str(o,"from"); fromName=JsonText.str(o,"name","小白"); }catch(Exception ignored){}
+                    final String fp=fromPub, fn=fromName, rq=req;
+                    crossFold.addView(tv(fn+" "+Identity.tail(fp)+" 想加你为好友",14,TEXT,false),lp(-1,-2,6));
+                    Button okF=btn("批准加好友",PRIMARY,ON_PRIMARY);
+                    okF.setOnClickListener(v->{
+                        Identity.Friend nf=new Identity.Friend();
+                        nf.pub=fp; nf.name=fn; nf.skin="xiaopang"; nf.relay=Identity.relay(store); nf.remark="";
+                        nf.color=Identity.RING_COLORS[Math.abs(Identity.fingerprint(fp).hashCode())%Identity.RING_COLORS.length];
+                        String msg=Identity.addFriend(store,nf,"");
+                        String cur=store.prefs.getString("relay_pending_friends","");
+                        store.prefs.edit().putString("relay_pending_friends",cur.replace(rq,"").replaceAll("\n+","\n").trim())
+                            .remove("relay_pending_friend").apply();
+                        toast(msg); showIdentityConnect();
+                    });
+                    crossFold.addView(okF,lp(-1,-2,6));
+                    Button noF=btn("拒绝",CARD,TEXT);
+                    noF.setOnClickListener(v->{
+                        String cur=store.prefs.getString("relay_pending_friends","");
+                        store.prefs.edit().putString("relay_pending_friends",cur.replace(rq,"").replaceAll("\n+","\n").trim())
+                            .remove("relay_pending_friend").apply();
+                        showIdentityConnect();
+                    });
+                    crossFold.addView(noF,lp(-1,-2,10));
+                }
+            }
+        }
         String pending=store.prefs.getString("relay_pending_task","");
         if(!pending.isEmpty()){
             crossFold.addView(tv("待批准的远程任务：\n"+pending,14,TEXT,false),lp(-1,-2,10));
@@ -4904,6 +4949,7 @@ setWorkStatus(null); // v0.7.48 任务结束清除工作中（旧版把来源说
                     finally{ Tools.remoteTaskMode=false; }
                     final String fr=r;
                     store.addAudit("远程任务","已批准执行","完成");
+                    store.addMainChatMessage("远程任务已执行："+fr);
                     runOnUiThread(()->{ toast(fr.length()>80?fr.substring(0,80)+"…":fr); showIdentityConnect(); });
                 });
             });
@@ -6122,7 +6168,7 @@ setWorkStatus(null); // v0.7.48 任务结束清除工作中（旧版把来源说
             ed.apply(); toast("API 配置已保存（仅存本地）");
         });
         apiFold.addView(saveApi,lp(-1,-2,16));
-        foldSection(col,"关于小白",false).addView(tv("关于：小白 v0.7.48。附件菜单相机/照片/视频/文件，选中预览可逐个删；版本更新不破坏已配置的在线/离线模型。好友列表只显示头像和备注名，点开才出菜单；本地+在线双模型可同时用（本地快答、在线保质）。管理员页：导入官方群发私钥后，设置→更新与自我进化出现「管理员」按钮（普通用户看不到），实时看小白用户数量与官网下载量（GitHub 真实计数），均按安卓/iOS/Windows/macOS 分类。官方公告：作者可签名群发新版本介绍等公告给所有用户，冒充公告验签不过会被丢弃，设置里可关接收。双批准技能分享：技能可分享给好友或向好友索取，双方都批准才生效。名片分享：身份与好友互联的二维码可生成名片图分享给微信/QQ好友。官网扫描更新：小白自己去官网看最新安装包，有新版提醒更新。语音通话提速：本机秒答、逐句早播、打断即停。本机小脑内置：闲聊/时间/计算/换算/提醒笔记等简单问题在本机毫秒直答不走云端，复杂问题再走免费大模型。单个助手，界面与 Muse 一致（主聊天/动态/点子/目标/小白互联功能，更多：资源库/连接器/创建空间，旁聊），"
+        foldSection(col,"关于小白",false).addView(tv("关于：小白 v0.7.49。附件菜单相机/照片/视频/文件，选中预览可逐个删；版本更新不破坏已配置的在线/离线模型。好友列表只显示头像和备注名，点开才出菜单；本地+在线双模型可同时用（本地快答、在线保质）。管理员页：导入官方群发私钥后，设置→更新与自我进化出现「管理员」按钮（普通用户看不到），实时看小白用户数量与官网下载量（GitHub 真实计数），均按安卓/iOS/Windows/macOS 分类。官方公告：作者可签名群发新版本介绍等公告给所有用户，冒充公告验签不过会被丢弃，设置里可关接收。双批准技能分享：技能可分享给好友或向好友索取，双方都批准才生效。名片分享：身份与好友互联的二维码可生成名片图分享给微信/QQ好友。官网扫描更新：小白自己去官网看最新安装包，有新版提醒更新。语音通话提速：本机秒答、逐句早播、打断即停。本机小脑内置：闲聊/时间/计算/换算/提醒笔记等简单问题在本机毫秒直答不走云端，复杂问题再走免费大模型。单个助手，界面与 Muse 一致（主聊天/动态/点子/目标/小白互联功能，更多：资源库/连接器/创建空间，旁聊），"
             +"连接器直连微信/淘宝/京东/美团/支付宝/小红书/抖音/快手/微博/汽水音乐。"
             +"体验与架构为原创高仿实现，大脑是你自选的免费大模型。没填 Key 时把模型改成「演示模式」可先体验全部流程。",13,SUB,false),lp(-1,-2,16));
         setPage("settings",settingsShell("模型配置",col,false));
@@ -6382,7 +6428,7 @@ setWorkStatus(null); // v0.7.48 任务结束清除工作中（旧版把来源说
         Attachment a=new Attachment(kind,name,dest.getAbsolutePath());
         a.mime=uri!=null?getContentResolver().getType(uri):FileMaker.mimeOf(name);
         if(kind.equals("photo")||kind.equals("camera")){
-            Bitmap bmp=decodeSampled(dest,1568); // v0.7.48 长边1568，细节不糊
+            Bitmap bmp=decodeSampled(dest,1568); // v0.7.49 长边1568，细节不糊
             if(bmp==null) throw new Exception("图片读不出来");
             a.thumb=decodeSampled(dest,384);
             ByteArrayOutputStream baos=new ByteArrayOutputStream();

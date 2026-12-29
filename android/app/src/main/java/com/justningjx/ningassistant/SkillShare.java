@@ -38,7 +38,7 @@ public class SkillShare {
         if(body==null) return "";
         StringBuilder sb=new StringBuilder();
         for(String line:body.split("\\n")){
-            if(line.matches("(?i).*(identity_seed|api[_ ]?key|secret|password|passwd|私钥|密钥\\s*[:：]|\\bsk-[A-Za-z0-9]{8,}|\\bpk-[A-Za-z0-9]{8,}).*"))
+            if(line.matches("(?i).*(identity_seed|api[_ ]?key|secret|password|passwd|私钥|密钥\\s*[:：]|\\bsk-[A-Za-z0-9]{8,}|\\bpk-[A-Za-z0-9]{8,}|\\brc-[A-Za-z0-9]{8,}|Bearer\\s+\\S+|token\\s*[:：]\\s*\\S+).*"))
                 sb.append("[分享时已移除疑似敏感行]\n");
             else sb.append(line).append("\n");
         }

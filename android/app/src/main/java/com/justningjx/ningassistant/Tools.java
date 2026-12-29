@@ -549,6 +549,13 @@ public class Tools {
                     +"好友的远程任务不能触发。";
             }
         }
+        // v0.7.49 内置技能停用真拦截
+        String[][] skillMap={{"generate_image","生成图片"},{"generate_video","生成视频"},{"search_images","搜图片"},{"search","联网搜索与浏览器"},{"fetch","联网搜索与浏览器"},{"browser","联网搜索与浏览器"},{"channel","多通道发送"},{"screen_read","读屏与操作"},{"open_app","读屏与操作"},{"ui_action","读屏与操作"},{"canvas","Canvas 卡片"}};
+        for(String[] sm:skillMap) if(sm[0].equals(call.name)&&!store.prefs.getBoolean("skill_on_"+sm[1],true))
+            return "「"+sm[1]+"」技能已停用，我没做。想用先到技能清单里启用它。";
+        // v0.7.49 远程任务危险工具拒绝（本机批准后也不直执行）
+        if(remoteTaskMode&&("delete_chat".equals(call.name)||"ui_action".equals(call.name)||"channel".equals(call.name)||"open_app".equals(call.name)))
+            return "这个动作我没做：好友远程任务不能触发删除/点屏/通道发送/打开App，需主人本机当面操作。";
         AgentGuard.Decision d=AgentGuard.decide(store,call.name,argsText);
         if(d.action==AgentGuard.DENY){
             store.addAudit("工具·"+label(call.name),argsText,"已拦截："+d.reason);

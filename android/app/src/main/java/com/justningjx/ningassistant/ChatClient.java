@@ -73,7 +73,7 @@ public class ChatClient {
     public static String systemPrompt(Store store, String query){
         String minute = new SimpleDateFormat("yyyyMMddHHmm",Locale.CHINA).format(new Date());
         String key = minute+"|"+store.providerId()+"|"+store.model()+"|"+voiceFast
-            +"|"+store.memories().size()+"|"+(query==null?"":query.hashCode())
+            +"|"+store.memories().toString().hashCode()+"|"+ClawHub.skillsBlock(store).hashCode()+"|"+(query==null?"":query.hashCode())
             +"|"+store.conversationSummary(currentConvId).hashCode()
             +"|"+store.connectedConnectorsText();
         if(key.equals(promptCacheKey) && !promptCacheValue.isEmpty()) return promptCacheValue;
