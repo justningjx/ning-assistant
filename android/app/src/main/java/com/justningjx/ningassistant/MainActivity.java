@@ -5837,20 +5837,12 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         dualBox.setOnCheckedChangeListener((v,checked)->
             store.prefs.edit().putBoolean("dual_model",checked).apply());
         col.addView(dualBox,lp(-1,-2,14));
-        // v0.7.47 模型分组一览：免费推荐 / 免费 / 收费（自愿，默认收起）
-        // 主人定版：模型只分免费/收费两组，默认都收起，简洁；推荐的排免费组前面
-        String[] groupNames={"免费","收费"};
-        for(int g=0;g<2;g++){
-            LinearLayout gf=foldSection(col,groupNames[g],false);
-            StringBuilder gb=new StringBuilder();
-            for(int pass=0;pass<2;pass++)
-            for(Providers.Provider pr2:Providers.ALL)
-                for(String m:pr2.models)
-                    if(Providers.groupOf(pr2.id,m)==g && (g==1 || (pass==0)==Providers.isRecommended(pr2.id,m)))
-                        gb.append("· ").append(m).append("\n");
-            if(gb.length()==0) gb.append("暂无\n");
-            gf.addView(tv(gb.toString().trim(),13,SUB,false),lp(-1,-2,6));
-        }
+        // v0.7.53 模型直接列表，不分免费/收费组
+        LinearLayout modelListFold=foldSection(col,"模型列表",false);
+        StringBuilder mb=new StringBuilder();
+        for(Providers.Provider pr2:Providers.ALL)
+            for(String m:pr2.models) mb.append("· ").append(m).append("\n");
+        modelListFold.addView(tv(mb.toString().trim(),13,SUB,false),lp(-1,-2,6));
         // Keys（折叠，平时收起）
         LinearLayout keysFold=foldSection(col,"模型 Key",false);
         Map<String,EditText> fields=new HashMap<>();
