@@ -726,6 +726,62 @@ struct ConnectorsView: View {
     }
 }
 
+// MARK: - 设置分组白卡片（v0.7.50 与安卓统一：白卡片+左侧图标+标题/灰说明+右箭头折叠行）
+struct SettingsCard<Content: View>: View {
+    let icon: String
+    let title: String
+    let desc: String
+    @State private var expanded: Bool
+    let content: Content
+
+    init(icon: String, title: String, desc: String, initiallyExpanded: Bool = false,
+         @ViewBuilder content: () -> Content) {
+        self.icon = icon
+        self.title = title
+        self.desc = desc
+        _expanded = State(initialValue: initiallyExpanded)
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { expanded.toggle() }
+            } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: icon)
+                        .font(.system(size: 20))
+                        .foregroundColor(.primary)
+                        .frame(width: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title).font(.system(size: 17)).foregroundColor(.primary)
+                        Text(desc).font(.system(size: 13)).foregroundColor(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.secondary)
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                }
+                .padding(.horizontal, 18).padding(.vertical, 15)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if expanded {
+                Divider().padding(.leading, 60)
+                VStack(alignment: .leading, spacing: 14) { content }
+                    .padding(.horizontal, 18).padding(.vertical, 14)
+            }
+        }
+        .background(Color.white)
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20)
+            .stroke(Color.black.opacity(0.06), lineWidth: 1))
+        // 白卡片固定浅色，深色模式下文字也不会白底白字
+        .environment(\.colorScheme, .light)
+    }
+}
+
 // MARK: - 设置 / 模型配置
 struct SettingsView: View {
     @EnvironmentObject var store: Store
@@ -737,97 +793,169 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("模型配置") {
-                    Picker("服务商", selection: $store.providerId) {
-                        ForEach(Providers.all) { p in Text(p.name).tag(p.id) }
-                    }
-                    .onChange(of: store.providerId) { _ in
-                        // 换服务商不破坏已配置模型：恢复该服务商上次选过的模型，
-                        // 没选过才用第一个；绝不冲掉用户配置
-                        if let saved = store.rememberedModel(for: store.providerId),
-                           store.provider.models.contains(saved) {
-                            store.model = saved
-                        } else if !store.provider.models.contains(store.model) {
-                            store.model = store.provider.models.first ?? ""
-                        }
-                        keyInput = store.currentKey
-                    }
-                    Picker("模型", selection: $store.model) {
-                        ForEach(store.provider.models, id: \.self) { Text($0).tag($0) }
-                    }
-                    .onChange(of: store.model) { _ in
-                        store.rememberModel(store.model, for: store.providerId)
-                    }
-                    Text(store.provider.note).font(.caption).foregroundColor(.secondary)
-                    if store.provider.needsKey {
-                        SecureField("粘贴 API Key", text: $keyInput)
-                            .onSubmit { saveKey() }
+            ScrollView {
+                VStack(spacing: 16) {
+                    SettingsCard(icon: "gearshape", title: "模型配置",
+                                 desc: "小白的大脑：服务商 / 模型 / Key / 测试连接",
+                                 initiallyExpanded: true) {
                         HStack {
-                            Button("保存 Key") { saveKey() }
+                            Text("服务商")
                             Spacer()
-                            Text("已保存：\(store.keyTail)").font(.caption).foregroundColor(.secondary)
+                            Picker("服务商", selection: $store.providerId) {
+                                ForEach(Providers.all) { p in Text(p.name).tag(p.id) }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
                         }
-                        if let url = URL(string: store.provider.keyURL), !store.provider.keyURL.isEmpty {
-                            Link("去申请免费 Key", destination: url)
+                        .onChange(of: store.providerId) { _ in
+                            // 换服务商不破坏已配置模型：恢复该服务商上次选过的模型，
+                            // 没选过才用第一个；绝不冲掉用户配置
+                            if let saved = store.rememberedModel(for: store.providerId),
+                               store.provider.models.contains(saved) {
+                                store.model = saved
+                            } else if !store.provider.models.contains(store.model) {
+                                store.model = store.provider.models.first ?? ""
+                            }
+                            keyInput = store.currentKey
+                        }
+                        HStack {
+                            Text("模型")
+                            Spacer()
+                            Picker("模型", selection: $store.model) {
+                                ForEach(store.provider.models, id: \.self) { Text($0).tag($0) }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                        }
+                        .onChange(of: store.model) { _ in
+                            store.rememberModel(store.model, for: store.providerId)
+                        }
+                        Text(store.provider.note).font(.caption).foregroundColor(.secondary)
+                        if store.provider.needsKey {
+                            SecureField("粘贴 API Key", text: $keyInput)
+                                .padding(10)
+                                .background(Color.gray.opacity(0.08))
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                                .onSubmit { saveKey() }
+                            HStack {
+                                Button("保存 Key") { saveKey() }
+                                Spacer()
+                                Text("已保存：\(store.keyTail)")
+                                    .font(.caption).foregroundColor(.secondary)
+                            }
+                            if let url = URL(string: store.provider.keyURL),
+                               !store.provider.keyURL.isEmpty {
+                                Link("去申请免费 Key", destination: url)
+                            }
+                        }
+                        Button(testing ? "正在测试…" : "测试连接") {
+                            saveKey()
+                            testing = true
+                            Task { @MainActor in
+                                testResult = await ChatClient.test(store: store)
+                                store.lastTest = testResult
+                                testing = false
+                            }
+                        }
+                        .disabled(testing)
+                        if !testResult.isEmpty {
+                            Text(testResult).font(.caption)
                         }
                     }
-                    Button(testing ? "正在测试…" : "测试连接") {
-                        saveKey()
-                        testing = true
-                        Task { @MainActor in
-                            testResult = await ChatClient.test(store: store)
-                            store.lastTest = testResult
-                            testing = false
+                    SettingsCard(icon: "sun.max", title: "形象",
+                                 desc: "小胖（默认）/ 小白猫 / 小羊切换") {
+                        HStack {
+                            Text("形象")
+                            Spacer()
+                            Picker("形象", selection: $mascotSkin) {
+                                Text("小胖（默认）").tag("xiaopang")
+                                Text("小白猫").tag("xiaocat")
+                                Text("小羊").tag("xiaosheep")
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
                         }
                     }
-                    .disabled(testing)
-                    if !testResult.isEmpty {
-                        Text(testResult).font(.caption)
+                    SettingsCard(icon: "speaker.wave.2", title: "声音",
+                                 desc: "试听并选择小白的声音") {
+                        VoiceCardView(voice: voice)
                     }
-                }
-                Section("形象") {
-                    Picker("形象", selection: $mascotSkin) {
-                        Text("小胖（默认）").tag("xiaopang")
-                        Text("小白猫").tag("xiaocat")
+                    SettingsCard(icon: "waveform.path.ecg", title: "连接诊断",
+                                 desc: "当前服务商 / 模型 / Key 状态") {
+                        diagRow("当前服务商", store.provider.name)
+                        diagRow("当前模型", store.model)
+                        diagRow("Key", store.keyTail)
+                        diagRow("上次测试", store.lastTest)
                     }
-                }
-                Section("声音") {
-                    VoiceCardView(voice: voice)
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                }
-                Section("连接诊断") {
-                    LabeledContent("当前服务商", value: store.provider.name)
-                    LabeledContent("当前模型", value: store.model)
-                    LabeledContent("Key", value: store.keyTail)
-                    LabeledContent("上次测试", value: store.lastTest)
-                }
-                Section("小白管家") {
-                    NavigationLink("任务/例行/记忆/审批/审计") { AgentHubView() }
-                    Text("全本机：手机独立运行，不依赖电脑/服务器。")
-                        .font(.caption).foregroundColor(.secondary)
-                }
-                Section("记忆") {
-                    if store.memories.isEmpty {
-                        Text("还没记住什么。在聊天里说「记住……」就行。")
+                    SettingsCard(icon: "target", title: "小白管家",
+                                 desc: "任务/例行/记忆/审批/审计（全本机）") {
+                        NavigationLink {
+                            AgentHubView()
+                        } label: {
+                            HStack {
+                                Text("任务/例行/记忆/审批/审计").foregroundColor(.primary)
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundColor(.secondary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        Text("全本机：手机独立运行，不依赖电脑/服务器。")
                             .font(.caption).foregroundColor(.secondary)
-                    } else {
-                        ForEach(Array(store.memories.enumerated()), id: \.offset) { _, m in Text(m) }
-                            .onDelete { store.memories.remove(atOffsets: $0) }
                     }
-                }
-                Section("关于") {
-                    LabeledContent("版本", value: "0.7.49 iOS（未签名，自签安装）")
-                    Text("小白是开源免费的 AI 助手，Key 只存在你手机的钥匙串里，不经过任何服务器。")
+                    SettingsCard(icon: "note.text", title: "记忆",
+                                 desc: "小白记住的事，可删除") {
+                        if store.memories.isEmpty {
+                            Text("还没记住什么。在聊天里说「记住……」就行。")
+                                .font(.caption).foregroundColor(.secondary)
+                        } else {
+                            ForEach(Array(store.memories.enumerated()), id: \.offset) { idx, m in
+                                HStack {
+                                    Text(m)
+                                    Spacer()
+                                    Button {
+                                        store.memories.remove(at: idx)
+                                    } label: {
+                                        Image(systemName: "trash").foregroundColor(.red)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+                    // iOS 版没有官方公告/管理员功能（安卓独有），这里只放本地账户说明，不造假入口
+                    SettingsCard(icon: "person.crop.circle", title: "我的账户",
+                                 desc: "本地版 · 数据只存在这台手机上") {
+                        Text("小白本地版 · 数据只存在这台手机上，没有云端账户。")
+                            .font(.subheadline).foregroundColor(.secondary)
+                    }
+                    SettingsCard(icon: "info.circle", title: "关于",
+                                 desc: "版本与说明") {
+                        diagRow("版本", "0.7.50 iOS（未签名，自签安装）")
+                        Text("小白是开源免费的 AI 助手，Key 只存在你手机的钥匙串里，不经过任何服务器。")
+                            .font(.caption).foregroundColor(.secondary)
+                    }
+                    Text("小白 v0.7.50 · 小胖形象（默认，可换小白猫）· 手机独立运行，配好模型 Key 就能用，不依赖电脑/服务器")
                         .font(.caption).foregroundColor(.secondary)
+                        .multilineTextAlignment(.center)
                 }
+                .padding(16)
             }
+            .background(Color(UIColor.systemGroupedBackground))
             .navigationTitle("设置")
             .onAppear {
                 keyInput = store.currentKey
-                if mascotSkin != "xiaopang" && mascotSkin != "xiaocat" { mascotSkin = "xiaopang" }
+                if mascotSkin != "xiaopang" && mascotSkin != "xiaocat" && mascotSkin != "xiaosheep" { mascotSkin = "xiaopang" }
             }
+        }
+    }
+
+    private func diagRow(_ title: String, _ value: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text(value).foregroundColor(.secondary)
         }
     }
 

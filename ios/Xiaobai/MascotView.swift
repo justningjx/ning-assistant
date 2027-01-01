@@ -15,7 +15,8 @@ struct MascotView: View {
     @State private var start = Date()
     private var skin: String { UserDefaults.standard.string(forKey: "mascot_skin") ?? "xiaopang" }
     private var catSkin: Bool { skin == "xiaocat" }
-    private var pangSkin: Bool { skin != "xiaocat" && skin != "xiaobai" }
+    private var sheepSkin: Bool { skin == "xiaosheep" }
+    private var pangSkin: Bool { skin != "xiaocat" && skin != "xiaobai" && skin != "xiaosheep" }
 
     var body: some View {
         TimelineView(.periodic(from: start, by: 1.0 / 30.0)) { ctx in
@@ -156,7 +157,7 @@ struct MascotView: View {
     }
 
     private var workingImage: Image {
-        if let path = Bundle.main.path(forResource: catSkin ? "mascot_cat_working" : (pangSkin ? "mascot_pang_working" : "mascot_working"), ofType: "png"),
+        if let path = Bundle.main.path(forResource: catSkin ? "mascot_cat_working" : (sheepSkin ? "mascot_sheep_working" : (pangSkin ? "mascot_pang_working" : "mascot_working")), ofType: "png"),
            let ui = UIImage(contentsOfFile: path) {
             return Image(uiImage: ui)
         }
@@ -164,7 +165,7 @@ struct MascotView: View {
     }
 
     private var mascotImage: Image {
-        if let path = Bundle.main.path(forResource: catSkin ? "mascot_cat" : (pangSkin ? "mascot_pang" : "mascot"), ofType: "png"),
+        if let path = Bundle.main.path(forResource: catSkin ? "mascot_cat" : (sheepSkin ? "mascot_sheep" : (pangSkin ? "mascot_pang" : "mascot")), ofType: "png"),
            let ui = UIImage(contentsOfFile: path) {
             return Image(uiImage: ui)
         }

@@ -106,7 +106,7 @@ public class ChatClient {
             +"siliconflow{\"op\":\"capabilities/chat/vision/ocr/image/video/tts/asr/embedding/rerank/models\",\"text\",\"image\",\"query\",\"documents\"}、"
             +"file_find{\"query\"}（文件发现）、code_explore{\"op\":\"tree/grep/read/suggest\",\"query\"}（代码探索）、"
             +"sub_agents{\"tasks\":\"子任务1;子任务2\"}（子Agent并行）、lan{\"op\":\"status/start/stop/discover/send/inbox\",\"peer\",\"code\",\"text\"}（局域网互联）、"
-            +"change_skin{\"skin\":\"xiaopang(小胖,默认)/cat(小白猫)/xiaobai/dog/rabbit/robot\"}、local_models{}。"
+            +"change_skin{\"skin\":\"xiaopang(小胖,默认)/cat(小白猫)/sheep(小羊)/xiaobai/dog/rabbit/robot\"}、local_models{}。"
             +"多个互不依赖的只读查询（天气/搜索/笔记等）可以一次输出多个工具调用并行查；动手类一次一个。"
             +"读屏/打开App/点屏幕只在用户明确要求时用，付款/登录/发送类永远不代办。"
             +"【图片与记录】用户要生成/画图片必须调 generate_image、要生成视频必须调 generate_video（绝不说做不到）、要搜图片必须调 search_images，"

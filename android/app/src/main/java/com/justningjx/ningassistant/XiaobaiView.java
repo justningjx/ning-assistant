@@ -196,7 +196,7 @@ public class XiaobaiView extends FrameLayout {
         return v;
     }
 
-    private static volatile Bitmap fullBmp, callBmp, workBmp, catBmp, catCallBmp, pangBmp, pangCallBmp;
+    private static volatile Bitmap fullBmp, callBmp, workBmp, catBmp, catCallBmp, pangBmp, pangCallBmp, sheepBmp, sheepCallBmp;
     /** v0.7.36 双默认形象：小胖为默认，小白猫为第二默认，随时可切换。 */
     public static boolean isCatSkin(Context c){ return "cat".equals(skin(c)); }
     public static boolean isXiaopangSkin(Context c){ return "xiaopang".equals(skin(c)); }
@@ -212,7 +212,7 @@ public class XiaobaiView extends FrameLayout {
         if(!p.contains("mascot_skin")) return "xiaopang";
         String v=p.getString("mascot_skin","xiaopang");
         if("xiaopang".equals(v)||"cat".equals(v)||"xiaobai".equals(v)
-            ||"dog".equals(v)||"rabbit".equals(v)||"robot".equals(v)) return v;
+            ||"dog".equals(v)||"rabbit".equals(v)||"robot".equals(v)||"sheep".equals(v)) return v;
         return "xiaopang";
     }
     /** 归一化形象名（中文口语/英文键都认）；注意「小白猫」含「小白」，必须先判猫再判原小白。 */
@@ -220,6 +220,7 @@ public class XiaobaiView extends FrameLayout {
         String v=skin==null?"":skin.trim().toLowerCase(java.util.Locale.ROOT);
         if(v.contains("小胖")||v.contains("xiaopang")||v.equals("pang")) return "xiaopang";
         if(v.contains("猫")||v.equals("cat")) return "cat";
+        if(v.contains("羊")||v.equals("sheep")) return "sheep";
         if(v.contains("狗")||v.equals("dog")) return "dog";
         if(v.contains("兔")||v.equals("rabbit")) return "rabbit";
         if(v.contains("机器人")||v.equals("robot")) return "robot";
@@ -239,6 +240,7 @@ public class XiaobaiView extends FrameLayout {
     }
     public static String skinLabel(String v){
         if("cat".equals(v)) return "小白猫形象";
+        if("sheep".equals(v)) return "小羊形象";
         if("dog".equals(v)) return "小狗形象";
         if("rabbit".equals(v)) return "兔子形象";
         if("robot".equals(v)) return "机器人形象";
@@ -271,6 +273,9 @@ public class XiaobaiView extends FrameLayout {
                 if (fullBmp == null) fullBmp = load(c, "xiaobai.png");
                 if (callBmp == null) callBmp = load(c, "xiaobai_call.png");
                 if (workBmp == null) workBmp = load(c, "xiaobai_working.png");
+            } else if ("sheep".equals(kind)) {
+                if (sheepBmp == null) sheepBmp = load(c, "xiaosheep.png");
+                if (sheepCallBmp == null) sheepCallBmp = load(c, "xiaosheep_call.png");
             } else if ("dog".equals(kind) || "rabbit".equals(kind) || "robot".equals(kind)) {
                 drawnSkin(kind);
             } else { // xiaopang 默认
@@ -281,6 +286,7 @@ public class XiaobaiView extends FrameLayout {
     }
     private static boolean skinReady(String kind) {
         if ("cat".equals(kind)) return catBmp != null;
+        if ("sheep".equals(kind)) return sheepBmp != null;
         if ("xiaobai".equals(kind)) return fullBmp != null;
         if ("dog".equals(kind) || "rabbit".equals(kind) || "robot".equals(kind))
             return drawnSkins.containsKey(kind);
@@ -292,7 +298,7 @@ public class XiaobaiView extends FrameLayout {
         preloadStarted = true;
         final Context app = c.getApplicationContext();
         new Thread(new Runnable() { public void run() {
-            for (String k : new String[]{"xiaopang","cat","xiaobai","dog","rabbit","robot"})
+            for (String k : new String[]{"xiaopang","cat","sheep","xiaobai","dog","rabbit","robot"})
                 ensureSkinBitmaps(app, k);
             for (final XiaobaiView view : new java.util.ArrayList<>(LIVE_VIEWS))
                 view.post(new Runnable() { public void run() { view.applySkin(); } });
@@ -337,6 +343,8 @@ public class XiaobaiView extends FrameLayout {
     private Bitmap skinBmp(boolean circle){
         if("dog".equals(skinKind)||"rabbit".equals(skinKind)||"robot".equals(skinKind))
             return drawnSkin(skinKind);
+        if("sheep".equals(skinKind))
+            return circle&&sheepCallBmp!=null?sheepCallBmp:(sheepBmp!=null?sheepBmp:fullBmp);
         if("cat".equals(skinKind))
             return circle&&catCallBmp!=null?catCallBmp:(catBmp!=null?catBmp:fullBmp);
         if("xiaobai".equals(skinKind)) return circle?callBmp:fullBmp;

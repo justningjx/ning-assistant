@@ -26,7 +26,7 @@ import (
 	"unicode"
 )
 
-const version = "0.7.49"
+const version = "0.7.50"
 const defaultModel = "Qwen/Qwen2.5-7B-Instruct"
 
 //go:embed assets/xiaopang-ui.png
@@ -34,6 +34,9 @@ var xiaopangPNG []byte
 
 //go:embed assets/xiaocat-ui.png
 var catPNG []byte
+
+//go:embed assets/xiaosheep-ui.png
+var sheepPNG []byte
 
 type Config struct {
 	APIKey        string `json:"api_key"`
@@ -457,6 +460,7 @@ func main() {
 	}
 	mux.HandleFunc("/skin/xiaopang.png", skinHandler(xiaopangPNG))
 	mux.HandleFunc("/skin/xiaocat.png", skinHandler(catPNG))
+	mux.HandleFunc("/skin/xiaosheep.png", skinHandler(sheepPNG))
 	mux.HandleFunc("/cat.png", skinHandler(catPNG))
 	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
 		if !authed(r) {
@@ -488,7 +492,7 @@ func main() {
 		if strings.TrimSpace(in.Model) != "" {
 			cfg.Model = strings.TrimSpace(in.Model)
 		}
-		if in.Skin == "xiaopang" || in.Skin == "xiaocat" {
+		if in.Skin == "xiaopang" || in.Skin == "xiaocat" || in.Skin == "xiaosheep" {
 			cfg.Skin = in.Skin
 		}
 		saveConfig()

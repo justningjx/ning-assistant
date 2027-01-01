@@ -30,12 +30,13 @@ using namespace Gdiplus;
 #define WM_APP_DONE (WM_APP+2)
 
 static HWND g_hwnd=NULL,g_chat=NULL,g_input=NULL,g_status=NULL,g_prog=NULL,g_openBtn=NULL,g_imgBtn=NULL;
-static const wchar_t* kVersion=L"0.7.49";
+static const wchar_t* kVersion=L"0.7.50";
 static std::string g_pendingImageB64; // 待发送图片（base64），发完清空
 static std::wstring g_pendingImageName;
 static HINSTANCE g_inst=NULL;
 static ULONG_PTR g_gdiplus=0;
-static Image* g_cat=NULL;   // 第二形象：小白猫
+static Image* g_cat=NULL;
+static Image* g_sheep=NULL;   // 第二形象：小白猫
 static Image* g_pang=NULL;  // 默认形象：小胖（纯白绒毛、原脸粉腮红）
 static std::wstring g_skin=L"xiaopang"; // xiaopang（默认）/ xiaocat，设置里可切换
 static std::wstring g_apiKey,g_model=L"Qwen/Qwen2.5-7B-Instruct";
@@ -72,7 +73,7 @@ static void LoadConfig(){
     GetPrivateProfileStringW(L"model",L"model",L"Qwen/Qwen2.5-7B-Instruct",buf,1024,ConfigPath().c_str());
     g_model=buf;
     GetPrivateProfileStringW(L"ui",L"skin",L"xiaopang",buf,1024,ConfigPath().c_str());
-    g_skin=(std::wstring(buf)==L"xiaocat")?L"xiaocat":L"xiaopang";
+    g_skin=(std::wstring(buf)==L"xiaocat")?L"xiaocat":(std::wstring(buf)==L"xiaosheep"?L"xiaosheep":L"xiaopang");
 }
 static void SaveConfig(){
     WritePrivateProfileStringW(L"model",L"api_key",g_apiKey.c_str(),ConfigPath().c_str());
@@ -174,8 +175,8 @@ static DWORD WINAPI ReportThread(LPVOID){
                           -11644473600000ULL;
     char payload[256];
     snprintf(payload,sizeof(payload),
-        "{\"id_hash\":\"%s\",\"os\":\"windows\",\"ver\":\"0.7.49\",\"ts\":%llu}",
-        idHash.c_str(),ms);
+        "{\"id_hash\":\"%s\",\"os\":\"windows\",\"ver\":\"%s\",\"ts\":%llu}",
+        idHash.c_str(),ToUtf8(kVersion).c_str(),ms);
     WSADATA wsa;
     if(WSAStartup(MAKEWORD(2,2),&wsa)!=0) return 0;
     const char* hosts[]={"broker.emqx.io","test.mosquitto.org","broker.hivemq.com"};
@@ -335,7 +336,7 @@ static DWORD WINAPI AskThread(LPVOID lp){
     }else{
         body="{\"model\":\""+JsonEscape(ToUtf8(useModel))+"\",\"messages\":[{\"role\":\"system\",\"content\":\""+JsonEscape(sys)+"\"},{\"role\":\"user\",\"content\":\""+JsonEscape(ToUtf8(ap->q))+"\"}]}";
     }
-    HINTERNET ses=WinHttpOpen(L"Xiaobai/0.7.49",WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0);
+    HINTERNET ses=WinHttpOpen((std::wstring(L"Xiaobai/")+kVersion).c_str(),WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0);
     HINTERNET con=ses?WinHttpConnect(ses,L"api.siliconflow.cn",INTERNET_DEFAULT_HTTPS_PORT,0):NULL;
     HINTERNET req=con?WinHttpOpenRequest(con,L"POST",L"/v1/chat/completions",NULL,WINHTTP_NO_REFERER,WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE):NULL;
     if(req){
@@ -368,41 +369,195 @@ static DWORD WINAPI AskThread(LPVOID lp){
     return 0;
 }
 // ---------- 设置对话框 ----------
+// v0.7.50 设置折叠分组统一风格（与安卓一致）：白卡片+左侧图标+标题/灰说明+右箭头，
+// 点分组行折叠/展开。Windows 版没有官方公告/管理员功能（安卓独有），
+// 「我的账户」只放本地账户说明，不造假入口。
+struct SettingsGroup{ const wchar_t* icon; const wchar_t* title; const wchar_t* desc; bool open; int bodyH; };
+static SettingsGroup g_setGroups[3]={
+    {L"模",L"模型配置",L"小白的大脑：硅基流动 Key / 模型",true,132},
+    {L"形",L"形象",L"小胖（默认）/ 小白猫 / 小羊切换",false,52},
+    {L"账",L"我的账户",L"本地版 · 数据只存在这台电脑上",false,58},
+};
+static const int kSetCardX=14,kSetCardW=486,kSetHeadH=56;
+static HWND g_setKeyLabel=NULL,g_setKeyEdit=NULL,g_setModelLabel=NULL,g_setModelEdit=NULL,
+            g_setSkinBox=NULL,g_setAcctText=NULL,g_setSaveBtn=NULL,g_setCancelBtn=NULL;
+static RECT g_setHeadRect[3]={};
+static HFONT g_setFont=NULL,g_setTitleFont=NULL,g_setDescFont=NULL,g_setIconFont=NULL;
+static int LayoutSettings(HWND h){
+    int y=14;
+    for(int i=0;i<3;i++){
+        bool open=g_setGroups[i].open;
+        int cardH=kSetHeadH+(open?g_setGroups[i].bodyH:0);
+        g_setHeadRect[i].left=kSetCardX; g_setHeadRect[i].top=y;
+        g_setHeadRect[i].right=kSetCardX+kSetCardW; g_setHeadRect[i].bottom=y+kSetHeadH;
+        int by=y+kSetHeadH;
+        if(i==0){
+            ShowWindow(g_setKeyLabel,open?SW_SHOW:SW_HIDE);
+            ShowWindow(g_setKeyEdit,open?SW_SHOW:SW_HIDE);
+            ShowWindow(g_setModelLabel,open?SW_SHOW:SW_HIDE);
+            ShowWindow(g_setModelEdit,open?SW_SHOW:SW_HIDE);
+            MoveWindow(g_setKeyLabel,kSetCardX+18,by+6,450,34,TRUE);
+            MoveWindow(g_setKeyEdit,kSetCardX+18,by+40,450,26,TRUE);
+            MoveWindow(g_setModelLabel,kSetCardX+18,by+72,450,20,TRUE);
+            MoveWindow(g_setModelEdit,kSetCardX+18,by+94,450,26,TRUE);
+        }else if(i==1){
+            ShowWindow(g_setSkinBox,open?SW_SHOW:SW_HIDE);
+            MoveWindow(g_setSkinBox,kSetCardX+18,by+10,450,120,TRUE);
+        }else{
+            ShowWindow(g_setAcctText,open?SW_SHOW:SW_HIDE);
+            MoveWindow(g_setAcctText,kSetCardX+18,by+8,450,44,TRUE);
+        }
+        y+=cardH+14;
+    }
+    MoveWindow(g_setSaveBtn,kSetCardX+kSetCardW-186,y,86,32,TRUE);
+    MoveWindow(g_setCancelBtn,kSetCardX+kSetCardW-86,y,86,32,TRUE);
+    int clientH=y+46;
+    RECT cr={0,0,kSetCardX*2+kSetCardW,clientH};
+    AdjustWindowRectEx(&cr,(DWORD)GetWindowLongW(h,GWL_STYLE),FALSE,
+                       (DWORD)GetWindowLongW(h,GWL_EXSTYLE));
+    SetWindowPos(h,NULL,0,0,cr.right-cr.left,cr.bottom-cr.top,SWP_NOMOVE|SWP_NOZORDER);
+    return clientH;
+}
+static void PaintSettings(HWND h,HDC dc){
+    RECT r; GetClientRect(h,&r);
+    HBRUSH bg=CreateSolidBrush(RGB(246,247,251));
+    FillRect(dc,&r,bg); DeleteObject(bg);
+    SetBkMode(dc,TRANSPARENT);
+    int y=14;
+    for(int i=0;i<3;i++){
+        bool open=g_setGroups[i].open;
+        int cardH=kSetHeadH+(open?g_setGroups[i].bodyH:0);
+        HBRUSH white=CreateSolidBrush(RGB(255,255,255));
+        HPEN border=CreatePen(PS_SOLID,1,RGB(230,232,240));
+        HGDIOBJ oldBrush=SelectObject(dc,white);
+        HGDIOBJ oldPen=SelectObject(dc,border);
+        RoundRect(dc,kSetCardX,y,kSetCardX+kSetCardW,y+cardH,20,20);
+        // 左侧图标块
+        HBRUSH tileBrush=CreateSolidBrush(RGB(238,241,248));
+        HPEN tilePen=CreatePen(PS_SOLID,1,RGB(238,241,248));
+        SelectObject(dc,tileBrush); SelectObject(dc,tilePen);
+        RoundRect(dc,kSetCardX+18,y+13,kSetCardX+48,y+43,10,10);
+        SelectObject(dc,g_setIconFont); SetTextColor(dc,RGB(30,40,60));
+        RECT ir={kSetCardX+18,y+13,kSetCardX+48,y+43};
+        DrawTextW(dc,g_setGroups[i].icon,-1,&ir,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+        // 标题 + 灰色说明
+        SelectObject(dc,g_setTitleFont); SetTextColor(dc,RGB(34,34,34));
+        RECT tr={kSetCardX+62,y+8,kSetCardX+kSetCardW-44,y+32};
+        DrawTextW(dc,g_setGroups[i].title,-1,&tr,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
+        SelectObject(dc,g_setDescFont); SetTextColor(dc,RGB(136,136,136));
+        RECT dr={kSetCardX+62,y+31,kSetCardX+kSetCardW-44,y+52};
+        DrawTextW(dc,g_setGroups[i].desc,-1,&dr,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
+        // 右侧箭头（线条绘制，不依赖字体字形）：折叠朝右，展开朝下
+        HPEN arrowPen=CreatePen(PS_SOLID,2,RGB(153,153,153));
+        SelectObject(dc,arrowPen);
+        int ax=kSetCardX+kSetCardW-28,ay=y+kSetHeadH/2;
+        POINT pts[3];
+        if(open){ pts[0]={ax-7,ay-4}; pts[1]={ax,ay+4}; pts[2]={ax+7,ay-4}; }
+        else{ pts[0]={ax-4,ay-7}; pts[1]={ax+4,ay}; pts[2]={ax-4,ay+7}; }
+        Polyline(dc,pts,3);
+        DeleteObject(arrowPen);
+        if(open){
+            HPEN divPen=CreatePen(PS_SOLID,1,RGB(238,240,245));
+            SelectObject(dc,divPen);
+            MoveToEx(dc,kSetCardX+62,y+kSetHeadH,NULL);
+            LineTo(dc,kSetCardX+kSetCardW-18,y+kSetHeadH);
+            DeleteObject(divPen);
+        }
+        SelectObject(dc,oldBrush); SelectObject(dc,oldPen);
+        DeleteObject(white); DeleteObject(border);
+        DeleteObject(tileBrush); DeleteObject(tilePen);
+        y+=cardH+14;
+    }
+    SelectObject(dc,g_setDescFont); SetTextColor(dc,RGB(136,136,136));
+    std::wstring ver=L"小白 v"+std::wstring(kVersion)+L" · Windows";
+    TextOutW(dc,kSetCardX,y+8,ver.c_str(),(int)ver.size());
+}
 static INT_PTR CALLBACK SettingsProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
-    static HWND keyEdit,modelEdit,skinBox;
     if(msg==WM_INITDIALOG){
-        CreateWindowW(L"STATIC",L"硅基流动 API Key（免费注册 cloud.siliconflow.cn 获取，pk-/sk- 都行，只存本机）：",WS_CHILD|WS_VISIBLE,15,15,470,36,h,NULL,g_inst,NULL);
-        keyEdit=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",g_apiKey.c_str(),WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL|ES_PASSWORD,15,55,470,26,h,NULL,g_inst,NULL);
-        CreateWindowW(L"STATIC",L"模型（默认免费模型，一般不用改）：",WS_CHILD|WS_VISIBLE,15,95,470,20,h,NULL,g_inst,NULL);
-        modelEdit=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",g_model.c_str(),WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL,15,118,470,26,h,NULL,g_inst,NULL);
-        CreateWindowW(L"STATIC",L"形象（默认小胖，可切换小白猫）：",WS_CHILD|WS_VISIBLE,15,155,470,20,h,NULL,g_inst,NULL);
-        skinBox=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST|WS_VSCROLL,15,178,470,120,h,(HMENU)IDC_SKIN,g_inst,NULL);
-        SendMessageW(skinBox,CB_ADDSTRING,0,(LPARAM)L"小胖（默认）");
-        SendMessageW(skinBox,CB_ADDSTRING,0,(LPARAM)L"小白猫");
-        SendMessageW(skinBox,CB_SETCURSEL,g_skin==L"xiaocat"?1:0,0);
-        CreateWindowW(L"BUTTON",L"保存",WS_CHILD|WS_VISIBLE|BS_DEFPUSHBUTTON,300,220,85,32,h,(HMENU)IDOK,g_inst,NULL);
-        CreateWindowW(L"BUTTON",L"取消",WS_CHILD|WS_VISIBLE,400,220,85,32,h,(HMENU)IDCANCEL,g_inst,NULL);
+        SetWindowTextW(h,L"设置");
+        g_setFont=CreateFontW(-15,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Microsoft YaHei");
+        g_setTitleFont=CreateFontW(-17,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Microsoft YaHei");
+        g_setDescFont=CreateFontW(-13,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Microsoft YaHei");
+        g_setIconFont=CreateFontW(-16,0,0,0,FW_BOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Microsoft YaHei");
+        g_setKeyLabel=CreateWindowW(L"STATIC",L"硅基流动 API Key（免费注册 cloud.siliconflow.cn 获取，pk-/sk- 都行，只存本机）：",WS_CHILD|WS_VISIBLE,0,0,0,0,h,NULL,g_inst,NULL);
+        g_setKeyEdit=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",g_apiKey.c_str(),WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL|ES_PASSWORD,0,0,0,0,h,NULL,g_inst,NULL);
+        g_setModelLabel=CreateWindowW(L"STATIC",L"模型（默认免费模型，一般不用改）：",WS_CHILD|WS_VISIBLE,0,0,0,0,h,NULL,g_inst,NULL);
+        g_setModelEdit=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",g_model.c_str(),WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL,0,0,0,0,h,NULL,g_inst,NULL);
+        g_setSkinBox=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST|WS_VSCROLL,0,0,0,0,h,(HMENU)IDC_SKIN,g_inst,NULL);
+        SendMessageW(g_setSkinBox,CB_ADDSTRING,0,(LPARAM)L"小胖（默认）");
+        SendMessageW(g_setSkinBox,CB_ADDSTRING,0,(LPARAM)L"小白猫");
+        SendMessageW(g_setSkinBox,CB_ADDSTRING,0,(LPARAM)L"小羊");
+        SendMessageW(g_setSkinBox,CB_SETCURSEL,g_skin==L"xiaocat"?1:(g_skin==L"xiaosheep"?2:0),0);
+        g_setAcctText=CreateWindowW(L"STATIC",L"小白本地版 · 数据只存在这台电脑上，没有云端账户。Key 只存本机，不上传。",WS_CHILD|WS_VISIBLE,0,0,0,0,h,NULL,g_inst,NULL);
+        g_setSaveBtn=CreateWindowW(L"BUTTON",L"保存",WS_CHILD|WS_VISIBLE|BS_DEFPUSHBUTTON,0,0,0,0,h,(HMENU)IDOK,g_inst,NULL);
+        g_setCancelBtn=CreateWindowW(L"BUTTON",L"取消",WS_CHILD|WS_VISIBLE,0,0,0,0,h,(HMENU)IDCANCEL,g_inst,NULL);
+        HWND kids[]={g_setKeyLabel,g_setKeyEdit,g_setModelLabel,g_setModelEdit,
+                     g_setSkinBox,g_setAcctText,g_setSaveBtn,g_setCancelBtn};
+        for(HWND k:kids) SendMessageW(k,WM_SETFONT,(WPARAM)g_setFont,TRUE);
+        LayoutSettings(h);
         return TRUE;
+    }
+    if(msg==WM_ERASEBKGND) return TRUE;
+    if(msg==WM_PAINT){
+        PAINTSTRUCT ps; HDC dc=BeginPaint(h,&ps);
+        PaintSettings(h,dc);
+        EndPaint(h,&ps);
+        return TRUE;
+    }
+    if(msg==WM_CTLCOLORSTATIC){
+        SetBkMode((HDC)wp,TRANSPARENT);
+        SetTextColor((HDC)wp,RGB(85,85,85));
+        return (INT_PTR)GetStockObject(WHITE_BRUSH);
+    }
+    if(msg==WM_LBUTTONDOWN){
+        POINT pt={(short)LOWORD(lp),(short)HIWORD(lp)};
+        for(int i=0;i<3;i++){
+            if(PtInRect(&g_setHeadRect[i],pt)){
+                g_setGroups[i].open=!g_setGroups[i].open;
+                LayoutSettings(h);
+                InvalidateRect(h,NULL,TRUE);
+                return TRUE;
+            }
+        }
+        return FALSE;
+    }
+    if(msg==WM_SETCURSOR){
+        POINT pt; GetCursorPos(&pt); ScreenToClient(h,&pt);
+        for(int i=0;i<3;i++){
+            if(PtInRect(&g_setHeadRect[i],pt)){
+                SetCursor(LoadCursorW(NULL,MAKEINTRESOURCEW(32649)));
+                return TRUE;
+            }
+        }
+        return FALSE;
     }
     if(msg==WM_COMMAND){
         if(LOWORD(wp)==IDOK){
             wchar_t buf[1024]={0};
             // 更新/保存不破坏已配置模型：留空 = 不改动，绝不冲掉已保存的 Key/模型
-            GetWindowTextW(keyEdit,buf,1024);
+            GetWindowTextW(g_setKeyEdit,buf,1024);
             if(buf[0]) g_apiKey=buf;
-            GetWindowTextW(modelEdit,buf,1024);
+            GetWindowTextW(g_setModelEdit,buf,1024);
             if(buf[0]) g_model=buf;
-            g_skin=(SendMessageW(skinBox,CB_GETCURSEL,0,0)==1)?L"xiaocat":L"xiaopang";
+            {LRESULT _sel=SendMessageW(g_setSkinBox,CB_GETCURSEL,0,0); g_skin=_sel==1?L"xiaocat":(_sel==2?L"xiaosheep":L"xiaopang");}
             SaveConfig();
             if(g_hwnd) InvalidateRect(g_hwnd,NULL,TRUE);
             EndDialog(h,IDOK); return TRUE;
         }
         if(LOWORD(wp)==IDCANCEL){ EndDialog(h,IDCANCEL); return TRUE; }
     }
+    if(msg==WM_DESTROY){
+        if(g_setFont) DeleteObject(g_setFont);
+        if(g_setTitleFont) DeleteObject(g_setTitleFont);
+        if(g_setDescFont) DeleteObject(g_setDescFont);
+        if(g_setIconFont) DeleteObject(g_setIconFont);
+        g_setFont=g_setTitleFont=g_setDescFont=g_setIconFont=NULL;
+        return TRUE;
+    }
     return FALSE;
 }
 static void OpenSettings(){
-    static const DLGTEMPLATE tmpl={DS_SETFONT|WS_POPUP|WS_CAPTION|WS_SYSMENU,0,0,0,0,330,175};
+    static const DLGTEMPLATE tmpl={DS_SETFONT|WS_POPUP|WS_CAPTION|WS_SYSMENU,0,0,0,0,350,240};
     DialogBoxIndirectParamW(g_inst,&tmpl,g_hwnd,SettingsProc,0);
     SetWorking(false);
 }
@@ -474,7 +629,7 @@ static LRESULT CALLBACK WndProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         RECT r; GetClientRect(h,&r);
         HBRUSH br=CreateSolidBrush(RGB(245,247,250));
         RECT head={0,0,r.right,100}; FillRect(dc,&head,br); DeleteObject(br);
-        Image* skinImg=(g_skin==L"xiaocat"&&g_cat)?g_cat:g_pang;
+        Image* skinImg=(g_skin==L"xiaocat"&&g_cat)?g_cat:((g_skin==L"xiaosheep"&&g_sheep)?g_sheep:g_pang);
         if(skinImg){ Graphics g(dc); g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
             g.DrawImage(skinImg,18,8,84,84); }
         SetBkMode(dc,TRANSPARENT);
@@ -483,8 +638,8 @@ static LRESULT CALLBACK WndProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         SelectObject(dc,big); SetTextColor(dc,RGB(30,40,60));
         TextOutW(dc,118,22,L"小白",2);
         SelectObject(dc,small); SetTextColor(dc,RGB(110,120,135));
-        const wchar_t* sub=L"免费 AI 助手 · v0.7.49 · Win7 / Win11";
-        TextOutW(dc,118,58,sub,(int)wcslen(sub));
+        std::wstring sub=L"免费 AI 助手 · v"+std::wstring(kVersion)+L" · Win7 / Win11";
+        TextOutW(dc,118,58,sub.c_str(),(int)sub.size());
         DeleteObject(big); DeleteObject(small);
         EndPaint(h,&ps);
         return 0;
@@ -542,6 +697,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR,int show){
     }};
     g_pang=LoadImg::go(inst,201);
     g_cat=LoadImg::go(inst,202);
+    g_sheep=LoadImg::go(inst,203);
     // 匿名报到：首次启动后台自动一次，无开关无按钮
     { HANDLE th=CreateThread(NULL,0,ReportThread,NULL,0,NULL); if(th) CloseHandle(th); }
     WNDCLASSW wc={0};
@@ -559,6 +715,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,LPWSTR,int show){
         TranslateMessage(&m); DispatchMessageW(&m);
     }
     if(g_cat) delete g_cat;
+    if(g_sheep) delete g_sheep;
     if(g_pang) delete g_pang;
     GdiplusShutdown(g_gdiplus);
     return 0;

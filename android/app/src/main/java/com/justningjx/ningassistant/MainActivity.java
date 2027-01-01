@@ -169,18 +169,39 @@ public class MainActivity extends Activity {
     void applyTheme(){
         dark = store.prefs.getBoolean("dark_mode", false);
         if(dark){
-            BG=0xFF101014; CARD=0xFF1C1C22; CARD2=0xFF26262E; TEXT=0xFFF5F5F7;
+            BG=0xFF0B1220; CARD=0xD91C2738; CARD2=0xCC26344A; TEXT=0xFFF5F5F7;
             SUB=0xFF9A9AA2; ACCENT=0xFF2DD4BF; MINE=0xFF26262E;
             PILL=0xFF26262E; BTN=0xFF26262E; PRIMARY=0xFFF5F5F7; ON_PRIMARY=0xFF111111; LINE=0xFF2A2A32;
         } else {
-            BG=0xFFFFFFFF; CARD=0xFFF5F5F7; CARD2=0xFFEDEEF0; TEXT=0xFF111111;
+            BG=0xFFF2F7FF; CARD=0xE6FFFFFF; CARD2=0xD9EAF2FF; TEXT=0xFF111111;
             SUB=0xFF8A8A8E; ACCENT=0xFF0F766E; MINE=0xFFEDEEF0;
-            PILL=0xFFEDEEF0; BTN=0xFFF1F1F3; PRIMARY=0xFF111111; ON_PRIMARY=0xFFFFFFFF; LINE=0xFFE8E8EA;
+            PILL=0xD9EAF2FF; BTN=0xE6FFFFFF; PRIMARY=0xFF111111; ON_PRIMARY=0xFFFFFFFF; LINE=0xFFE8E8EA;
         }
     }
     int dp(int v){ return (int)(v*getResources().getDisplayMetrics().density); }
     GradientDrawable round(int color,int radius){
         GradientDrawable g=new GradientDrawable(); g.setColor(color); g.setCornerRadius(dp(radius)); return g;
+    }
+    /** v0.7.50 鸿蒙沉浸光感：浅蓝渐变+三处柔光光晕，毛玻璃卡片透出光感。 */
+    android.graphics.drawable.Drawable glowBg(){
+        GradientDrawable base=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            dark?new int[]{0xFF0B1220,0xFF12233F,0xFF1B2A4A}
+                :new int[]{0xFFE3F0FF,0xFFF7FAFF,0xFFFFF0F3});
+        GradientDrawable g1=new GradientDrawable(); g1.setShape(GradientDrawable.OVAL);
+        g1.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        g1.setColors(dark?new int[]{0x553B82F6,0x003B82F6}:new int[]{0x668EC5FF,0x008EC5FF});
+        GradientDrawable g2=new GradientDrawable(); g2.setShape(GradientDrawable.OVAL);
+        g2.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        g2.setColors(dark?new int[]{0x44A855F7,0x00A855F7}:new int[]{0x55FFC7D6,0x00FFC7D6});
+        GradientDrawable g3=new GradientDrawable(); g3.setShape(GradientDrawable.OVAL);
+        g3.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        g3.setColors(dark?new int[]{0x332DD4BF,0x002DD4BF}:new int[]{0x44B8F1E4,0x00B8F1E4});
+        android.graphics.drawable.LayerDrawable ld=new android.graphics.drawable.LayerDrawable(
+            new android.graphics.drawable.Drawable[]{base,g1,g2,g3});
+        ld.setLayerInset(1,-dp(120),-dp(160),dp(120),dp(420));
+        ld.setLayerInset(2,dp(140),dp(240),-dp(140),dp(200));
+        ld.setLayerInset(3,-dp(100),dp(520),dp(220),-dp(120));
+        return ld;
     }
     GradientDrawable circle(int color){
         GradientDrawable g=new GradientDrawable(); g.setShape(GradientDrawable.OVAL); g.setColor(color); return g;
@@ -242,7 +263,7 @@ public class MainActivity extends Activity {
         return new SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(new Date(ts));
     }
     ScrollView page(LinearLayout col){
-        ScrollView s=new ScrollView(this); s.setBackgroundColor(BG);
+        ScrollView s=new ScrollView(this); s.setBackground(glowBg());
         s.setClipToPadding(false); s.setClipChildren(false);
         col.setOrientation(LinearLayout.VERTICAL); col.setPadding(dp(20),dp(10),dp(20),dp(28));
         s.addView(col); return s;
@@ -266,7 +287,7 @@ public class MainActivity extends Activity {
     /** 底部五页签（与截图一致）：主聊天 / 动态 / 点子 / 目标 / 互联。 */
     View bottomTabs(String active){
         LinearLayout wrap=new LinearLayout(this); wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setBackgroundColor(BG);
+        wrap.setBackground(glowBg());
         View hair=new View(this); hair.setBackgroundColor(LINE);
         wrap.addView(hair,new LinearLayout.LayoutParams(-1,Math.max(1,dp(1))));
         LinearLayout bar=new LinearLayout(this);
@@ -287,7 +308,7 @@ public class MainActivity extends Activity {
     /** 普通页面外壳：汉堡 + 标题 + 内容 + 底部页签。 */
     View shell(String title, View body, String tabId){
         LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BG);
+        root.setBackground(glowBg());
         LinearLayout bar=new LinearLayout(this); bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(14),dp(12),dp(16),dp(4));
         FrameLayout burger=circleIconBtn("menu",BTN,46,22);
@@ -336,7 +357,7 @@ public class MainActivity extends Activity {
         RoutineReceiver.scheduleAll(this); // v0.7.18 例行任务续上（本机 AlarmManager，无服务器）
         proactiveCheck(); // v0.7.18 主动性：每天首次打开汇总未完成任务/例行到动态
         speaker = new VoiceSpeaker(this, store); // 云端 CosyVoice 优先，系统朗读兜底
-        FrameLayout root=new FrameLayout(this); root.setBackgroundColor(BG);
+        FrameLayout root=new FrameLayout(this); root.setBackground(glowBg());
         appRoot=root;
         content=new FrameLayout(this);
         root.addView(content,new FrameLayout.LayoutParams(-1,-1));
@@ -460,7 +481,7 @@ public class MainActivity extends Activity {
         scrim.setOnClickListener(v->closeDrawer());
         drawerLayer.addView(scrim,new FrameLayout.LayoutParams(-1,-1));
         LinearLayout panelRoot=new LinearLayout(this); panelRoot.setOrientation(LinearLayout.VERTICAL);
-        panelRoot.setBackgroundColor(BG);
+        panelRoot.setBackground(glowBg());
         ScrollView panelScroll=new ScrollView(this); panelScroll.setClipToPadding(false); panelScroll.setClipChildren(false);
         LinearLayout panel=new LinearLayout(this); panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(22),dp(40),dp(14),dp(16));
@@ -566,7 +587,7 @@ public class MainActivity extends Activity {
         if(headerNamePill!=null) headerNamePill.setText(headerBaseName);
         if(statusAnim!=null){ uiHandler.removeCallbacks(statusAnim); statusAnim=null; }
         if(headerStatusPill==null) return;
-        if(activity==null || activity.isEmpty() || activity.startsWith("这次由")){ headerStatusPill.setVisibility(View.GONE); return; } // v0.7.49 来源说明不是工作状态，任务结束必须清除
+        if(activity==null || activity.isEmpty() || activity.startsWith("这次由")){ headerStatusPill.setVisibility(View.GONE); return; } // v0.7.50 来源说明不是工作状态，任务结束必须清除
         final String label;
         if(activity.contains("批准")) label="需要批准";
         else if(activity.contains("聆听")) label="聆听中";
@@ -726,7 +747,7 @@ public class MainActivity extends Activity {
         if(conv==null) conv=store.conversation("main");
         boolean isMain=conv.id.equals("main");
         LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BG);
+        root.setBackground(glowBg());
         // 顶栏：左汉堡圆钮 / 中小圆头像+名字胶囊 / 右电话+礼物胶囊
         LinearLayout header=new LinearLayout(this); header.setGravity(Gravity.TOP);
         header.setPadding(dp(14),dp(10),dp(14),dp(2));
@@ -1196,7 +1217,7 @@ public class MainActivity extends Activity {
             loadChatImage(imgBox,iv,ph,url);
         }
 
-        // v0.7.49 视频卡：先校验真文件，封面抽帧+播放按钮，点开播放；坏文件不发空白卡
+        // v0.7.50 视频卡：先校验真文件，封面抽帧+播放按钮，点开播放；坏文件不发空白卡
         for(String path:vidPaths){
             java.io.File vf=new java.io.File(path);
             if(!Tools.validVideo(vf)){
@@ -1417,7 +1438,7 @@ public class MainActivity extends Activity {
      */
     String guardFilePromise(Store.Conversation c,String out){
         if(out==null) return out;
-        // v0.7.49 防假交付扩展：[[VIDEO:]] 标记指向不存在/损坏文件 → 剥掉标记不发空白卡
+        // v0.7.50 防假交付扩展：[[VIDEO:]] 标记指向不存在/损坏文件 → 剥掉标记不发空白卡
         {
             java.util.regex.Matcher vm2=java.util.regex.Pattern.compile("\\[\\[VIDEO:([^\\]]+)\\]\\]").matcher(out);
             boolean anyValid=false, anyBad=false;
@@ -1461,7 +1482,7 @@ public class MainActivity extends Activity {
             return made.contains("![") ? made
                 : "我刚才说图片好了，其实还没真做出来，是我不对。"+made;
         }
-        // v0.7.49 [[FILE:]]/[[AUDIO:]] 坏路径不放行，与视频对齐
+        // v0.7.50 [[FILE:]]/[[AUDIO:]] 坏路径不放行，与视频对齐
         {
             java.util.regex.Matcher fm=java.util.regex.Pattern.compile("\\[\\[(?:FILE|AUDIO):([^\\]]+)\\]\\]").matcher(out);
             boolean anyF=false,anyBadF=false;
@@ -1696,7 +1717,7 @@ public class MainActivity extends Activity {
         StringBuilder attachContext=new StringBuilder();
         for(Attachment a:sentAttachments){
             if((a.kind.equals("photo")||a.kind.equals("camera")) && a.base64!=null){
-                if(sentImages.size()<4) sentImages.add(a.base64); // v0.7.49 多图全传（至少4张）
+                if(sentImages.size()<4) sentImages.add(a.base64); // v0.7.50 多图全传（至少4张）
                 if(image==null){ image=a.base64; Tools.lastImageBase64=a.base64; Tools.lastImagePath=a.path; }
             }
             if(a.kind.equals("video") && sentVideoPath==null) sentVideoPath=a.path;
@@ -1757,7 +1778,7 @@ public class MainActivity extends Activity {
                     addOptions(Tools.parseOptions(finalOut));
                     setMascotState(XiaobaiView.State.HAPPY);
                     endTask(epoch);
-setWorkStatus(null); // v0.7.49 任务结束清除工作中（旧版把来源说明映射成工作中永不消失）
+setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说明映射成工作中永不消失）
                     if(ttsOn && !display.isEmpty()) speakWithTask(
             Markdown.sanitize(display).replace("[图片]","图片").replace("[链接已隐藏]",""),"正在朗读回复");
                     scrollChat();
@@ -1803,10 +1824,10 @@ setWorkStatus(null); // v0.7.49 任务结束清除工作中（旧版把来源说
                 XiaobaiView.setSkin(this,"xiaobai"); // v0.7.37 原地换形象，不整页重建防白屏
                 return "换回原小白形象啦。想变小胖就说「变成小胖」，想变小白猫就说「变回小白猫」。";
             }
-            if(t.matches(".*(换成|变成|换)(小狗|兔子|机器人).*")){
-                String k=t.contains("小狗")?"dog":t.contains("兔子")?"rabbit":"robot";
+            if(t.matches(".*(换成|变成|换)(小羊|小狗|兔子|机器人).*")){
+                String k=t.contains("小羊")?"sheep":t.contains("小狗")?"dog":t.contains("兔子")?"rabbit":"robot";
                 XiaobaiView.setSkin(this,k); // v0.7.37 原地换形象，不整页重建防白屏
-                return "换好啦，我现在是"+XiaobaiView.skinLabel(k)+"。还能换小胖、小白猫、原小白、小狗、兔子、机器人。";
+                return "换好啦，我现在是"+XiaobaiView.skinLabel(k)+"。还能换小胖、小白猫、小羊、原小白、小狗、兔子、机器人。";
             }
             if(t.matches(".*(声音高一点|音调高|声音尖一点).*")){
                 float v=Math.min(1.8f,store.prefs.getFloat("tts_pitch",1.15f)+0.15f);
@@ -1962,7 +1983,7 @@ setWorkStatus(null); // v0.7.49 任务结束清除工作中（旧版把来源说
             if(fileIntent!=null)
                 return FileMaker.generate(this,store,fileIntent.type,fileIntent.topic,null);
 
-            // v0.7.49 确定性直达：要看/生成某一段（没带「视频」二字也算）必须真调视频工具，
+            // v0.7.50 确定性直达：要看/生成某一段（没带「视频」二字也算）必须真调视频工具，
             // 绝不让硅基等文字模型纯文字声称「视频生成好了」。上下文取最近对话拼提示词。
             if(t.matches(".*(把)?第[一二三四五六七八九十0-9]+段.*(给我看|看看|发给我|生成|做出来|来一下).*")
                     || t.matches(".*(给我看|发给我|看看)(一下)?(这一段|那一段|第一段|刚才那段).*")
@@ -2432,7 +2453,7 @@ setWorkStatus(null); // v0.7.49 任务结束清除工作中（旧版把来源说
         // v0.6.2：展开时通话层用不透明背景盖住聊天内容，绝不与空状态/顶栏文字重叠；
         // 收起时透明，只留小头像+胶囊悬浮。展开层吃掉触摸，避免误点背景。
         callLayer.setBackgroundColor(callExpanded?0x1AFFFFFF:0x00000000); // v0.7.1 更透明，背景气泡可见不被盖死
-        callLayer.setClickable(true); // v0.7.49 通话层吃触摸防穿透
+        callLayer.setClickable(true); // v0.7.50 通话层吃触摸防穿透
         // v0.6.2 单头像：通话展开时隐藏顶栏小头像，只剩放大的同一个头像，不重叠
         if(headerMascot!=null) headerMascot.setVisibility(callExpanded?View.INVISIBLE:View.VISIBLE);
         if(headerNamePill!=null && headerNamePill.getParent() instanceof View)
@@ -3738,7 +3759,7 @@ setWorkStatus(null); // v0.7.49 任务结束清除工作中（旧版把来源说
     }
     void showConnectorWeb(Connectors.Service svc,String url){
         LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BG);
+        root.setBackground(glowBg());
         LinearLayout bar=new LinearLayout(this); bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(10),dp(8),dp(10),dp(8));
         Button back=btn("← 连接器",CARD,TEXT); back.setTextSize(13);
@@ -3950,7 +3971,7 @@ setWorkStatus(null); // v0.7.49 任务结束清除工作中（旧版把来源说
     }
     void openSpace(Store.Space s){
         LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BG);
+        root.setBackground(glowBg());
         LinearLayout bar=new LinearLayout(this); bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(10),dp(8),dp(10),dp(8));
         Button back=btn("← 空间",CARD,TEXT); back.setTextSize(13);
@@ -4047,11 +4068,11 @@ setWorkStatus(null); // v0.7.49 任务结束清除工作中（旧版把来源说
     }
 
     // ================= 设置（分组卡片二级菜单，与 Muse 截图一致） =================
-    int settingsBg(){ return dark?BG:0xFFF2F2F5; }
-    int settingsCard(){ return dark?CARD:0xFFFFFFFF; }
+    int settingsBg(){ return BG; }
+    int settingsCard(){ return CARD; } // 毛玻璃半透明白卡
     View settingsShell(String title, LinearLayout col, boolean hub){
         LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(settingsBg());
+        root.setBackground(glowBg());
         LinearLayout bar=new LinearLayout(this); bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(16),dp(14),dp(16),dp(6));
         FrameLayout back=circleIconBtn("back",BTN,46,22);
@@ -4062,7 +4083,7 @@ setWorkStatus(null); // v0.7.49 任务结束清除工作中（旧版把来源说
         View spacer=new View(this); spacer.setLayoutParams(new LinearLayout.LayoutParams(dp(46),dp(46)));
         bar.addView(spacer);
         root.addView(bar);
-        ScrollView s=new ScrollView(this); s.setBackgroundColor(settingsBg());
+        ScrollView s=new ScrollView(this); s.setBackground(glowBg());
         s.setClipToPadding(false); s.setClipChildren(false);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setClipToPadding(false); col.setClipChildren(false);
@@ -4108,6 +4129,8 @@ setWorkStatus(null); // v0.7.49 任务结束清除工作中（旧版把来源说
             case "agent": showAgentHub(); break;
             case "identity": showIdentityConnect(); break;
             case "update": showUpdateEvolve(); break;
+            case "announcement": showAnnouncement(); break;
+            case "admin": showAdmin(); break;
             case "logout": confirmLogout(); break;
             default: showSettingsSub(id);
         }
@@ -4174,13 +4197,21 @@ setWorkStatus(null); // v0.7.49 任务结束清除工作中（旧版把来源说
         LinearLayout acct=new LinearLayout(this); acct.setOrientation(LinearLayout.VERTICAL);
         acct.setBackground(round(settingsCard(),20));
         acct.setPadding(dp(18),dp(16),dp(18),dp(16));
-        acct.addView(tv("你的账户",17,TEXT,true));
+        acct.addView(tv("我的账户",17,TEXT,true));
         acct.addView(tv("小白本地版 · 数据只存在这台手机上，没有云端账户。",14,SUB,false),lp(-1,-2,6));
+        LinearLayout acctRows=new LinearLayout(this); acctRows.setOrientation(LinearLayout.VERTICAL);
+        acct.addView(acctRows,lp(-1,-2,10));
+        settingsGroup(acctRows,new String[][]{
+            {"chat","官方公告","announcement","接收公告/官方群发（作者）"},
+        });
+        if(Broadcast.hasKey(store)) settingsGroup(acctRows,new String[][]{
+            {"goal","管理员","admin","用户数量 / 官网下载量"},
+        });
         col.addView(acct,lp(-1,-2,16));
         settingsGroup(col,new String[][]{
             {"logout","退出","logout","清除连接器会话与 Key，回到演示模式"},
         });
-        col.addView(tv("小白 v0.7.49 · 小胖形象（默认，可换小白猫）· 手机独立运行，配好模型 Key 就能用，不依赖电脑/服务器",12,SUB,false),lp(-1,-2,10));
+        col.addView(tv("小白 v0.7.50 · 小胖形象（默认，可换小白猫）· 手机独立运行，配好模型 Key 就能用，不依赖电脑/服务器",12,SUB,false),lp(-1,-2,10));
         setPage("settings",settingsShell("设置",col,true));
     }
     LinearLayout subCol(String desc){
@@ -4195,23 +4226,59 @@ setWorkStatus(null); // v0.7.49 任务结束清除工作中（旧版把来源说
         col.addView(card,lp(-1,-2,14));
         return card;
     }
-    /** v0.7.38 折叠分组：标题行点开/收起，内容平时隐藏，菜单简洁。返回内容容器。 */
+    /** v0.7.50 折叠分组统一图一风格：白卡片、左侧图标、标题+灰色说明、右侧箭头、分隔线感。 */
+    String foldIcon(String t){
+        if(t.contains("连接")||t.contains("互联")||t.contains("渠道")) return "plug";
+        if(t.contains("通知")) return "bell";
+        if(t.contains("外观")||t.contains("形象")) return "sun";
+        if(t.contains("安全")||t.contains("凭证")||t.contains("锁")) return "shield";
+        if(t.contains("公告")) return "chat";
+        if(t.contains("管理员")||t.contains("用户数量")) return "goal";
+        if(t.contains("备份")||t.contains("数据")||t.contains("清除")) return "library";
+        if(t.contains("声音")||t.contains("语音")) return "speaker";
+        if(t.contains("模型")||t.contains("小脑")||t.contains("Key")) return "gear";
+        if(t.contains("更新")||t.contains("进化")||t.contains("官网")) return "star";
+        if(t.contains("帮助")||t.contains("问题")||t.contains("许可")||t.contains("说明")) return "help";
+        if(t.contains("名片")||t.contains("账户")) return "device";
+        return "star";
+    }
+    String foldDesc(String t){
+        if(t.equals("连接与安全")) return "连接器/钱包/凭证库/权限/渠道/设备";
+        if(t.equals("通知与外观")) return "通知/外观/浏览器/声音/应用锁/默认助手";
+        if(t.equals("更多")) return "兑换推荐码/数据控制/报告问题/帮助/法律信息";
+        if(t.contains("官方公告")) return "接收公告/官方群发（作者）";
+        if(t.contains("管理员")) return "用户数量 / 官网下载量";
+        return "点开查看";
+    }
     LinearLayout foldSection(LinearLayout col,String title,boolean open){
-        Button head=btn((open?"▾ ":"▸ ")+title,CARD,TEXT);
-        // v0.7.43 折叠标题加 1dp 描边：浅灰填充在白底上收起后底边看不清，描边保证四边完整可见（展开/收起一致）
-        GradientDrawable headBg=round(CARD,14); headBg.setStroke(dp(1),LINE);
-        head.setBackground(headBg);
-        head.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(roundStroke(settingsCard(),20)); card.setElevation(0);
+        card.setPadding(dp(6),dp(4),dp(6),dp(4));
+        LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12),dp(15),dp(8),dp(15));
+        row.addView(icon(foldIcon(title),25,TEXT,false));
+        LinearLayout texts=new LinearLayout(this); texts.setOrientation(LinearLayout.VERTICAL);
+        texts.addView(tv(title,17,TEXT,false));
+        texts.addView(tv(foldDesc(title),13,SUB,false),lp(-1,-2,2));
+        LinearLayout.LayoutParams tlp=new LinearLayout.LayoutParams(0,-2,1); tlp.leftMargin=dp(14);
+        row.addView(texts,tlp);
+        TextView arrow=tv(open?"⌄":"›",20,SUB,false);
+        row.addView(arrow);
         LinearLayout body=new LinearLayout(this); body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(12),dp(4),dp(12),dp(12));
         body.setVisibility(open?View.VISIBLE:View.GONE);
-        head.setOnClickListener(v->{
+        View div=new View(this); div.setBackgroundColor(LINE);
+        LinearLayout.LayoutParams dlp=new LinearLayout.LayoutParams(-1,Math.max(1,dp(1)));
+        dlp.leftMargin=dp(52); div.setVisibility(open?View.VISIBLE:View.GONE);
+        row.setClickable(true);
+        row.setOnClickListener(v->{
             boolean show=body.getVisibility()!=View.VISIBLE;
             body.setVisibility(show?View.VISIBLE:View.GONE);
-            head.setText((show?"▾ ":"▸ ")+title);
+            div.setVisibility(show?View.VISIBLE:View.GONE);
+            arrow.setText(show?"⌄":"›");
         });
-        LinearLayout.LayoutParams headLp=lp(-1,-2,14); headLp.bottomMargin=dp(2); // 底边下方留间距，不被相邻内容裁切
-        col.addView(head,headLp);
-        col.addView(body,lp(-1,-2,2));
+        card.addView(row); card.addView(div,dlp); card.addView(body);
+        col.addView(card,lp(-1,-2,16));
         return body;
     }
     void exportBackup(){
@@ -4885,7 +4952,7 @@ setWorkStatus(null); // v0.7.49 任务结束清除工作中（旧版把来源说
         Button relayOff=btn("关闭跨网互联",CARD,TEXT);
         relayOff.setOnClickListener(v->toast(Relay.stopListen(store)));
         crossFold.addView(relayOff,lp(-1,-2,10));
-        // v0.7.49 好友请求审批（队列，批准即回加）
+        // v0.7.50 好友请求审批（队列，批准即回加）
         {
             String pf=store.prefs.getString("relay_pending_friends","");
             if(pf.isEmpty()) pf=store.prefs.getString("relay_pending_friend","");
@@ -5206,8 +5273,13 @@ setWorkStatus(null); // v0.7.49 任务结束清除工作中（旧版把来源说
                 ()->{ toast(ClawHub.deleteSkill(store,si.name)); showUpdateEvolve(); }));
             evoFold.addView(del,lp(-1,-2,10));
         }
-        broadcastSettingsSection(foldSection(col,"官方公告",false));
         setPage("settings",settingsShell("更新与自我进化",col,false));
+    }
+    void showAnnouncement(){
+        inSettingsSub=true;
+        LinearLayout col=new LinearLayout(this);
+        broadcastSettingsSection(col);
+        setPage("settings",settingsShell("官方公告",col,false));
     }
     /** v0.7.36 管理员页：仅导入官方群发私钥后有入口（按钮在官方群发旁），
      *  未导入完全不显示；这里再守一道，没私钥直接不打开。 */
@@ -5266,8 +5338,8 @@ setWorkStatus(null); // v0.7.49 任务结束清除工作中（旧版把来源说
                 +"\n\n正在向公共中继收集最新心跳（约 9 秒）…");
             loadUsers.run(); });
         userFold.addView(userRefresh,lp(-1,-2,10));
-        Button backBtn=btn("返回更新与自我进化",CARD,TEXT);
-        backBtn.setOnClickListener(v->showUpdateEvolve());
+        Button backBtn=btn("返回设置",CARD,TEXT);
+        backBtn.setOnClickListener(v->showSettings());
         LinearLayout.LayoutParams backLp=lp(-1,-2,16); backLp.bottomMargin=dp(8);
         col.addView(backBtn,backLp);
         setPage("settings",settingsShell("管理员",col,false));
@@ -5300,17 +5372,13 @@ setWorkStatus(null); // v0.7.49 任务结束清除工作中（旧版把来源说
                 String r=Broadcast.importKey(store,keyIn.getText().toString());
                 keyIn.setText(""); toast(r);
                 if(Broadcast.hasKey(store)){ AdminStats.startCollectListen(store);
-                    showUpdateEvolve(); } });
+                    showAnnouncement(); } });
             col.addView(importKey,lp(-1,-2,10));
             return;
         }
         col.addView(tv("官方群发（已解锁）",15,TEXT,true),lp(-1,-2,16));
         col.addView(tv("写好公告点群发，所有装了小白的用户都会收到（离线的下次打开小白收到这一条）。"
             +"私钥只存在这台手机上，不进备份、不会上传；私钥文件请继续保管好，泄露等于别人能冒充官方。",13,SUB,false),lp(-1,-2,6));
-        // v0.7.36 管理员入口：与官方群发相邻，仅导入私钥后显示（未导入上面就 return 了）
-        Button adminBtn=btn("管理员（用户数量 / 官网下载量）",PRIMARY,ON_PRIMARY);
-        adminBtn.setOnClickListener(v->showAdmin());
-        col.addView(adminBtn,lp(-1,-2,12));
         EditText bTitle=input("公告标题，如「小白 v0.7.36 发布」",false);
         col.addView(bTitle,lp(-1,-2,10));
         EditText bBody=input("公告正文：新版本介绍了什么、提醒大家更新…",true);
@@ -5346,7 +5414,7 @@ setWorkStatus(null); // v0.7.49 任务结束清除工作中（旧版把来源说
         bRemove.setOnClickListener(v->confirm("移除群发私钥？",
             "移除后这台小白不能再群发，重新导入私钥文件可恢复。私钥文件本身不受影响，请保管好。",
             ()->{ toast(Broadcast.removeKey(store));
-                AdminStats.stopCollectListen(); showUpdateEvolve(); }));
+                AdminStats.stopCollectListen(); showAnnouncement(); }));
         col.addView(bRemove,lp(-1,-2,10));
     }
     /** v0.7.35 官方公告历史卡片（互联页）：验签通过的公告，新版本类带「去更新」。 */
@@ -5354,7 +5422,7 @@ setWorkStatus(null); // v0.7.49 任务结束清除工作中（旧版把来源说
         java.util.List<Broadcast.Notice> list=Broadcast.history(store);
         col.addView(tv("官方公告",17,TEXT,true),lp(-1,-2,24));
         if(list.isEmpty()){
-            col.addView(tv("还没有收到官方公告。作者发布新版本等消息时，公告会到这里并提醒你（设置 → 更新与自我进化里可关接收）。",14,SUB,false),lp(-1,-2,8));
+            col.addView(tv("还没有收到官方公告。作者发布新版本等消息时，公告会到这里并提醒你（设置 → 我的账户 → 官方公告里可关接收）。",14,SUB,false),lp(-1,-2,8));
             return;
         }
         for(final Broadcast.Notice n:list){
@@ -5539,7 +5607,7 @@ setWorkStatus(null); // v0.7.49 任务结束清除工作中（旧版把来源说
                 final TextView skinLab=tv("形象："+XiaobaiView.skinLabel(XiaobaiView.skin(this)),15,TEXT,true);
                 card.addView(skinLab,lp(-1,-2,14));
                 // v0.7.38 形象改下拉选择，不堆按钮
-                String[][] skins={{"xiaopang","小胖（默认）"},{"cat","小白猫（第二默认）"},
+                String[][] skins={{"xiaopang","小胖（默认）"},{"cat","小白猫（第二默认）"},{"sheep","小羊"},
                     {"xiaobai","原小白"},{"dog","小狗"},{"rabbit","兔子"},{"robot","机器人"}};
                 Spinner skinSpin=new Spinner(this);
                 String[] skinNames=new String[skins.length];
@@ -5563,7 +5631,7 @@ setWorkStatus(null); // v0.7.49 任务结束清除工作中（旧版把来源说
                     public void onNothingSelected(AdapterView<?> a){}
                 });
                 card.addView(skinSpin,lp(-1,-2,8));
-                card.addView(tv("聊天里说「变成小胖」「变回小白猫」随时切换（也能换原小白/小狗/兔子/机器人），动作状态对所有形象通用，圆圈背景不动。",12,SUB,false),lp(-1,-2,8));
+                card.addView(tv("聊天里说「变成小胖」「变回小白猫」随时切换（也能换小羊/原小白/小狗/兔子/机器人），动作状态对所有形象通用，圆圈背景不动。",12,SUB,false),lp(-1,-2,8));
                 break; }
             case "browser": {
                 title="浏览器"; col=subCol("连接器在应用内打开官方网页，登录会话 Cookie 存在手机本地。");
@@ -6168,7 +6236,7 @@ setWorkStatus(null); // v0.7.49 任务结束清除工作中（旧版把来源说
             ed.apply(); toast("API 配置已保存（仅存本地）");
         });
         apiFold.addView(saveApi,lp(-1,-2,16));
-        foldSection(col,"关于小白",false).addView(tv("关于：小白 v0.7.49。附件菜单相机/照片/视频/文件，选中预览可逐个删；版本更新不破坏已配置的在线/离线模型。好友列表只显示头像和备注名，点开才出菜单；本地+在线双模型可同时用（本地快答、在线保质）。管理员页：导入官方群发私钥后，设置→更新与自我进化出现「管理员」按钮（普通用户看不到），实时看小白用户数量与官网下载量（GitHub 真实计数），均按安卓/iOS/Windows/macOS 分类。官方公告：作者可签名群发新版本介绍等公告给所有用户，冒充公告验签不过会被丢弃，设置里可关接收。双批准技能分享：技能可分享给好友或向好友索取，双方都批准才生效。名片分享：身份与好友互联的二维码可生成名片图分享给微信/QQ好友。官网扫描更新：小白自己去官网看最新安装包，有新版提醒更新。语音通话提速：本机秒答、逐句早播、打断即停。本机小脑内置：闲聊/时间/计算/换算/提醒笔记等简单问题在本机毫秒直答不走云端，复杂问题再走免费大模型。单个助手，界面与 Muse 一致（主聊天/动态/点子/目标/小白互联功能，更多：资源库/连接器/创建空间，旁聊），"
+        foldSection(col,"关于小白",false).addView(tv("关于：小白 v0.7.50。附件菜单相机/照片/视频/文件，选中预览可逐个删；版本更新不破坏已配置的在线/离线模型。好友列表只显示头像和备注名，点开才出菜单；本地+在线双模型可同时用（本地快答、在线保质）。管理员页：导入官方群发私钥后，设置→我的账户出现「管理员」菜单（普通用户看不到），实时看小白用户数量与官网下载量（GitHub 真实计数），均按安卓/iOS/Windows/macOS 分类。官方公告：作者可签名群发新版本介绍等公告给所有用户，冒充公告验签不过会被丢弃，设置里可关接收。双批准技能分享：技能可分享给好友或向好友索取，双方都批准才生效。名片分享：身份与好友互联的二维码可生成名片图分享给微信/QQ好友。官网扫描更新：小白自己去官网看最新安装包，有新版提醒更新。语音通话提速：本机秒答、逐句早播、打断即停。本机小脑内置：闲聊/时间/计算/换算/提醒笔记等简单问题在本机毫秒直答不走云端，复杂问题再走免费大模型。单个助手，界面与 Muse 一致（主聊天/动态/点子/目标/小白互联功能，更多：资源库/连接器/创建空间，旁聊），"
             +"连接器直连微信/淘宝/京东/美团/支付宝/小红书/抖音/快手/微博/汽水音乐。"
             +"体验与架构为原创高仿实现，大脑是你自选的免费大模型。没填 Key 时把模型改成「演示模式」可先体验全部流程。",13,SUB,false),lp(-1,-2,16));
         setPage("settings",settingsShell("模型配置",col,false));
@@ -6428,7 +6496,7 @@ setWorkStatus(null); // v0.7.49 任务结束清除工作中（旧版把来源说
         Attachment a=new Attachment(kind,name,dest.getAbsolutePath());
         a.mime=uri!=null?getContentResolver().getType(uri):FileMaker.mimeOf(name);
         if(kind.equals("photo")||kind.equals("camera")){
-            Bitmap bmp=decodeSampled(dest,1568); // v0.7.49 长边1568，细节不糊
+            Bitmap bmp=decodeSampled(dest,1568); // v0.7.50 长边1568，细节不糊
             if(bmp==null) throw new Exception("图片读不出来");
             a.thumb=decodeSampled(dest,384);
             ByteArrayOutputStream baos=new ByteArrayOutputStream();
