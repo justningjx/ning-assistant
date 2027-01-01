@@ -13,7 +13,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.justningjx.ningassistant
         PRODUCT_NAME: Xiaobai
-        MARKETING_VERSION: "0.7.52"
+        MARKETING_VERSION: "0.7.53"
         CURRENT_PROJECT_VERSION: "76"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
