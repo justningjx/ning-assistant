@@ -123,7 +123,7 @@ public class Broadcast {
             String head = "📢 小白官方公告：" + n.title;
             String text = n.body + "\n（" + n.timeText() + "）"
                 + (n.isVersion() && Updater.compare(n.version, Updater.CURRENT) > 0
-                    ? "\n新版 v" + n.version + " 已发布，点下面的「去更新」就能更新。\n[[UPDATE:" + n.version + "]]"
+                    ? "\n新版 v" + n.version + " 已发布，小白默认自动更新，下次启动自动下载校验并打开系统安装界面。"
                     : "");
             // v0.7.44 公告（含新版本介绍）直接进主聊天，不只写动态、不下方蹦字
             ReminderReceiver.remind(ctx, head, text, head + "\n" + text);

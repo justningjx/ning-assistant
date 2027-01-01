@@ -5,7 +5,7 @@
 # 可选：PATH 里有 rcodesign 时做 ad-hoc 签名（Apple Silicon 必需，无开发者证书）
 set -e
 cd "$(dirname "$0")"
-VER=0.7.51
+VER=0.7.52
 mkdir -p dist build
 export CGO_ENABLED=0
 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o build/xiaobai-arm64 .

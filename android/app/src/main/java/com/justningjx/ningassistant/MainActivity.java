@@ -94,6 +94,7 @@ public class MainActivity extends Activity {
     Runnable statusAnim; int statusDots=0; // v0.7.24 顶栏「工作中」省略号动画
     View emptyHero; View emptyOptions; // v0.6.2 有消息后隐藏空状态
     boolean inSettingsSub=false, unlocked=false;
+    volatile boolean autoUpdating=false; // v0.7.52 默认自动更新防重复
     // 语音通话（悬浮层，叠在聊天界面上方）
     volatile boolean callActive = false;
     volatile boolean callMuted=false, callExpanded=true, geminiSuspendedByMute=false;
@@ -380,40 +381,29 @@ public class MainActivity extends Activity {
         // 管理员设备（导入群发私钥）额外后台收集报到供管理员页统计
         AdminStats.startCollectListen(store);
         io.execute(()->AdminStats.maybeHeartbeat(store));
-        // v0.7.31 官网扫描：启动时扫、每天至多一次（可关）；官网版本更高才提醒，
-        // 相同/更低绝不提醒（防降级误报）；无网/解析不到静默跳过。
+        // v0.7.52 主人定版：官网有新版，全部用户默认自动更新，不让用户选择、无开关。
+        // 启动即查官网（失败兜底 GitHub），有新版自动下载+SHA256+签名预检，
+        // 直接拉起系统安装界面（安卓系统安装确认保留，无法静默安装）。
         io.execute(()->{
-            boolean bannered=false;
             try{
-                if(store.prefs.getBoolean("site_scan_on",true)
-                    && System.currentTimeMillis()-store.prefs.getLong("site_scan_last",0)>24L*3600*1000){
-                    Updater.Info site=Updater.scanSite();
-                    store.prefs.edit().putLong("site_scan_last",System.currentTimeMillis())
-                        .putString("site_latest",site==null?"":site.tag).apply();
-                    if(site!=null&&site.newer
-                        && !site.tag.equals(store.prefs.getString("site_ignored_version",""))
-                        && !site.tag.equals(store.prefs.getString("site_reminded_version",""))
-                        && System.currentTimeMillis()>store.prefs.getLong("site_snooze_until",0)){
-                        bannered=true;
-                        store.prefs.edit().putString("site_reminded_version",site.tag).apply();
-                        // v0.7.44 更新提醒直接进主聊天带去更新按钮，不弹窗、不下方蹦字
-                        ReminderReceiver.remind(this,"小白有新版 v"+site.tag,
-                            "官网已更新到 v"+site.tag+"，点开小白在主聊天里更新。",
-                            "主人，小白有新版 v"+site.tag+"（你装的是 v"+Updater.CURRENT+"）。"
-                            +(site.notes==null||site.notes.isEmpty()?"":"\n\n"+site.notes)
-                            +"\n\n点下面的「去更新」就能下载更新，下载后系统安装界面需要你点确认。\n[[UPDATE:"+site.tag+"]]");
-                    }
+                Updater.Info info=null;
+                try{ info=Updater.scanSite(); }catch(Exception ignored){}
+                if(info!=null) store.prefs.edit().putLong("site_scan_last",System.currentTimeMillis())
+                    .putString("site_latest",info.tag).apply();
+                if(info==null||!info.newer){
+                    try{ Updater.Info gh=Updater.check(); if(gh.newer) info=gh; }catch(Exception ignored){}
                 }
-            }catch(Exception ignored){}
-            try{
-                if(!bannered&&store.prefs.getBoolean("auto_update_check",true)){
-                    Updater.Info info=Updater.check();
-                    if(info.newer&&!info.tag.equals(store.prefs.getString("auto_reminded_version",""))){
-                        store.prefs.edit().putString("auto_reminded_version",info.tag).apply();
-                        ReminderReceiver.remind(this,"小白有新版 v"+info.tag,
-                            "点开小白在主聊天里更新。",
-                            "主人，小白有新版 v"+info.tag+"（你装的是 v"+Updater.CURRENT+"）。点下面的「去更新」就能下载更新，下载后系统安装界面需要你点确认。\n[[UPDATE:"+info.tag+"]]");
-                    }
+                if(info!=null&&info.newer){
+                    // 同一版本 24 小时内只自动拉起一次，防用户取消系统安装后每次启动反复弹；
+                    // 新版本出现立即自动更新。旧版忽略/稍后/开关设置一律不再生效。
+                    long last=store.prefs.getLong("auto_update_attempt_at",0);
+                    String lastVer=store.prefs.getString("auto_update_attempt_version","");
+                    if(info.tag.equals(lastVer)&&System.currentTimeMillis()-last<24L*3600*1000) return;
+                    store.prefs.edit().putString("auto_update_attempt_version",info.tag)
+                        .putLong("auto_update_attempt_at",System.currentTimeMillis()).apply();
+                    store.addMainChatMessage("小白有新版 v"+info.tag+"，正在自动更新。下载校验完成后会打开系统安装界面，请点确认。");
+                    final Updater.Info fi=info;
+                    runOnUiThread(()->startSiteUpdate(fi));
                 }
             }catch(Exception ignored){}
         });
@@ -1284,28 +1274,6 @@ public class MainActivity extends Activity {
             });
             wrap.addView(play,pp);
         }
-        if(updateTag!=null&&!mine){
-            final String tag=updateTag;
-            Button go=btn("去更新到 v"+tag,PRIMARY,ON_PRIMARY); go.setTextSize(15);
-            LinearLayout.LayoutParams gp=new LinearLayout.LayoutParams(-2,-2);
-            gp.gravity=Gravity.START; gp.topMargin=dp(8);
-            go.setOnClickListener(v->{
-                go.setEnabled(false); go.setText("正在准备更新…");
-                io.execute(()->{
-                    Updater.Info info=null;
-                    try{ info=Updater.scanSite(); }catch(Exception ignored){}
-                    if(info==null||!info.newer){ try{ info=Updater.check(); }catch(Exception ignored){} }
-                    final Updater.Info fi=info;
-                    runOnUiThread(()->{
-                        if(fi!=null&&fi.newer) startSiteUpdate(fi);
-                        else { go.setEnabled(true); go.setText("去更新到 v"+tag);
-                            store.addMainChatMessage("主人，这次没连上更新源，你稍后再点「去更新」，或去「设置 → 更新与自我进化」检查更新。");
-                            conv=store.conversation("main"); showChat(); }
-                    });
-                });
-            });
-            wrap.addView(go,gp);
-        }
         container.addView(wrap,lp(-1,-2,12));
         return bubble;
     }
@@ -1883,13 +1851,14 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                     .putString("site_latest",site==null?"":site.tag).apply();
                 if(site==null) return "官网这次没扫到安装包信息（可能没网或页面改版），没事，不影响使用。";
                 if(!site.newer) return "扫过官网了，官网最新是 v"+site.tag+"，你装的是 v"+Updater.CURRENT+"，不用更新。";
-                return "官网有新版 v"+site.tag+"（你装的是 v"+Updater.CURRENT
-                    +"）。去「设置 → 更新与自我进化 → 扫描官网」点立即更新，下载后系统安装界面需要你点确认。";
+                runOnUiThread(()->startSiteUpdate(site));
+                return "官网有新版 v"+site.tag+"，正在自动更新，下载校验后打开系统安装界面，请点确认。";
             }
             if(t.matches(".*(检查更新|有没有新版|更新小白).*")&&t.length()<=16){
                 Updater.Info info=Updater.check();
                 if(!info.newer) return "已经是最新版 v"+Updater.CURRENT+"（线上最新 v"+info.tag+"）。";
-                return "有新版 v"+info.tag+"（"+(info.size/1048576)+"MB）。去「设置 → 更新与自我进化 → 检查更新」下载，下载后系统安装界面需要你点确认，安卓不允许静默安装。";
+                runOnUiThread(()->startSiteUpdate(info));
+                return "有新版 v"+info.tag+"，正在自动更新，下载校验后打开系统安装界面，请点确认。";
             }
             if(t.matches(".*(我的身份|我的唯一ID|我的二维码|好友列表|看看好友).*")&&t.length()<=16)
                 return "我是"+Identity.myName(store)+"，唯一ID "+Identity.myId(store)+" "+Identity.tail(Identity.pubHex(store))
@@ -4147,7 +4116,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         settingsGroup(col,new String[][]{
             {"logout","退出","logout",""},
         });
-        col.addView(tv("小白 v0.7.51",12,SUB,false),lp(-1,-2,10));
+        col.addView(tv("小白 v0.7.52",12,SUB,false),lp(-1,-2,10));
         setPage("settings",settingsShell("设置",col,true));
     }
     LinearLayout subCol(String desc){
@@ -5020,18 +4989,15 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         return "上次扫描："+when+"；官网最新："+(latest.isEmpty()?"未知":"v"+latest)
             +"；当前已装：v"+Updater.CURRENT+"。";
     }
-    /** v0.7.44 发现官网新版：更新提醒直接发到主聊天带去更新按钮，不弹窗、不下方蹦字。 */
+    /** v0.7.52 发现新版直接自动更新，不发选择按钮。 */
     void showSiteUpdateBanner(Updater.Info site){
-        store.prefs.edit().putString("site_reminded_version",site.tag).apply();
-        ReminderReceiver.remind(this,"小白有新版 v"+site.tag,
-            "点开小白在主聊天里更新。",
-            "主人，小白有新版 v"+site.tag+"（你装的是 v"+Updater.CURRENT+"）。"
-            +(site.notes==null||site.notes.isEmpty()?"":"\n\n"+site.notes)
-            +"\n\n点下面的「去更新」就能下载更新，下载后系统安装界面需要你点确认。\n[[UPDATE:"+site.tag+"]]");
+        store.addMainChatMessage("小白有新版 v"+site.tag+"，正在自动更新。下载校验完成后会打开系统安装界面，请点确认。");
+        startSiteUpdate(site);
     }
     /** v0.7.31 从官网链接下载更新；官网链接失败兜底 GitHub Release；预检后拉起安装。 */
     void startSiteUpdate(Updater.Info site){
-        toast("开始下载小白 v"+site.tag+"…");
+        if(autoUpdating) return; autoUpdating=true;
+        toast("正在自动更新小白 v"+site.tag+"…");
         io.execute(()->{
             try{
                 File apk;
@@ -5049,18 +5015,19 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                 store.addAudit("官网更新","下载 v"+site.tag,"SHA256 "+sha.substring(0,16)+"…");
                 String block=Updater.precheck(this,apkF);
                 runOnUiThread(()->{
+                    autoUpdating=false;
                     if(block!=null){
-                        confirm("不能直接覆盖安装",block
-                            +"\n\n点确定先导出备份文件（保管好，含 Key 和身份私钥），"
-                            +"导出后请卸载旧版再装新版，装好在「互联 → 身份与好友互联」导入备份。",
-                            ()->exportBackup());
+                        store.addMainChatMessage("自动更新没能直接覆盖安装："+block
+                            +"\n请先在「互联 → 身份与好友互联」导出备份，再卸载旧版安装新版并导入备份。");
+                        conv=store.conversation("main"); showChat();
                         return;
                     }
-                    toast("下载完成，签名一致，可以覆盖安装。正在打开系统安装界面，请点确认。");
+                    toast("下载校验完成，正在打开系统安装界面，请点确认。");
                     Updater.install(this,apkF);
                 });
             }catch(Exception e){
-                runOnUiThread(()->toast("更新失败："+e.getMessage()));
+                autoUpdating=false;
+                runOnUiThread(()->toast("自动更新失败，下次启动会再试。"));
             }
         });
     }
@@ -5070,12 +5037,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         LinearLayout col=new LinearLayout(this);
 
         col.addView(tv("自主更新与自我进化",17,TEXT,true),lp(-1,-2,24));
-        CheckBox autoUp=new CheckBox(this);
-        autoUp.setText("启动时自动检查更新"); autoUp.setTextColor(TEXT); autoUp.setTextSize(15);
-        autoUp.setChecked(store.prefs.getBoolean("auto_update_check",true));
-        autoUp.setOnCheckedChangeListener((b,checked)->
-            store.prefs.edit().putBoolean("auto_update_check",checked).apply());
-        col.addView(autoUp,lp(-1,-2,10));
         final TextView upStatus=tv("",13,SUB,false);
         Button checkUp=btn("检查更新",CARD,TEXT);
         checkUp.setOnClickListener(v->{ checkUp.setEnabled(false); upStatus.setText("正在查最新版…");
@@ -5084,33 +5045,8 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                     Updater.Info info=Updater.check();
                     runOnUiThread(()->{ checkUp.setEnabled(true);
                         if(!info.newer){ upStatus.setText("已经是最新版 v"+Updater.CURRENT+"（线上最新 v"+info.tag+"）。"); return; }
-                        upStatus.setText("有新版 v"+info.tag+"（"+(info.size/1048576)+"MB）\n"
-                            +(info.notes==null?"":info.notes.substring(0,Math.min(500,info.notes.length()))));
-                        confirm("下载并更新到 v"+info.tag+"？",
-                            "安装包 "+info.name+"（"+(info.size/1048576)+"MB）。下载后拉起系统安装界面，需要你点确认（安卓不允许静默安装）。",
-                            ()->io.execute(()->{
-                                try{
-                                    File apk=Updater.download(this,info,(pct,msg)->
-                                        runOnUiThread(()->upStatus.setText(msg)));
-                                    String sha=Updater.sha256(apk);
-                                    store.addAudit("自主更新","下载 v"+info.tag,"SHA256 "+sha.substring(0,16)+"…");
-                                    String block=Updater.precheck(this,apk);
-                                    runOnUiThread(()->{
-                                        if(block!=null){
-                                            upStatus.setText("下载完成，SHA256："+sha+"\n"+block);
-                                            confirm("不能直接覆盖安装",block
-                                                +"\n\n点确定先导出备份文件（保管好，含 Key 和身份私钥），"
-                                                +"导出后请卸载旧版再装新版，装好在「互联 → 身份与好友互联」导入备份。",
-                                                ()->exportBackup());
-                                            return;
-                                        }
-                                        upStatus.setText("下载完成，SHA256："+sha
-                                            +"\n签名与已装版一致，可以覆盖安装。正在打开系统安装界面，请点确认。");
-                                        Updater.install(this,apk); });
-                                }catch(Exception e){
-                                    runOnUiThread(()->upStatus.setText("更新失败："+e.getMessage()));
-                                }
-                            }));
+                        upStatus.setText("有新版 v"+info.tag+"，正在自动更新…");
+                        startSiteUpdate(info);
                     });
                 }catch(Exception e){
                     runOnUiThread(()->{ checkUp.setEnabled(true); upStatus.setText(e.getMessage()); });
@@ -5120,12 +5056,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         col.addView(upStatus,lp(-1,-2,10));
         // v0.7.31 官网扫描区：开关/上次扫描/官网最新/手动扫描
         LinearLayout siteFold=foldSection(col,"官网扫描更新",false);
-        CheckBox siteScan=new CheckBox(this);
-        siteScan.setText("每天自动扫描官网（启动时）"); siteScan.setTextColor(TEXT); siteScan.setTextSize(15);
-        siteScan.setChecked(store.prefs.getBoolean("site_scan_on",true));
-        siteScan.setOnCheckedChangeListener((b,checked)->
-            store.prefs.edit().putBoolean("site_scan_on",checked).apply());
-        siteFold.addView(siteScan,lp(-1,-2,8));
         final TextView siteStatus=tv(siteScanStatusText(),13,SUB,false);
         Button scanSiteBtn=btn("扫描官网",CARD,TEXT);
         scanSiteBtn.setOnClickListener(v->{ scanSiteBtn.setEnabled(false);
@@ -5138,7 +5068,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                     runOnUiThread(()->{ scanSiteBtn.setEnabled(true);
                         if(site==null){ siteStatus.setText("这次没扫到官网安装包信息（没网或页面改版），稍后再试。\n"+siteScanStatusText()); return; }
                         if(!site.newer){ siteStatus.setText("官网最新 v"+site.tag+"，你装的是 v"+Updater.CURRENT+"，已经是最新，不用更新。\n"+siteScanStatusText()); return; }
-                        siteStatus.setText("官网有新版 v"+site.tag+"（当前 v"+Updater.CURRENT+"），更新提醒已发到主聊天，点消息下面的「去更新」即可。");
+                        siteStatus.setText("官网有新版 v"+site.tag+"，正在自动更新…");
                         showSiteUpdateBanner(site);
                     });
                 }catch(Exception e){
@@ -5276,7 +5206,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         EditText bBody=input("公告正文：新版本介绍了什么、提醒大家更新…",true);
         col.addView(bBody,lp(-1,-2,10));
         CheckBox bVer=new CheckBox(this);
-        bVer.setText("这是新版本介绍（公告里带「去更新」按钮）");
+        bVer.setText("这是新版本介绍（用户默认自动更新）");
         bVer.setTextColor(TEXT); bVer.setTextSize(15);
         col.addView(bVer,lp(-1,-2,8));
         EditText bVerIn=input("版本号，如 0.7.36",false);
@@ -5291,7 +5221,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
             if(title.isEmpty()||body.isEmpty()){ toast("标题和正文都要写"); return; }
             if(isVer&&ver.isEmpty()){ toast("新版本介绍要填版本号"); return; }
             confirm("群发预览（发给所有小白用户）",
-                "📢 "+title+"\n\n"+body+(isVer?"\n\n类型：新版本介绍 v"+ver.replaceFirst("^v","")+"（带「去更新」按钮）":"\n\n类型：普通公告")
+                "📢 "+title+"\n\n"+body+(isVer?"\n\n类型：新版本介绍 v"+ver.replaceFirst("^v","")+"（默认自动更新）":"\n\n类型：普通公告")
                 +"\n\n发出后所有用户都会收到，撤不回来。确认群发？",
                 ()->confirm("再确认一次","真的要群发这条官方公告吗？",()->{
                     bSend.setEnabled(false); bStatus.setText("正在签名群发…");
@@ -5309,7 +5239,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                 AdminStats.stopCollectListen(); showAnnouncement(); }));
         col.addView(bRemove,lp(-1,-2,10));
     }
-    /** v0.7.35 官方公告历史卡片（互联页）：验签通过的公告，新版本类带「去更新」。 */
+    /** v0.7.35 官方公告历史卡片（互联页）：验签通过的公告，新版本默认自动更新。 */
     void broadcastHistorySection(LinearLayout col){
         java.util.List<Broadcast.Notice> list=Broadcast.history(store);
         col.addView(tv("官方公告",17,TEXT,true),lp(-1,-2,24));
@@ -5320,11 +5250,8 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
             LinearLayout fc=subCard(col);
             fc.addView(tv("📢 "+n.title,15,TEXT,true),lp(-1,-2,4));
             fc.addView(tv(n.body+"\n"+n.timeText(),13,SUB,false),lp(-1,-2,6));
-            if(n.isVersion()&&Updater.compare(n.version,Updater.CURRENT)>0){
-                Button go=btn("去更新到 v"+n.version,PRIMARY,ON_PRIMARY);
-                go.setOnClickListener(v->showUpdateEvolve());
-                fc.addView(go,lp(-1,-2,10));
-            }
+            if(n.isVersion()&&Updater.compare(n.version,Updater.CURRENT)>0)
+                fc.addView(tv("默认自动更新",13,SUB,false),lp(-1,-2,10));
         }
     }
     /** 自我进化：把一句话需求写成 SKILL.md 并启用（即时生效，可停用回滚，审计记录）。 */
@@ -6089,7 +6016,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
             ed.apply(); toast("API 配置已保存（仅存本地）");
         });
         apiFold.addView(saveApi,lp(-1,-2,16));
-        foldSection(col,"关于小白",false).addView(tv("小白 v0.7.51",13,SUB,false),lp(-1,-2,16));
+        foldSection(col,"关于小白",false).addView(tv("小白 v0.7.52",13,SUB,false),lp(-1,-2,16));
         setPage("settings",settingsShell("模型配置",col,false));
     }
 
