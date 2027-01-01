@@ -90,7 +90,10 @@ public class AdminStats {
         return "other";
     }
 
-    public static Downloads fetchDownloads() throws Exception {
+    /** v0.7.51 加固：无官方私钥直接拒绝，不拉取管理员数据。 */
+    public static Downloads fetchDownloads(Store store) throws Exception {
+        if (!Broadcast.hasKey(store))
+            throw new Exception("这台小白没有导入官方群发私钥，没有管理员数据。");
         Downloads d = new Downloads();
         for (int page = 1; page <= 10; page++) {
             HttpURLConnection c = (HttpURLConnection) new URL(
@@ -237,6 +240,7 @@ public class AdminStats {
 
     /** 记录一条心跳到本机（管理员设备）：校验格式与 30 天窗口，按哈希去重。 */
     static synchronized boolean record(Store store, String json) {
+        if (!Broadcast.hasKey(store)) return false; // v0.7.51 无私钥不记录
         try {
             JSONObject o = new JSONObject(json);
             String hash = JsonText.str(o, "id_hash").trim().toLowerCase(Locale.ROOT);
@@ -292,6 +296,8 @@ public class AdminStats {
     public static synchronized Users localUsers(Store store) {
         Users u = new Users();
         long now = System.currentTimeMillis();
+        // v0.7.51 加固：无官方私钥不读本机报到记录，返回空统计
+        if (!Broadcast.hasKey(store)) { u.fetchedAt = now; return u; }
         JSONObject seen = seenMap(store);
         prune(seen, now);
         store.prefs.edit().putString("stats_seen", seen.toString()).apply();
@@ -337,6 +343,13 @@ public class AdminStats {
 
     /** 向三个公共中继现收集约 9 秒（并行），与本机已存合并去重后统计。 */
     public static Users collectUsers(final Store store) {
+        // v0.7.51 加固：无官方私钥不收集心跳，返回空统计
+        if (!Broadcast.hasKey(store)) {
+            Users empty = new Users();
+            empty.relaysOk = 0; empty.received = 0;
+            empty.fetchedAt = System.currentTimeMillis();
+            return empty;
+        }
         final AtomicInteger relaysOk = new AtomicInteger(0);
         final AtomicInteger received = new AtomicInteger(0);
         List<Thread> threads = new ArrayList<>();

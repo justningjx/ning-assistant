@@ -932,11 +932,11 @@ struct SettingsView: View {
                     }
                     SettingsCard(icon: "info.circle", title: "关于",
                                  desc: "版本与说明") {
-                        diagRow("版本", "0.7.50 iOS（未签名，自签安装）")
+                        diagRow("版本", "0.7.51 iOS（未签名，自签安装）")
                         Text("小白是开源免费的 AI 助手，Key 只存在你手机的钥匙串里，不经过任何服务器。")
                             .font(.caption).foregroundColor(.secondary)
                     }
-                    Text("小白 v0.7.50 · 小胖形象（默认，可换小白猫）· 手机独立运行，配好模型 Key 就能用，不依赖电脑/服务器")
+                    Text("小白 v0.7.51 · 小胖形象（默认，可换小白猫）· 手机独立运行，配好模型 Key 就能用，不依赖电脑/服务器")
                         .font(.caption).foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
                 }

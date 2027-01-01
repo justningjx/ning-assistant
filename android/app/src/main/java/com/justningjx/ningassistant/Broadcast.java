@@ -123,10 +123,10 @@ public class Broadcast {
             String head = "📢 小白官方公告：" + n.title;
             String text = n.body + "\n（" + n.timeText() + "）"
                 + (n.isVersion() && Updater.compare(n.version, Updater.CURRENT) > 0
-                    ? "\n新版 v" + n.version + " 已发布，打开小白在「互联 → 身份与好友互联」的官方公告里点「去更新」，或去「设置 → 更新与自我进化」。"
+                    ? "\n新版 v" + n.version + " 已发布，点下面的「去更新」就能更新。\n[[UPDATE:" + n.version + "]]"
                     : "");
-            store.addFeed("", head, text); // 公告卡片进动态，通知被拦也不丢
-            ReminderReceiver.notify(ctx, head, text);
+            // v0.7.44 公告（含新版本介绍）直接进主聊天，不只写动态、不下方蹦字
+            ReminderReceiver.remind(ctx, head, text, head + "\n" + text);
             store.addAudit("官方公告", n.title, "已验签并提醒");
         }catch(Exception ignored){}
     }
@@ -172,8 +172,27 @@ public class Broadcast {
     }
 
     // ---------- 发送端（特权：导入私钥才解锁） ----------
+    // v0.7.51 加固：hasKey 不能只验 64 位长度——伪造任意 64 位字符串
+    // 就能解锁管理员/群发界面。必须由种子派生公钥且与官方公钥完全一致
+    // 才算持有私钥。派生结果按种子字符串缓存，避免界面频繁调用时重复计算；
+    // 种子一变（导入/移除/被篡改）缓存自动失效、重新派生校验。
+    private static volatile String cachedSeed = null;
+    private static volatile boolean cachedOk = false;
     public static boolean hasKey(Store store){
-        return store.prefs.getString(KEY_PREF, "").length() == 64;
+        if(store == null || store.prefs == null) return false;
+        String seed = store.prefs.getString(KEY_PREF, "");
+        if(seed == null || seed.length() != 64){
+            cachedSeed = seed; cachedOk = false; return false;
+        }
+        if(seed.equals(cachedSeed)) return cachedOk;
+        boolean ok = false;
+        try{
+            byte[] raw = Ed25519.unhex(seed.toLowerCase(Locale.ROOT));
+            ok = raw != null && raw.length == 32
+                && OFFICIAL_PUB.equals(Ed25519.hex(Ed25519.publicKey(raw)));
+        }catch(Exception ignored){ ok = false; }
+        cachedSeed = seed; cachedOk = ok;
+        return ok;
     }
     /** 导入私钥：可粘贴整份私钥文件内容或只粘种子行；公钥对不上直接拒绝。 */
     public static String importKey(Store store, String text){
@@ -186,6 +205,7 @@ public class Broadcast {
                 String pub = Ed25519.hex(Ed25519.publicKey(Ed25519.unhex(cand)));
                 if(pub.equals(OFFICIAL_PUB)){
                     store.prefs.edit().putString(KEY_PREF, cand).commit();
+                    cachedSeed = cand; cachedOk = true;
                     store.addAudit("官方群发", "导入群发私钥，群发入口已解锁", "成功");
                     return "群发特权已解锁。现在可以在下面写公告群发给所有小白用户了。私钥只存在这台手机上，不进备份、不会上传。";
                 }
@@ -195,6 +215,7 @@ public class Broadcast {
     }
     public static String removeKey(Store store){
         store.prefs.edit().remove(KEY_PREF).commit();
+        cachedSeed = null; cachedOk = false;
         store.addAudit("官方群发", "移除本机群发私钥", "成功");
         return "已移除这台手机上的群发私钥，群发入口已关闭。私钥文件请继续保管好。";
     }
