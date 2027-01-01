@@ -121,13 +121,6 @@ public class Store {
         String first=msg==null?"":msg.split("\n")[0];
         prefs.edit().putString("last_test",(ok?"成功":"失败")+" · "+time+" · "+first).commit();
     }
-    public String lastTestText(){ return prefs.getString("last_test","还没测试过"); }
-    /** 连接诊断一行：全部现读 prefs，保证与实际请求用的配置一致。 */
-    public String diagnosticsText(){
-        Providers.Provider p=Providers.byId(providerId());
-        String tail=p.needsKey?maskedKey(apiKey(p.id)):"无需 Key";
-        return "连接诊断："+p.name+" / "+model()+" / "+tail+"\n上次测试："+lastTestText();
-    }
     /** 服务商+模型+全部 Key 一次原子保存（commit 同步落盘），避免只存一半。 */
     public boolean saveModelAndKeys(String providerId,String model,java.util.Map<String,String> keys){
         android.content.SharedPreferences.Editor ed=prefs.edit();
@@ -344,12 +337,27 @@ public class Store {
         List<Conversation> list=conversations(); list.add(c); saveConversations(list);
         return c;
     }
+    private static final Object CONV_LOCK=new Object();
+    /** v0.7.44 主人定版：所有提醒只进主聊天，以小白消息出现，不在下方蹦 Toast 文字。
+     *  后台/关 App 时由系统通知栏兜底，点开落主聊天，消息已在此。 */
+    public void addMainChatMessage(String text){
+        if(text==null||text.trim().isEmpty()) return;
+        synchronized(CONV_LOCK){
+            List<Conversation> list=conversations(); Conversation main=null;
+            for(Conversation c:list) if(c.id.equals("main")) main=c;
+            if(main==null){ main=new Conversation("main","主聊天"); list.add(main); }
+            main.messages.add(new String[]{"assistant",JsonText.clean(text.trim())});
+            main.ts=System.currentTimeMillis();
+            saveConversations(list);
+        }
+    }
     public Conversation newSideChat(){
         Conversation c=new Conversation("side_"+UUID.randomUUID().toString().substring(0,8),"旁聊");
         List<Conversation> list=conversations(); list.add(0,c); saveConversations(list);
         return c;
     }
-    public void upsertConversation(Conversation c){
+    public void upsertConversation(Conversation c){ synchronized(CONV_LOCK){ upsertConversationLocked(c); } }
+    private void upsertConversationLocked(Conversation c){
         c.ts=System.currentTimeMillis();
         if(!c.id.equals("main") && (c.title.equals("旁聊") || c.title.isEmpty())){
             for(String[] m:c.messages) if(m[0].equals("user") && !m[1].trim().isEmpty()){

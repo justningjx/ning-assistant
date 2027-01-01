@@ -374,9 +374,9 @@ static DWORD WINAPI AskThread(LPVOID lp){
 // 「我的账户」只放本地账户说明，不造假入口。
 struct SettingsGroup{ const wchar_t* icon; const wchar_t* title; const wchar_t* desc; bool open; int bodyH; };
 static SettingsGroup g_setGroups[3]={
-    {L"模",L"模型配置",L"小白的大脑：硅基流动 Key / 模型",true,132},
-    {L"形",L"形象",L"小胖（默认）/ 小白猫 / 小羊切换",false,52},
-    {L"账",L"我的账户",L"本地版 · 数据只存在这台电脑上",false,58},
+    {L"模",L"模型配置",L"",true,132},
+    {L"形",L"形象",L"",false,52},
+    {L"账",L"我的账户",L"",false,20},
 };
 static const int kSetCardX=14,kSetCardW=486,kSetHeadH=56;
 static HWND g_setKeyLabel=NULL,g_setKeyEdit=NULL,g_setModelLabel=NULL,g_setModelEdit=NULL,
@@ -442,11 +442,8 @@ static void PaintSettings(HWND h,HDC dc){
         DrawTextW(dc,g_setGroups[i].icon,-1,&ir,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
         // 标题 + 灰色说明
         SelectObject(dc,g_setTitleFont); SetTextColor(dc,RGB(34,34,34));
-        RECT tr={kSetCardX+62,y+8,kSetCardX+kSetCardW-44,y+32};
+        RECT tr={kSetCardX+62,y+8,kSetCardX+kSetCardW-44,y+48};
         DrawTextW(dc,g_setGroups[i].title,-1,&tr,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
-        SelectObject(dc,g_setDescFont); SetTextColor(dc,RGB(136,136,136));
-        RECT dr={kSetCardX+62,y+31,kSetCardX+kSetCardW-44,y+52};
-        DrawTextW(dc,g_setGroups[i].desc,-1,&dr,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
         // 右侧箭头（线条绘制，不依赖字体字形）：折叠朝右，展开朝下
         HPEN arrowPen=CreatePen(PS_SOLID,2,RGB(153,153,153));
         SelectObject(dc,arrowPen);
@@ -479,16 +476,16 @@ static INT_PTR CALLBACK SettingsProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         g_setTitleFont=CreateFontW(-17,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Microsoft YaHei");
         g_setDescFont=CreateFontW(-13,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Microsoft YaHei");
         g_setIconFont=CreateFontW(-16,0,0,0,FW_BOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Microsoft YaHei");
-        g_setKeyLabel=CreateWindowW(L"STATIC",L"硅基流动 API Key（免费注册 cloud.siliconflow.cn 获取，pk-/sk- 都行，只存本机）：",WS_CHILD|WS_VISIBLE,0,0,0,0,h,NULL,g_inst,NULL);
+        g_setKeyLabel=CreateWindowW(L"STATIC",L"硅基流动 API Key",WS_CHILD|WS_VISIBLE,0,0,0,0,h,NULL,g_inst,NULL);
         g_setKeyEdit=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",g_apiKey.c_str(),WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL|ES_PASSWORD,0,0,0,0,h,NULL,g_inst,NULL);
-        g_setModelLabel=CreateWindowW(L"STATIC",L"模型（默认免费模型，一般不用改）：",WS_CHILD|WS_VISIBLE,0,0,0,0,h,NULL,g_inst,NULL);
+        g_setModelLabel=CreateWindowW(L"STATIC",L"模型",WS_CHILD|WS_VISIBLE,0,0,0,0,h,NULL,g_inst,NULL);
         g_setModelEdit=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",g_model.c_str(),WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL,0,0,0,0,h,NULL,g_inst,NULL);
         g_setSkinBox=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST|WS_VSCROLL,0,0,0,0,h,(HMENU)IDC_SKIN,g_inst,NULL);
-        SendMessageW(g_setSkinBox,CB_ADDSTRING,0,(LPARAM)L"小胖（默认）");
+        SendMessageW(g_setSkinBox,CB_ADDSTRING,0,(LPARAM)L"小胖");
         SendMessageW(g_setSkinBox,CB_ADDSTRING,0,(LPARAM)L"小白猫");
         SendMessageW(g_setSkinBox,CB_ADDSTRING,0,(LPARAM)L"小羊");
         SendMessageW(g_setSkinBox,CB_SETCURSEL,g_skin==L"xiaocat"?1:(g_skin==L"xiaosheep"?2:0),0);
-        g_setAcctText=CreateWindowW(L"STATIC",L"小白本地版 · 数据只存在这台电脑上，没有云端账户。Key 只存本机，不上传。",WS_CHILD|WS_VISIBLE,0,0,0,0,h,NULL,g_inst,NULL);
+        g_setAcctText=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,0,0,0,0,h,NULL,g_inst,NULL);
         g_setSaveBtn=CreateWindowW(L"BUTTON",L"保存",WS_CHILD|WS_VISIBLE|BS_DEFPUSHBUTTON,0,0,0,0,h,(HMENU)IDOK,g_inst,NULL);
         g_setCancelBtn=CreateWindowW(L"BUTTON",L"取消",WS_CHILD|WS_VISIBLE,0,0,0,0,h,(HMENU)IDCANCEL,g_inst,NULL);
         HWND kids[]={g_setKeyLabel,g_setKeyEdit,g_setModelLabel,g_setModelEdit,

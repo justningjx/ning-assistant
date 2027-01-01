@@ -492,7 +492,6 @@ public class MainActivity extends Activity {
         header.addView(titleView,tvLp);
         panel.addView(header);
         panel.addView(tv("选项卡",15,SUB,false),lp(-1,-2,30));
-        panel.addView(tv(reorderMode?"点 ↑ ↓ 调整顺序，点任意项完成":"你可以长按来重新排序",16,SUB,false),lp(-1,-2,10));
         List<String[]> menu=orderedMenu();
         for(int i=0;i<menu.size();i++){
             final String[] m=menu.get(i); final int idx=i;
@@ -523,7 +522,6 @@ public class MainActivity extends Activity {
         panel.addView(tv("旁聊",15,SUB,false),lp(-1,-2,18));
         List<Store.Conversation> sides=store.sideChats();
         if(sides.isEmpty()){
-            panel.addView(tv("你发起的旁聊会显示在这里。",16,SUB,false),lp(-1,-2,10));
         } else {
             for(Store.Conversation c:sides){
                 LinearLayout row=drawerRow("sidechat",c.title,
@@ -2879,7 +2877,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         head.addView(makeMascot(104,127,false));
         col.addView(head);
         col.addView(tv("今日惊喜",25,TEXT,true),lp(-1,-2,10));
-        col.addView(tv("小白每天为你准备一个小点子。",14,SUB,false),lp(-1,-2,6));
         LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(round(CARD,20)); card.setPadding(dp(18),dp(16),dp(18),dp(16));
         TextView body=tv("点下面的按钮拆开看看…",16,TEXT,false);
@@ -2917,7 +2914,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
     void showFeed(){
         LinearLayout col=new LinearLayout(this);
         col.addView(tv("动态",25,TEXT,true));
-        col.addView(tv("晨间简报、小白的留言、点子进展，都汇集在这里。",14,SUB,false),lp(-1,-2,6));
         LinearLayout row=new LinearLayout(this);
         Button gen=btn("生成晨间简报",PRIMARY,ON_PRIMARY); gen.setTextSize(14);
         Button note=btn("让小白写条动态",CARD,TEXT); note.setTextSize(14);
@@ -2977,7 +2973,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         LinearLayout.LayoutParams htp=new LinearLayout.LayoutParams(-2,-2); htp.leftMargin=dp(8);
         head.addView(ht,htp);
         col.addView(head);
-        col.addView(tv("小白结合你的目标和记忆想出的点子。点「运行」，小白就在主聊天里动手做。",14,SUB,false),lp(-1,-2,6));
         Button gen=btn("让小白想几个点子",PRIMARY,ON_PRIMARY);
         col.addView(gen,lp(-1,-2,14));
         gen.setOnClickListener(v->{
@@ -3049,7 +3044,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
             card.addView(row,lp(-1,-2,12));
             col.addView(card,lp(-1,-2,14));
         }
-        if(!any) col.addView(tv("（还没有点子，点上面的按钮让小白想几个）",14,SUB,false),lp(-1,-2,16));
         setPage("ideas",shell("点子",page(col),"ideas"));
     }
 
@@ -3057,9 +3051,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
     void showGoals(){
         LinearLayout col=new LinearLayout(this);
         col.addView(tv("目标",25,TEXT,true));
-        col.addView(tv("你定下的目标，小白会陪你推进。",14,SUB,false),lp(-1,-2,6));
         List<Store.Goal> goals=store.goals();
-        if(goals.isEmpty()) col.addView(tv("还没有目标。定一个吧，小白会记住并帮你推进。",14,SUB,false),lp(-1,-2,16));
         for(Store.Goal g:goals){
             LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
             card.setBackground(round(CARD,18)); card.setPadding(dp(16),dp(14),dp(16),dp(14));
@@ -3114,9 +3106,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         col.addView(goalRow,lp(-1,-2,14));
 
         col.addView(tv("长期记忆",21,TEXT,true),lp(-1,-2,30));
-        col.addView(tv("小白记住的关于你的事，聊天时自然用上。说「记住…」也能添加。",14,SUB,false),lp(-1,-2,6));
         List<Store.MemoryItem> mems=store.memories();
-        if(mems.isEmpty()) col.addView(tv("（还没有记忆）",14,SUB,false),lp(-1,-2,10));
         for(Store.MemoryItem m:mems){
             LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
             row.setBackground(round(CARD,14)); row.setPadding(dp(14),dp(10),dp(10),dp(10));
@@ -3147,7 +3137,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         col.addView(addRow,lp(-1,-2,12));
 
         col.addView(tv("晨间简报",21,TEXT,true),lp(-1,-2,30));
-        col.addView(tv("每天定时由小白生成简报，推送到「动态」并通知你。",14,SUB,false),lp(-1,-2,6));
         CheckBox enable=new CheckBox(this);
         enable.setText("开启每日晨间简报"); enable.setTextColor(TEXT); enable.setTextSize(15);
         enable.setChecked(store.prefs.getBoolean("briefing_enabled",false));
@@ -3198,7 +3187,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         card.addView(head);
         LinearLayout body=new LinearLayout(this); body.setOrientation(LinearLayout.VERTICAL);
         body.setVisibility(open?View.VISIBLE:View.GONE);
-        if(desc!=null && !desc.isEmpty()) body.addView(tv(desc,13,SUB,false),lp(-1,-2,5));
         head.setOnClickListener(v->{
             boolean show=body.getVisibility()!=View.VISIBLE;
             body.setVisibility(show?View.VISIBLE:View.GONE);
@@ -3214,7 +3202,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         head.addView(makeMascot(64,78,false));
         LinearLayout ht=new LinearLayout(this); ht.setOrientation(LinearLayout.VERTICAL);
         ht.addView(tv("小白管家",25,TEXT,true));
-        ht.addView(tv("手机独立运行，配好模型 Key 就能用；不依赖电脑/服务器，云端只走模型 API 和免费接口。",13,SUB,false),lp(-1,-2,4));
         LinearLayout.LayoutParams htp=new LinearLayout.LayoutParams(0,-2,1); htp.leftMargin=dp(10);
         head.addView(ht,htp);
         col.addView(head);
@@ -3222,7 +3209,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         // ---- 任务清单 / 持续任务卡 ----
         LinearLayout taskCard=agentCard(col,"任务清单","持续任务卡：待办/进行中/完成都在这台手机上，例行任务可每天提醒你看。聊天里说「记个任务：…」也能加。",true);
         List<Store.TaskItem> tasks=store.tasks();
-        if(tasks.isEmpty()) taskCard.addView(tv("还没有任务。",14,SUB,false),lp(-1,-2,10));
         for(Store.TaskItem t:tasks){
             LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
             String mark="done".equals(t.status)?"✅ ":"doing".equals(t.status)?"🔄 ":"⬜ ";
@@ -3256,7 +3242,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         // ---- 例行任务 / 定时例行 ----
         LinearLayout routineCard=agentCard(col,"例行任务","每天定时在本机触发（AlarmManager，重启自动恢复）：发通知+写进动态。后台持续工作不靠服务器。");
         List<Store.Routine> routines=store.routines();
-        if(routines.isEmpty()) routineCard.addView(tv("还没有例行。加一个吧，比如每天 8:00 简报、21:00 看任务清单。",14,SUB,false),lp(-1,-2,10));
         for(Store.Routine r:routines){
             LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
             row.addView(tv("每天 "+r.timeText()+" · "+r.title+"（"+r.actionLabel()+(r.enabled?"":"，已暂停")+"）",
@@ -3320,7 +3305,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         // ---- 长期记忆（可查看/编辑/删除） ----
         LinearLayout memCard=agentCard(col,"长期记忆","小白记住的关于你的事，只存在这台手机上；聊天时按相关性召回，不逐条复述。");
         List<Store.MemoryItem> mems=store.memories();
-        if(mems.isEmpty()) memCard.addView(tv("还没有记忆。聊天里说「记住…」就能添加。",14,SUB,false),lp(-1,-2,10));
         for(Store.MemoryItem m:mems){
             LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
             row.addView(tv("• "+m.text,15,TEXT,false),new LinearLayout.LayoutParams(0,-2,1));
@@ -3364,12 +3348,12 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
             b.setOnClickListener(v->{ store.setApprovalMode(md[0]); showAgentHub(); });
             guardCard.addView(b,lp(-1,-2,8));
         }
-        guardCard.addView(tv("黑名单（逗号分隔的词/App 名，命中的动手动作直接拦下）",14,TEXT,true),lp(-1,-2,14));
+        guardCard.addView(tv("黑名单",14,TEXT,true),lp(-1,-2,14));
         EditText blacklist=input("如：淘宝, 某游戏",false);
         blacklist.setText(store.blacklistText());
         guardCard.addView(blacklist,lp(-1,-2,8));
         LinearLayout capRow=new LinearLayout(this); capRow.setGravity(Gravity.CENTER_VERTICAL);
-        capRow.addView(tv("花费上限（元，默认 0）",14,TEXT,true));
+        capRow.addView(tv("花费上限（元）",14,TEXT,true));
         EditText cap=input("0",false); cap.setInputType(InputType.TYPE_CLASS_NUMBER);
         cap.setText(String.valueOf(store.spendCapYuan()));
         LinearLayout.LayoutParams clp=new LinearLayout.LayoutParams(dp(90),-2); clp.leftMargin=dp(10);
@@ -3421,8 +3405,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
             }
             screenCard.addView(actRow,lp(-1,-2,10));
         }
-        screenCard.addView(tv("通知监听："+(notifOn?"已授权":"未授权")
-            +"。授权后只在本机记下最近通知的来源和标题，不自动回复、不上传。",13,SUB,false),lp(-1,-2,14));
         Button notifBtn=btn(notifOn?"去系统设置管理通知使用权":"去授权通知使用权（手动）",CARD2,TEXT);
         notifBtn.setOnClickListener(v->XiaobaiNotificationListener.openSettings(this));
         screenCard.addView(notifBtn,lp(-1,-2,10));
@@ -3490,10 +3472,9 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         sumCard.addView(compress,lp(-1,-2,10));
 
         // ---- v0.7.22 OpenClaw 等价：通道与节点 / 技能系统 / 硅基流动 ----
-        LinearLayout clawCard=agentCard(col,"通道与节点（OpenClaw 式）",
+        LinearLayout clawCard=agentCard(col,"通道与节点",
             "多通道发送（你自备 Token/Webhook，零花费）、本机节点状态、SKILL.md 技能导入开关、心跳与子任务队列。"
             +"手机不能 24 小时挂机收微信/QQ 消息（系统限制+无个人 API），小白做主动发送+本机通知记录，不违规挂机。");
-        clawCard.addView(tv(ClawHub.nodeStatus(this,store),13,SUB,false),lp(-1,-2,10));
         for(ClawHub.Channel ch:ClawHub.CHANNELS){
             boolean configured=!store.prefs.getString("claw_hook_"+ch.id,"").isEmpty()
                 || !store.prefs.getString("claw_token_"+ch.id,"").isEmpty();
@@ -3504,7 +3485,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
             cfg.setOnClickListener(v->{
                 LinearLayout form=new LinearLayout(this); form.setOrientation(LinearLayout.VERTICAL);
                 form.setPadding(dp(20),dp(10),dp(20),dp(4));
-                form.addView(tv(ch.how,13,SUB,false));
                 EditText hook=input(ch.webhookKind?"Webhook 地址":"Bot Token / 永久 Token",false);
                 hook.setText(ch.webhookKind?store.prefs.getString("claw_hook_"+ch.id,"")
                     :store.prefs.getString("claw_token_"+ch.id,""));
@@ -3528,7 +3508,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
             row.addView(cfg);
             clawCard.addView(row,lp(-1,-2,8));
         }
-        Button importSkill=btn("导入技能（粘贴 SKILL.md）",PRIMARY,ON_PRIMARY);
+        Button importSkill=btn("导入技能",PRIMARY,ON_PRIMARY);
         importSkill.setOnClickListener(v->{
             EditText e=input("把 SKILL.md 全文粘贴到这里",true);
             e.setMinLines(6);
@@ -3542,12 +3522,11 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         clawCard.addView(tv(ClawHub.skillList(store),13,SUB,false),lp(-1,-2,10));
         for(final ClawHub.SkillItem si:ClawHub.skills(store)){
             if(si.builtin) continue;
-            Button shareSk=btn("分享技能「"+si.name+"」给好友（对方批准才生效）",CARD2,TEXT);
+            Button shareSk=btn("分享技能「"+si.name+"」给好友",CARD2,TEXT);
             shareSk.setTextSize(13);
             shareSk.setOnClickListener(v->shareSkillDialog(si));
             clawCard.addView(shareSk,lp(-1,-2,8));
         }
-        clawCard.addView(tv(SiliconFlow.capabilityText(store),13,SUB,false),lp(-1,-2,10));
         Button heartbeatBtn=btn("心跳检查",CARD2,TEXT); heartbeatBtn.setTextSize(13);
         heartbeatBtn.setOnClickListener(v->{
             store.addMainChatMessage(ClawHub.heartbeat(store));
@@ -3559,7 +3538,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         LinearLayout auditCard=agentCard(col,"操作审计",
             "小白做过的工具、例行、审批和屏幕操作都记在这里（本机，最多 300 条）。");
         List<Store.AuditItem> log=store.auditLog();
-        if(log.isEmpty()) auditCard.addView(tv("还没有记录。",14,SUB,false),lp(-1,-2,10));
         StringBuilder ab=new StringBuilder();
         for(int i=0;i<Math.min(30,log.size());i++){
             Store.AuditItem a=log.get(i);
@@ -3617,9 +3595,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         col.addView(head);
         col.addView(tv("小白互联功能",25,TEXT,true),lp(-1,-2,8));
         String connected=store.connectedConnectorsText();
-        col.addView(tv(connected.isEmpty()
-            ? "小白之间靠公私钥身份扫码加好友跨网互联，也能和你常用的平台互联：连接后，我能帮你在这些平台搜东西、打开页面。"
-            : "已互联："+connected+"。聊天时让我帮你搜，我会生成官方链接给你点开。",14,SUB,false),lp(-1,-2,6));
         String[][] cards={
             {"chat","身份与好友互联","唯一ID "+Identity.myId(store)+" "+Identity.tail(Identity.pubHex(store))+" · 扫码加好友/备注区分/跨网与局域网互联/备份","identity"},
             {"plug","连接器","微信 / 淘宝 / 京东 / 美团 / 支付宝 / 小红书 / 抖音 / 快手 / 微博 / 汽水音乐，直连管理","connectors"},
@@ -3641,7 +3616,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
             card.addView(iconBox);
             LinearLayout texts=new LinearLayout(this); texts.setOrientation(LinearLayout.VERTICAL);
             texts.addView(tv(c[1],17,TEXT,true));
-            texts.addView(tv(c[2],13,SUB,false),lp(-1,-2,3));
             LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(0,-2,1); tp.leftMargin=dp(14);
             card.addView(texts,tp);
             card.addView(tv("›",22,SUB,false));
@@ -3695,7 +3669,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
     void showConnectors(){
         LinearLayout col=new LinearLayout(this);
         col.addView(tv("连接器",25,TEXT,true));
-        col.addView(tv("点平台展开，再连接或打开。",14,SUB,false),lp(-1,-2,6));
         for(Connectors.Service svc:Connectors.ALL){
             boolean connected=store.connectorConnected(svc.id);
             LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
@@ -3705,11 +3678,9 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
             TextView svcName=tv(svc.name,18,TEXT,true);
             LinearLayout.LayoutParams snp=new LinearLayout.LayoutParams(0,-2,1); snp.leftMargin=dp(12);
             head.addView(svcName,snp);
-            head.addView(tv(connected?"● 已连接":"○ 未连接",13,connected?ACCENT:SUB,true));
             card.addView(head);
             LinearLayout svcMenu=new LinearLayout(this); svcMenu.setOrientation(LinearLayout.VERTICAL);
             svcMenu.setVisibility(View.GONE);
-            svcMenu.addView(tv(svc.desc,14,SUB,false),lp(-1,-2,5));
             head.setClickable(true);
             head.setOnClickListener(v->svcMenu.setVisibility(
                 svcMenu.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
@@ -3746,9 +3717,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
             svcMenu.addView(searchRow,lp(-1,-2,10));
             col.addView(card,lp(-1,-2,14));
             card.addView(svcMenu);
-        }foldSection(col,"说明",false).addView(tv("说明：这些平台的个人账号大多没有开放 API，直连方式是官方网页登录（你自己登录）+ App 跳转 + 官方搜索链接。"
-            +"我不会收集密码、不会绕过验证码，也不会替你下单/付款/发布——那些动作都在平台自己的页面由你确认。"
-            +"微博/淘宝/京东/支付宝的官方 API Key 可在「设置」里选填。",13,SUB,false),lp(-1,-2,16));
+        }
         setPage("connectors",shell("连接器",page(col),"connect"));
     }
     void openNativeApp(Connectors.Service svc){
@@ -3809,7 +3778,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
     void showLibrary(){
         LinearLayout col=new LinearLayout(this);
         col.addView(tv("资源库",25,TEXT,true));
-        col.addView(tv("小白帮你存下的笔记、图片、文件和空间，都在这里。",14,SUB,false),lp(-1,-2,6));
         LinearLayout row=new LinearLayout(this);
         Button addNote=btn("新笔记",PRIMARY,ON_PRIMARY); addNote.setTextSize(14);
         addNote.setOnClickListener(v->{
@@ -3829,7 +3797,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         List<Store.Resource> resources=store.resources();
         List<Store.Space> spaces=store.spaces();
         if(resources.isEmpty() && spaces.isEmpty())
-            col.addView(tv("资源库还是空的。聊天时让小白记笔记，或点上面添加。",14,SUB,false),lp(-1,-2,18));
         for(Store.Space s:spaces){
             LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
             card.setBackground(round(CARD,18)); card.setPadding(dp(16),dp(14),dp(16),dp(14));
@@ -3884,7 +3851,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         LinearLayout.LayoutParams htp=new LinearLayout.LayoutParams(-2,-2); htp.leftMargin=dp(8);
         head.addView(ht,htp);
         col.addView(head);
-        col.addView(tv("描述你想要的小页面（记账本、倒计时、清单、纪念日…），小白帮你生成，保存在手机里随时打开。",14,SUB,false),lp(-1,-2,6));
         EditText desc=input("如：一个喝水打卡页面，每天点一下记录杯数",true);
         col.addView(desc,lp(-1,-2,14));
         Button create=btn("让小白创建空间",PRIMARY,ON_PRIMARY);
@@ -3912,7 +3878,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         col.addView(tv("我的空间",19,TEXT,true),lp(-1,-2,24));
         List<Store.Space> spaces=store.spaces();
         if(spaces.isEmpty())
-            col.addView(tv("还没有空间，创建第一个吧。",14,SUB,false),lp(-1,-2,10));
         for(Store.Space s:spaces){
             LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
             card.setBackground(round(CARD,18)); card.setPadding(dp(16),dp(14),dp(16),dp(14));
@@ -3994,7 +3959,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
     void showSearch(){
         LinearLayout col=new LinearLayout(this);
         col.addView(tv("搜索",25,TEXT,true));
-        col.addView(tv("搜聊天记录、旁聊、记忆、笔记、资源库和空间。",14,SUB,false),lp(-1,-2,6));
         LinearLayout row=new LinearLayout(this);
         EditText q=input("输入关键词…",false);
         Button go=btn("搜索",PRIMARY,ON_PRIMARY);
@@ -4051,10 +4015,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                     results.addView(searchCard("目标",g.title,()->navigate("goals")),lp(-1,-2,10));
                 }
             }
-            if(found==0)
-                results.addView(tv("没找到「"+kw+"」。换个词试试，或直接问小白。",14,SUB,false),lp(-1,-2,14));
-            else
-                results.addView(tv("共 "+found+" 条结果",13,SUB,false),0);
         });
         setPage("search",shell("搜索",page(col),"chat"));
     }
@@ -4110,7 +4070,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
             LinearLayout texts=new LinearLayout(this); texts.setOrientation(LinearLayout.VERTICAL);
             boolean danger=r[1].equals("退出");
             texts.addView(tv(r[1],17,danger?0xFFE5484D:TEXT,false));
-            if(r.length>3 && !r[3].isEmpty()) texts.addView(tv(r[3],13,SUB,false),lp(-1,-2,2));
             LinearLayout.LayoutParams tlp=new LinearLayout.LayoutParams(0,-2,1); tlp.leftMargin=dp(14);
             row.addView(texts,tlp);
             row.addView(icon("chevron",20,SUB,false));
@@ -4138,85 +4097,62 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
     void showSettings(){
         inSettingsSub=false;
         LinearLayout col=new LinearLayout(this);
-        // 顶部：免费模型用量卡
-        LinearLayout usage=new LinearLayout(this); usage.setOrientation(LinearLayout.VERTICAL);
-        usage.setBackground(round(settingsCard(),20));
-        usage.setPadding(dp(18),dp(16),dp(18),dp(16));
-        LinearLayout uHead=new LinearLayout(this); uHead.setGravity(Gravity.CENTER_VERTICAL);
-        uHead.addView(icon("star",24,TEXT,false));
-        TextView uTitle=tv("免费模型",17,TEXT,true);
-        LinearLayout.LayoutParams utp=new LinearLayout.LayoutParams(0,-2,1); utp.leftMargin=dp(12);
-        uHead.addView(uTitle,utp);
-        uHead.addView(tv(Providers.byId(store.providerId()).name,13,SUB,false));
-        usage.addView(uHead);
-        usage.addView(tv("当前模型："+store.model()+" · 今日已请求 "+store.usageToday()+" 次 · 累计 "+store.usageTotal()+" 次",14,SUB,false),lp(-1,-2,10));
-        LinearLayout barBg=new LinearLayout(this);
-        barBg.setBackground(round(CARD2,6));
-        int pct=Math.min(100,store.usageToday()*2);
-        View barFill=new View(this); barFill.setBackground(round(PRIMARY,6));
-        barBg.addView(barFill,new LinearLayout.LayoutParams(0,dp(8),Math.max(1,pct)));
-        View barRest=new View(this);
-        barBg.addView(barRest,new LinearLayout.LayoutParams(0,dp(8),Math.max(1,100-pct)));
-        usage.addView(barBg,lp(-1,-2,12));
-        usage.addView(tv("用量为本机统计的请求次数；免费额度与限流以服务商为准。",12,SUB,false),lp(-1,-2,8));
-        col.addView(usage,lp(-1,-2,4));
         settingsGroup(col,new String[][]{
-            {"gear","模型配置","model","小白的大脑：服务商 / 模型 / Key / 测试连接"},
-            {"star","本机小脑","localbrain","简单问题本机秒答；可选本机模型下载（离线运行）"},
-            {"goal","小白管家","agent","任务/例行/记忆/审批与安全/审计/读屏（全本机）"},
-            {"star","更新与自我进化","update","检查更新/自动更新/给自己加技能"},
+            {"gear","模型配置","model",""},
+            {"star","本机小脑","localbrain",""},
+            {"goal","小白管家","agent",""},
+            {"star","更新与自我进化","update",""},
         });
         LinearLayout foldConn=foldSection(col,"连接与安全",false);
         settingsGroup(foldConn,new String[][]{
-            {"plug","连接器","connectors","微信、淘宝、京东、美团、支付宝等 10 个平台"},
-            {"wallet","钱包","wallet","小白不代付款，付款都在平台内由你确认"},
-            {"lock","安全凭证存储库","vault","已保存的 API Key（脱敏显示，可删除）"},
-            {"shield","权限","permissions","麦克风、通知等权限状态"},
-            {"chat","消息渠道","channels","连接器与通知渠道"},
-            {"device","设备","device","这台手机的信息"},
+            {"plug","连接器","connectors",""},
+            {"wallet","钱包","wallet",""},
+            {"lock","安全凭证存储库","vault",""},
+            {"shield","权限","permissions",""},
+            {"chat","消息渠道","channels",""},
+            {"device","设备","device",""},
         });
         LinearLayout foldLook=foldSection(col,"通知与外观",false);
         settingsGroup(foldLook,new String[][]{
-            {"bell","通知","notifications","晨间简报与提醒"},
-            {"sun","外观","appearance","小胖（默认）/小白猫双默认形象切换、深浅主题与动画"},
-            {"globe","浏览器","browser","连接器网页缓存与 Cookie"},
-            {"speaker","声音和虚拟形象","voice","朗读、语速与小白形象"},
-            {"lock","应用锁","applock","PIN 码锁定小白"},
-            {"star","设为默认助手","defaultAssistant","在系统设置里把小白设为默认助手"},
+            {"bell","通知","notifications",""},
+            {"sun","外观","appearance",""},
+            {"globe","浏览器","browser",""},
+            {"speaker","声音和虚拟形象","voice",""},
+            {"lock","应用锁","applock",""},
+            {"star","设为默认助手","defaultAssistant",""},
         });
         LinearLayout foldMore=foldSection(col,"更多",false);
         settingsGroup(foldMore,new String[][]{
-            {"ticket","兑换推荐码","redeem","开源版无推荐码，可本地保存"},
+            {"ticket","兑换推荐码","redeem",""},
         });
         settingsGroup(foldMore,new String[][]{
-            {"library","数据控制","data","导出或清除你的数据"},
-            {"note","报告问题","report","反馈到 GitHub Issues"},
-            {"help","帮助与支持","help","常见问题与项目主页"},
-            {"file","法律信息","legal","开源许可与隐私说明"},
+            {"library","数据控制","data",""},
+            {"note","报告问题","report",""},
+            {"help","帮助与支持","help",""},
+            {"file","法律信息","legal",""},
         });
         LinearLayout acct=new LinearLayout(this); acct.setOrientation(LinearLayout.VERTICAL);
         acct.setBackground(round(settingsCard(),20));
         acct.setPadding(dp(18),dp(16),dp(18),dp(16));
         acct.addView(tv("我的账户",17,TEXT,true));
-        acct.addView(tv("小白本地版 · 数据只存在这台手机上，没有云端账户。",14,SUB,false),lp(-1,-2,6));
         LinearLayout acctRows=new LinearLayout(this); acctRows.setOrientation(LinearLayout.VERTICAL);
         acct.addView(acctRows,lp(-1,-2,10));
         settingsGroup(acctRows,new String[][]{
-            {"chat","官方公告","announcement","接收公告/官方群发（作者）"},
+            {"chat","官方公告","announcement",""},
         });
         if(Broadcast.hasKey(store)) settingsGroup(acctRows,new String[][]{
-            {"goal","管理员","admin","用户数量 / 官网下载量"},
+            {"goal","管理员","admin",""},
         });
         col.addView(acct,lp(-1,-2,16));
         settingsGroup(col,new String[][]{
-            {"logout","退出","logout","清除连接器会话与 Key，回到演示模式"},
+            {"logout","退出","logout",""},
         });
-        col.addView(tv("小白 v0.7.51 · 小胖形象（默认，可换小白猫）· 手机独立运行，配好模型 Key 就能用，不依赖电脑/服务器",12,SUB,false),lp(-1,-2,10));
+        col.addView(tv("小白 v0.7.51",12,SUB,false),lp(-1,-2,10));
         setPage("settings",settingsShell("设置",col,true));
     }
     LinearLayout subCol(String desc){
         LinearLayout col=new LinearLayout(this);
-        if(desc!=null && !desc.isEmpty()) col.addView(tv(desc,14,SUB,false),lp(-1,-2,2));
+        // v0.7.51 界面简洁：不再显示页面说明文字
         return col;
     }
     LinearLayout subCard(LinearLayout col){
@@ -4259,7 +4195,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         row.addView(icon(foldIcon(title),25,TEXT,false));
         LinearLayout texts=new LinearLayout(this); texts.setOrientation(LinearLayout.VERTICAL);
         texts.addView(tv(title,17,TEXT,false));
-        texts.addView(tv(foldDesc(title),13,SUB,false),lp(-1,-2,2));
         LinearLayout.LayoutParams tlp=new LinearLayout.LayoutParams(0,-2,1); tlp.leftMargin=dp(14);
         row.addView(texts,tlp);
         TextView arrow=tv(open?"⌄":"›",20,SUB,false);
@@ -4403,8 +4338,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         use.setPadding(dp(16),dp(14),dp(16),dp(14));
         use.setOnClickListener(v->applySelectedVoice());
         card.addView(use,lp(-1,-2,16));
-        card.addView(tv("试听不会改变当前声音，点「使用这个声音」才保存。云端音色只在手机系统语音不可用时兜底使用；这里只能选现有音色，不能任意生成声音。",
-            12,SUB,false),lp(-1,-2,10));
         refreshVoiceOptions();
         return card;
     }
@@ -4427,9 +4360,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
             row.setPadding(dp(14),dp(11),dp(14),dp(11));
             LinearLayout texts=new LinearLayout(this); texts.setOrientation(LinearLayout.VERTICAL);
             texts.addView(tv(voiceLabel(vid),15,TEXT,selected));
-            texts.addView(tv(vid.equals("system")
-                ?"手机自带语音引擎，优先使用"
-                :"系统语音不可用时云端兜底（硅基流动 CosyVoice）",12,SUB,false),lp(-1,-2,2));
             row.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
             if(current){
                 TextView tag=tv("使用中",12,SUB,true);
@@ -4477,7 +4407,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                 public void onSpeakingDone(boolean spoke){
                     runOnUiThread(()->{
                         setPreviewing(false);
-                        if(!spoke) toast("没出声，看看声音诊断。");
+                        if(!spoke) toast("没出声");
                     });
                 }
                 public void onError(String msg){
@@ -4641,10 +4571,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                 shareCardTo(file,"com.tencent.mobileqq","QQ"); });
             box.addView(b,lp(-1,-2,10));
         }
-        if(!hasWx&&!hasQq)
-            box.addView(tv("这台手机没检测到微信和 QQ（卓易通里可能检测不到），用下面的「更多分享」一样能发。",13,SUB,false),lp(-1,-2,12));
-        else if(!hasWx||!hasQq)
-            box.addView(tv("没检测到"+(hasWx?" QQ":"微信")+"，装了的话也可用「更多分享」发。",13,SUB,false),lp(-1,-2,12));
         Button more=btn("更多分享",CARD,TEXT);
         more.setOnClickListener(v->{ if(holder[0]!=null) holder[0].dismiss();
             shareCardTo(file,null,null); });
@@ -4776,11 +4702,8 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
     void skillPendingSection(LinearLayout col){
         java.util.List<SkillShare.Offer> offers=SkillShare.offers(store);
         java.util.List<SkillShare.Request> reqs=SkillShare.requests(store);
-        col.addView(tv("技能分享待批准区（双批准）",17,TEXT,true),lp(-1,-2,24));
-        col.addView(tv("好友分享来的技能、好友向你索取技能的请求都先停在这里，"
-            +"你批准了才生效；不批准，你的小白和对方都不会有任何变化。",13,SUB,false),lp(-1,-2,6));
+        col.addView(tv("技能分享待批准",17,TEXT,true),lp(-1,-2,24));
         if(offers.isEmpty()&&reqs.isEmpty()){
-            col.addView(tv("现在没有待批准的技能分享或请求。",14,SUB,false),lp(-1,-2,8));
             return;
         }
         for(final SkillShare.Offer of:offers){
@@ -4829,13 +4752,11 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
     void identitySection(LinearLayout col){
         LinearLayout card=subCard(foldSection(col,"我的名片",false));
         card.addView(tv(Identity.myName(store)+"  ·  "+Identity.myId(store)+" "+Identity.tail(Identity.pubHex(store)),17,TEXT,true));
-        card.addView(tv("形象："+XiaobaiView.skinLabel(XiaobaiView.skin(this))+"（换形象在设置→外观，名片会带上）",13,SUB,false),lp(-1,-2,6));
         ImageView qr=new ImageView(this);
         qr.setImageBitmap(qrBitmap(Identity.cardPayload(this,store),dp(220)));
         LinearLayout.LayoutParams qlp=new LinearLayout.LayoutParams(dp(220),dp(220));
         qlp.gravity=Gravity.CENTER_HORIZONTAL; qlp.topMargin=dp(10);
         card.addView(qr,qlp);
-        card.addView(tv("让对方小白扫这个码加你。码里只有公钥+昵称+形象+中继地址，没有私钥、没有手机号。",13,SUB,false),lp(-1,-2,8));
         Button shareCard=btn("分享名片给微信 / QQ 好友",PRIMARY,ON_PRIMARY);
         shareCard.setOnClickListener(v->shareCardDialog());
         card.addView(shareCard,lp(-1,-2,12));
@@ -4863,7 +4784,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         col.addView(tv("好友",17,TEXT,true),lp(-1,-2,24));
         List<Identity.Friend> friends=Identity.friends(store);
         if(friends.isEmpty())
-            col.addView(tv("还没有好友。扫对方的码，或让对方扫你的码。",14,SUB,false),lp(-1,-2,8));
         for(final Identity.Friend f:friends){
             LinearLayout fc=subCard(col);
             LinearLayout head=new LinearLayout(this); head.setGravity(Gravity.CENTER_VERTICAL);
@@ -4883,7 +4803,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
             fc.addView(head);
             LinearLayout menu=new LinearLayout(this); menu.setOrientation(LinearLayout.VERTICAL);
             menu.setVisibility(View.GONE);
-            menu.addView(tv(XiaobaiView.skinLabel(f.skin)+" · 昵称 "+f.name+" · "+Identity.tail(f.pub),13,SUB,false),lp(-1,-2,10));
             // v0.7.41 修复：菜单必须加入好友卡片，否则点头像展开了也看不见
             fc.addView(menu);
             View.OnClickListener toggle=v->{
@@ -4913,7 +4832,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                         runOnUiThread(()->toast(r)); }));
             });
             menu.addView(sendMsg,lp(-1,-2,10));
-            Button sendTask=btn("请办事（对方批准后执行）",CARD,TEXT);
+            Button sendTask=btn("请办事",CARD,TEXT);
             sendTask.setOnClickListener(v->{
                 String text=msg.getText().toString().trim();
                 if(text.isEmpty()){ toast("先写要办的事"); return; }
@@ -4922,7 +4841,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                         runOnUiThread(()->toast(r)); }));
             });
             menu.addView(sendTask,lp(-1,-2,10));
-            Button sendFile=btn("发文件（最近生成的，256KB内）",CARD,TEXT);
+            Button sendFile=btn("发文件",CARD,TEXT);
             sendFile.setOnClickListener(v->{
                 File dir=new File(getFilesDir(),"files");
                 File[] fs=dir.listFiles(); File latest=null;
@@ -4945,7 +4864,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         }
 
         LinearLayout crossFold=foldSection(col,"跨网互联",false);
-        crossFold.addView(tv("消息经免费公共 MQTT 中继转发并签名验真；公共中继无 SLA，可能延迟/丢消息，正文对中继可见（未加密），大文件和敏感内容用局域网互联。当前中继："+Identity.relay(store),14,SUB,false),lp(-1,-2,6));
+        crossFold.addView(tv("正文对中继可见，敏感内容用局域网。",13,SUB,false),lp(-1,-2,6));
         Button relayOn=btn("开启跨网互联",CARD,TEXT);
         relayOn.setOnClickListener(v->toast(Relay.startListen(this,store)));
         crossFold.addView(relayOn,lp(-1,-2,10));
@@ -4993,8 +4912,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         if(!pending.isEmpty()){
             crossFold.addView(tv("待批准的远程任务：\n"+pending,14,TEXT,false),lp(-1,-2,10));
             Button approve=btn("批准执行这个任务",PRIMARY,ON_PRIMARY);
-            crossFold.addView(tv("批准前须知：远程任务不能触发自我进化——对方不能给你的小白加技能、"
-                +"改记忆或配置，这类动作只能由你当面指令。",13,SUB,false),lp(-1,-2,6));
+            crossFold.addView(tv("远程任务不能改技能、记忆或配置。",13,SUB,false),lp(-1,-2,6));
             approve.setOnClickListener(v->{
                 String[] parts=pending.split("\n",2);
                 String task=parts.length>1?parts[1]:pending;
@@ -5029,9 +4947,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         crossFold.addView(tv(Relay.inbox(store),13,SUB,false),lp(-1,-2,10));
 
         LinearLayout backupFold=foldSection(col,"备份与恢复",false);
-        backupFold.addView(tv("备份含模型 Key、记忆、好友、身份私钥和仅本机的进化技能，仅供自己恢复。"
-            +"私钥丢了这个小白的身份就没了，备份文件请自己保管好，不要发给别人；"
-            +"导入别人的备份时，带来的技能默认不启用，逐个确认后才开。",13,SUB,false),lp(-1,-2,6));
         Button expBk=btn("导出备份文件",CARD,TEXT);
         expBk.setOnClickListener(v->confirm("导出备份？",
             "备份文件含模型 Key 和身份私钥，谁拿到谁就能冒充你的小白。只存自己手里，不要发给别人。",
@@ -5061,8 +4976,8 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
             });
         });
         backupFold.addView(impBk,lp(-1,-2,12));
-        LinearLayout lanFold=foldSection(col,"局域网互联（同一 WiFi）",false);
-        lanFold.addView(tv("同一 WiFi 下小白之间/与电脑版互发消息、传文件、共享任务，配对码确认。本机地址："+AgentPlus.localIp()+":"+AgentPlus.LAN_PORT+"，配对码："+AgentPlus.pairCode(store),14,SUB,false),lp(-1,-2,6));
+        LinearLayout lanFold=foldSection(col,"局域网互联",false);
+        lanFold.addView(tv("本机："+AgentPlus.localIp()+":"+AgentPlus.LAN_PORT+" · 配对码："+AgentPlus.pairCode(store),14,SUB,false),lp(-1,-2,6));
         Button lanOn=btn("开启局域网互联",CARD,TEXT);
         lanOn.setOnClickListener(v->toast(AgentPlus.startLan(this,store)));
         lanFold.addView(lanOn,lp(-1,-2,10));
@@ -5083,7 +4998,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         lanFold.addView(peerCode,lp(-1,-2,10));
         EditText peerMsg=input("要发的话 / 共享任务",false);
         lanFold.addView(peerMsg,lp(-1,-2,10));
-        Button lanSend=btn("发送到对方小白（发送前请确认）",PRIMARY,ON_PRIMARY);
+        Button lanSend=btn("发送到对方小白",PRIMARY,ON_PRIMARY);
         lanSend.setOnClickListener(v->{
             String msg=peerMsg.getText().toString().trim();
             if(msg.isEmpty()){ toast("先写要发的话"); return; }
@@ -5155,7 +5070,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         LinearLayout col=new LinearLayout(this);
 
         col.addView(tv("自主更新与自我进化",17,TEXT,true),lp(-1,-2,24));
-        col.addView(tv("当前版本 v"+Updater.CURRENT+"。",14,SUB,false),lp(-1,-2,6));
         CheckBox autoUp=new CheckBox(this);
         autoUp.setText("启动时自动检查更新"); autoUp.setTextColor(TEXT); autoUp.setTextSize(15);
         autoUp.setChecked(store.prefs.getBoolean("auto_update_check",true));
@@ -5206,8 +5120,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         col.addView(upStatus,lp(-1,-2,10));
         // v0.7.31 官网扫描区：开关/上次扫描/官网最新/手动扫描
         LinearLayout siteFold=foldSection(col,"官网扫描更新",false);
-        siteFold.addView(tv("小白自己去官网看最新安装包，官网版本比已装的新才提醒你更新；"
-            +"只看官网页面不下包，确认更新才下载。也可以说「检查官网更新」。",13,SUB,false),lp(-1,-2,6));
         CheckBox siteScan=new CheckBox(this);
         siteScan.setText("每天自动扫描官网（启动时）"); siteScan.setTextColor(TEXT); siteScan.setTextSize(15);
         siteScan.setChecked(store.prefs.getBoolean("site_scan_on",true));
@@ -5236,13 +5148,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
             }); });
         siteFold.addView(scanSiteBtn,lp(-1,-2,10));
         siteFold.addView(siteStatus,lp(-1,-2,10));
-        LinearLayout evoFold=foldSection(col,"自我进化（仅本机）",false);
-        evoFold.addView(tv("自我进化只改变你自己的小白，存在这台手机上，不会自动影响其他用户，也不会上传。"
-            +"好友的远程任务不能触发进化；分享名片、发文件、共享任务都不携带进化技能。"
-            +"进化只能由你当面指令（在下面输入，或说「给自己加个技能：…」）。"
-            +"想把技能分享给好友、或想要好友的技能，走双批准：你在技能清单点「分享」，"
-            +"对方预览批准才导入；好友向你索取，你批准选技能才发出，对方还要再批准导入。"
-            +"也可以说「我要老张的小白的技能」向好友索取。",13,SUB,false),lp(-1,-2,6));
+        LinearLayout evoFold=foldSection(col,"自我进化",false);
         EditText skillIn=input("给自己加个技能：比如「每天提醒我喝水」",false);
         evoFold.addView(skillIn,lp(-1,-2,10));
         Button evolve=btn("自我进化：生成并启用这个技能",CARD,TEXT);
@@ -5254,14 +5160,13 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         // 本机技能逐个停用/启用/删除（回滚），审计日志保留
         java.util.List<ClawHub.SkillItem> mine=new java.util.ArrayList<>();
         for(ClawHub.SkillItem si:ClawHub.skills(store)) if(!si.builtin) mine.add(si);
-        evoFold.addView(tv("我的本机技能（仅本机，"+mine.size()+" 个）",15,TEXT,true),lp(-1,-2,16));
+        evoFold.addView(tv("我的技能（"+mine.size()+"）",15,TEXT,true),lp(-1,-2,16));
         if(mine.isEmpty())
-            evoFold.addView(tv("还没有进化/导入的技能。在上面输入一句话，或说「给自己加个技能：…」。",13,SUB,false),lp(-1,-2,6));
         for(final ClawHub.SkillItem si:mine){
             evoFold.addView(tv((si.enabled?"✅ ":"⏸️ ")+si.name
                 +"（"+ClawHub.originLabel(si)+"）"
                 +"\n"+si.desc,13,TEXT,false),lp(-1,-2,8));
-            Button shareSk=btn("分享「"+si.name+"」给好友（对方批准才生效）",CARD,TEXT);
+            Button shareSk=btn("分享「"+si.name+"」给好友",CARD,TEXT);
             shareSk.setOnClickListener(v->shareSkillDialog(si));
             evoFold.addView(shareSk,lp(-1,-2,6));
             Button tg=btn(si.enabled?"停用「"+si.name+"」":"启用「"+si.name+"」",CARD,TEXT);
@@ -5288,8 +5193,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         inSettingsSub=true;
         LinearLayout col=new LinearLayout(this);
         col.addView(tv("管理员",17,TEXT,true),lp(-1,-2,24));
-        col.addView(tv("这个页面只有导入了官方群发私钥的小白能看到，普通用户看不到入口。"
-            +"下面两组数据实时拉取，拉不到会如实显示失败，不会编数字。",13,SUB,false),lp(-1,-2,6));
         // 官网下载量（GitHub Release 真实计数）
         col.addView(tv("官网下载量",15,TEXT,true),lp(-1,-2,20));
         final TextView dlStatus=tv("正在拉取 GitHub Release 下载计数…",14,TEXT,false);
@@ -5318,9 +5221,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         col.addView(dlRefresh,lp(-1,-2,10));
         // 小白用户数量（匿名报到估算，口径见 AdminStats.Users.text）
         LinearLayout userFold=foldSection(col,"小白用户数量（近 30 天活跃）",false);
-        userFold.addView(tv("口径：每台机器首次启动自动匿名报到（无开关、无用户按钮），"
-            +"同一机器标识只计一次，周期心跳同标识去重；重装/清数据生成新标识会多计，"
-            +"详见下方估算误差。",13,SUB,false),lp(-1,-2,6));
         final TextView userStatus=tv(AdminStats.localUsers(store).text()
             +"\n\n正在向公共中继收集最新心跳（约 9 秒）…",14,TEXT,false);
         userFold.addView(userStatus,lp(-1,-2,8));
@@ -5349,10 +5249,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
     /** v0.7.35 官方公告：接收开关（默认开）+ 群发入口（导入私钥才解锁，防冒充靠签名验真）。 */
     void broadcastSettingsSection(LinearLayout col){
         col.addView(tv("官方公告",15,TEXT,true),lp(-1,-2,24));
-        col.addView(tv("小白作者可群发官方公告（如新版本介绍）给所有用户。公告带官方签名，"
-            +"你的小白只认官方公钥验签，冒充的公告会被直接丢弃。群发只发公告，"
-            +"不收集你的信息。公共中继无保障，公告可能延迟；重要更新还有官网扫描提醒兜底。"
-            +"公告历史在「互联 → 身份与好友互联」和「动态」里看。",13,SUB,false),lp(-1,-2,6));
         CheckBox bcastOn=new CheckBox(this);
         bcastOn.setText("接收官方公告"); bcastOn.setTextColor(TEXT); bcastOn.setTextSize(15);
         bcastOn.setChecked(Broadcast.receiveOn(store));
@@ -5362,9 +5258,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         col.addView(bcastOn,lp(-1,-2,8));
         if(!Broadcast.hasKey(store)){
             // 普通用户到此为止；只有作者本人导入私钥后才出现群发入口
-            col.addView(tv("官方群发（仅作者本人）",15,TEXT,true),lp(-1,-2,16));
-            col.addView(tv("如果你是小白作者，把私钥文件 xiaobai-broadcast-key.txt 的内容粘贴到下面导入，"
-                +"群发入口就会解锁。普通用户不用管这一项，也伪造不了官方公告（没有私钥签名验不过）。",13,SUB,false),lp(-1,-2,6));
+            col.addView(tv("官方群发",15,TEXT,true),lp(-1,-2,16));
             EditText keyIn=input("粘贴私钥文件内容（只导入你自己的小白，不要发给任何人）",true);
             col.addView(keyIn,lp(-1,-2,10));
             Button importKey=btn("导入官方群发私钥",CARD,TEXT);
@@ -5376,9 +5270,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
             col.addView(importKey,lp(-1,-2,10));
             return;
         }
-        col.addView(tv("官方群发（已解锁）",15,TEXT,true),lp(-1,-2,16));
-        col.addView(tv("写好公告点群发，所有装了小白的用户都会收到（离线的下次打开小白收到这一条）。"
-            +"私钥只存在这台手机上，不进备份、不会上传；私钥文件请继续保管好，泄露等于别人能冒充官方。",13,SUB,false),lp(-1,-2,6));
+        col.addView(tv("官方群发",15,TEXT,true),lp(-1,-2,16));
         EditText bTitle=input("公告标题，如「小白 v0.7.36 发布」",false);
         col.addView(bTitle,lp(-1,-2,10));
         EditText bBody=input("公告正文：新版本介绍了什么、提醒大家更新…",true);
@@ -5422,13 +5314,12 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         java.util.List<Broadcast.Notice> list=Broadcast.history(store);
         col.addView(tv("官方公告",17,TEXT,true),lp(-1,-2,24));
         if(list.isEmpty()){
-            col.addView(tv("还没有收到官方公告。作者发布新版本等消息时，公告会到这里并提醒你（设置 → 我的账户 → 官方公告里可关接收）。",14,SUB,false),lp(-1,-2,8));
             return;
         }
         for(final Broadcast.Notice n:list){
             LinearLayout fc=subCard(col);
             fc.addView(tv("📢 "+n.title,15,TEXT,true),lp(-1,-2,4));
-            fc.addView(tv(n.body+"\n"+n.timeText()+" · 官方签名已验真",13,SUB,false),lp(-1,-2,6));
+            fc.addView(tv(n.body+"\n"+n.timeText(),13,SUB,false),lp(-1,-2,6));
             if(n.isVersion()&&Updater.compare(n.version,Updater.CURRENT)>0){
                 Button go=btn("去更新到 v"+n.version,PRIMARY,ON_PRIMARY);
                 go.setOnClickListener(v->showUpdateEvolve());
@@ -5497,7 +5388,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                     if(!pr.needsKey) continue;
                     LinearLayout card=subCard(vaultFold);
                     card.addView(tv(pr.name,16,TEXT,true));
-                    card.addView(tv(Store.maskedKey(store.apiKey(pr.id)),14,SUB,false),lp(-1,-2,5));
                     if(!store.apiKey(pr.id).isEmpty()){
                         Button del=btn("删除这个 Key",CARD2,0xFFE5484D);
                         del.setOnClickListener(v->confirm("删除 Key？","删除 "+pr.name+" 的 Key？",()->{
@@ -5588,7 +5478,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                 head.addView(makeMascot(100,122,false));
                 card.addView(head);
                 CheckBox darkBox=new CheckBox(this);
-                darkBox.setText("深色主题（默认浅色，与 Muse 一致）");
+                darkBox.setText("深色主题");
                 darkBox.setTextColor(TEXT); darkBox.setTextSize(15); darkBox.setChecked(dark);
                 darkBox.setOnCheckedChangeListener((v,checked)->{
                     store.prefs.edit().putBoolean("dark_mode",checked).apply();
@@ -5596,7 +5486,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                 });
                 card.addView(darkBox,lp(-1,-2,12));
                 CheckBox animBox=new CheckBox(this);
-                animBox.setText("小白动画（呼吸/互动，关掉更省电）");
+                animBox.setText("小白动画");
                 animBox.setTextColor(TEXT); animBox.setTextSize(15);
                 animBox.setChecked(store.prefs.getBoolean("mascot_animate",true));
                 animBox.setOnCheckedChangeListener((v,checked)->
@@ -5607,7 +5497,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                 final TextView skinLab=tv("形象："+XiaobaiView.skinLabel(XiaobaiView.skin(this)),15,TEXT,true);
                 card.addView(skinLab,lp(-1,-2,14));
                 // v0.7.38 形象改下拉选择，不堆按钮
-                String[][] skins={{"xiaopang","小胖（默认）"},{"cat","小白猫（第二默认）"},{"sheep","小羊"},
+                String[][] skins={{"xiaopang","小胖"},{"cat","小白猫"},{"sheep","小羊"},
                     {"xiaobai","原小白"},{"dog","小狗"},{"rabbit","兔子"},{"robot","机器人"}};
                 Spinner skinSpin=new Spinner(this);
                 String[] skinNames=new String[skins.length];
@@ -5631,11 +5521,10 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                     public void onNothingSelected(AdapterView<?> a){}
                 });
                 card.addView(skinSpin,lp(-1,-2,8));
-                card.addView(tv("聊天里说「变成小胖」「变回小白猫」随时切换（也能换小羊/原小白/小狗/兔子/机器人），动作状态对所有形象通用，圆圈背景不动。",12,SUB,false),lp(-1,-2,8));
                 break; }
             case "browser": {
                 title="浏览器"; col=subCol("连接器在应用内打开官方网页，登录会话 Cookie 存在手机本地。");
-                Button clearCookie=btn("清除网页 Cookie（退出各平台登录）",CARD2,0xFFE5484D);
+                Button clearCookie=btn("清除网页 Cookie",CARD2,0xFFE5484D);
                 clearCookie.setOnClickListener(v->confirm("清除 Cookie？","各连接器平台将退出登录，需要重新登录。",()->{
                     try{ CookieManager.getInstance().removeAllCookies(null); CookieManager.getInstance().flush(); }catch(Exception ignored){}
                     for(Connectors.Service svc:Connectors.ALL) store.setConnectorConnected(svc.id,false);
@@ -5654,12 +5543,9 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                 LinearLayout head=new LinearLayout(this); head.setGravity(Gravity.CENTER);
                 head.addView(makeMascot(110,134,true));
                 col.addView(head,lp(-1,-2,4));
-                col.addView(tv("点它，它会直接开口说话（不出字）；长按它进入语音通话。工作时顶栏头像下会显示小白正在做什么。",13,SUB,false),lp(-1,-2,8));
-                col.addView(tv(speaker!=null?speaker.diagnostic():"小白的声音准备中…",
-                    13, SUB, false),lp(-1,-2,8));
                 col.addView(buildVoiceCard(),lp(-1,-2,14));
                 LinearLayout vcard=subCard(foldSection(col,"系统声音与语调",false));
-                vcard.addView(tv("系统声音（免费，不下载收费语音包）",15,TEXT,true),lp(-1,-2,10));
+                vcard.addView(tv("系统声音",15,TEXT,true),lp(-1,-2,10));
                 Button cycVoice=btn("换一个系统音色并试听",CARD2,TEXT);
                 cycVoice.setOnClickListener(v->{
                     if(speaker==null){ toast("声音准备中…"); return; }
@@ -5689,7 +5575,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                     store.prefs.edit().putFloat("tts_rate",nv).apply();
                     if(speaker!=null){ speaker.applyVoicePrefs(); speaker.speakAsync("语速调好啦，听听这样行不行。",null);} });
                 vcard.addView(rateBtn,lp(-1,-2,8));
-                vcard.addView(tv("聊天里说「声音高一点/低一点」「说话快一点/慢一点」也能调。",12,SUB,false),lp(-1,-2,8));
                 LinearLayout card=subCard(foldSection(col,"语音选项",false));
                 if(speaker==null || !speaker.systemChineseOk()){
                     Button installVoice=btn("安装/启用中文语音包",CARD2,TEXT);
@@ -5704,9 +5589,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                         }
                     });
                     card.addView(installVoice,lp(-1,-2,10));
-                    card.addView(tv("各品牌安卓都优先用手机自带语音引擎；自带中文语音不可用时，小白会自动用云端声音兜底。苹果版用系统 AVSpeechSynthesizer。",13,SUB,false),lp(-1,-2,8));
                 }
-                card.addView(tv("语音输入：手机有系统识别就直接用；没有（如华为无谷歌服务）会自动录音，用你配置的硅基流动/Groq/Gemini 免费 Key 转成文字，录音只发给该服务商。",13,SUB,false),lp(-1,-2,8));
                 CheckBox ttsBox=new CheckBox(this);
                 ttsBox.setText("朗读小白的回复"); ttsBox.setTextColor(TEXT); ttsBox.setTextSize(15);
                 ttsBox.setChecked(ttsOn);
@@ -5715,7 +5598,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                     if(!checked && speaker!=null) speaker.stop();
                 });
                 CheckBox mascotVoiceBox=new CheckBox(this);
-                mascotVoiceBox.setText("点小白时语音互动（不出字，直接说话）");
+                mascotVoiceBox.setText("点小白时语音互动");
                 mascotVoiceBox.setTextColor(TEXT); mascotVoiceBox.setTextSize(15);
                 mascotVoiceBox.setChecked(store.prefs.getBoolean("mascot_voice",true));
                 mascotVoiceBox.setOnCheckedChangeListener((v,checked)->
@@ -5783,7 +5666,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                 break; }
             case "data": {
                 title="数据控制"; col=subCol("你的聊天、记忆、目标都只存在这台手机上。");
-                Button export=btn("导出我的数据（JSON 分享）",PRIMARY,ON_PRIMARY);
+                Button export=btn("导出我的数据",PRIMARY,ON_PRIMARY);
                 export.setOnClickListener(v->{
                     try{
                         org.json.JSONObject o=new org.json.JSONObject();
@@ -5850,12 +5733,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                 title="本机小脑"; col=subCol("");
                 LinearLayout card=subCard(col);
                 LinearLayout brainInfo=foldSection(card,"本机小脑说明",false);
-                brainInfo.addView(tv("简单问题，本机秒答",16,TEXT,true),lp(-1,-2,4));
-                brainInfo.addView(tv("内置本机小脑：闲聊问候、时间日期星期、算数（含中文数字）、单位换算、提醒/笔记/记忆/目标、常见常识、简单翻译，都在这台手机上直接回答，毫秒级、不走云端、没网也能答。复杂问题才去请云端免费大模型。",14,SUB,false),lp(-1,-2,8));
-                brainInfo.addView(tv("试试这样说",16,TEXT,true),lp(-1,-2,14));
-                brainInfo.addView(tv("「现在几点」「明天星期几」「三加五」「100公里等于多少米」「30分钟后提醒我喝水」「记笔记：买葱」「讲个笑话」",14,SUB,false),lp(-1,-2,8));
-                brainInfo.addView(tv("生日提醒（全本机）",16,TEXT,true),lp(-1,-2,14));
-                brainInfo.addView(tv("跟小白说「我的生日是X月X日」，当天我主动问候；说「记住妈妈生日是X月X日」，我提前一天提醒。也可以授权我读手机日历和联系人生日，自动提前一天提醒——只在本机读，不上传。",14,SUB,false),lp(-1,-2,8));
                 Button authB=btn("授权读日历和联系人生日",PRIMARY,ON_PRIMARY);
                 authB.setOnClickListener(v->{
                     java.util.List<String> need=new java.util.ArrayList<>();
@@ -5865,8 +5742,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                     else requestPermissions(need.toArray(new String[0]),9);
                 });
                 brainInfo.addView(authB,lp(-1,-2,14));
-                card.addView(tv("可选本机模型（下载后离线运行）",16,TEXT,true),lp(-1,-2,14));
-                card.addView(tv("推理引擎已打包进小白，模型按需下载：愿意装的人点下面按钮下载到手机本地离线用（魔搭国内源优先、断点续传、下载后校验，下完自动启用），不装的人安装包还是小小一个、本机小脑照常用。主推 1.5B 约1.12GB；轻量 0.5B 约0.49GB 更快；更好用的大模型 3B 约2.1GB 更聪明但更慢、建议内存 6GB 以上，下不下你自己决定。",14,SUB,false),lp(-1,-2,8));
                 final TextView brainStatus=tv(LocalModel.statusText(this),13,SUB,false);
                 card.addView(brainStatus,lp(-1,-2,10));
                 addLocalModelDownloads(card,brainStatus,null,null);
@@ -5878,7 +5753,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                 card.addView(tv("先在「模型配置」选一家免费模型、粘贴 Key、保存并测试连接；没 Key 可以先用演示模式。聊天里说「记住…」小白会记住，说「提醒我…」会设定提醒。侧边栏里有动态、点子、目标、资源库、连接器、空间和旁聊。",14,SUB,false),lp(-1,-2,8));
                 card.addView(tv("Key 填了还是报错？",16,TEXT,true),lp(-1,-2,14));
                 card.addView(tv("401 是 Key 无效或填错平台；404 是模型不存在，换一个；429 是免费限流，等一会儿。设置里点「测试连接」能直接看到原因。",14,SUB,false),lp(-1,-2,8));
-                Button go=btn("项目主页（GitHub）",PRIMARY,ON_PRIMARY);
+                Button go=btn("项目主页",PRIMARY,ON_PRIMARY);
                 go.setOnClickListener(v->startActivity(new Intent(Intent.ACTION_VIEW,
                     Uri.parse("https://github.com/justningjx/ning-assistant"))));
                 col.addView(go,lp(-1,-2,16));
@@ -5901,7 +5776,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         for(int i=0;i<LocalModel.SPECS.length;i++){
             final LocalModel.Spec sp=LocalModel.SPECS[i];
             col.addView(tv(sp.name,14,TEXT,true),lp(-1,-2,14));
-            col.addView(tv(sp.note,12,SUB,false),lp(-1,-2,4));
             final Button dl=btn((LocalModel.ready(this,sp)?"✓ 已就绪 ":"下载并启用 ")+sp.name,
                 LocalModel.ready(this,sp)?CARD:PRIMARY,LocalModel.ready(this,sp)?TEXT:ON_PRIMARY);
             dl.setOnClickListener(v->{
@@ -5936,7 +5810,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                 if(after!=null) after.run();
                 toast("已切换到本机模型，离线可用"); });
             col.addView(use,lp(-1,-2,10));
-            Button del=btn("删除 "+sp.name+"（腾空间）",CARD,TEXT);
+            Button del=btn("删除 "+sp.name,CARD,TEXT);
             del.setOnClickListener(v->confirm("删除本机模型？",sp.name+" 删掉后想用要重新下载。",()->{
                 String r=LocalModel.delete(this,sp);
                 dl.setText("下载并启用 "+sp.name);
@@ -5954,8 +5828,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         mascotRow.addView(makeMascot(88,108,false));
         col.addView(mascotRow,lp(-1,-2,4));
         // 模型选择
-        col.addView(tv("小白的大脑（默认免费，收费明码标注）",17,TEXT,true),lp(-1,-2,24));
-        col.addView(tv("下拉选服务商和模型，选择即保存。默认免费模型；收费模型标注价格（$/百万token 输入/输出，2026-12-28核实，以服务商官网为准），绝不自动切换，手动选会先确认。国内直连推荐智谱 / 硅基流动。",14,SUB,false),lp(-1,-2,6));
+        col.addView(tv("模型",17,TEXT,true),lp(-1,-2,24));
         Spinner provSpin=new Spinner(this);
         String[] provNames=new String[Providers.ALL.length];
         for(int i=0;i<Providers.ALL.length;i++) provNames[i]=Providers.ALL[i].name;
@@ -5969,11 +5842,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         final TextView[] amdHintHolder={null};
         final TextView[] currentLabHolder={null};
         final TextView[] diagHolder={null};
-        Runnable refreshCurrent=()->{
-            if(currentLabHolder[0]!=null)
-                currentLabHolder[0].setText("当前已保存："+Providers.byId(store.providerId()).name+" / "+store.model()+"（选择即自动保存）");
-            if(diagHolder[0]!=null) diagHolder[0].setText(store.diagnosticsText());
-        };
+        Runnable refreshCurrent=()->{}; // v0.7.51 不再显示当前已保存/连接诊断/上次测试
         java.util.function.Consumer<String> fillModels=(selectModel)->{
             Providers.Provider pr=Providers.ALL[Math.max(0,provSpin.getSelectedItemPosition())];
             String[] labels=new String[pr.models.length];
@@ -6036,22 +5905,14 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         amdHint.setVisibility(store.providerId().equals("amd")?View.VISIBLE:View.GONE);
         amdHintHolder[0]=amdHint;
         col.addView(amdHint,lp(-1,-2,8));
-        TextView currentLab=tv("",13,SUB,false);
-        currentLabHolder[0]=currentLab;
-        col.addView(currentLab,lp(-1,-2,10));
-        TextView diagLab=tv("",13,SUB,false);
-        diagHolder[0]=diagLab;
-        col.addView(diagLab,lp(-1,-2,12));
-        refreshCurrent.run();
         // v0.7.38 本地+在线双模型开关
         CheckBox dualBox=new CheckBox(this);
-        dualBox.setText("本地+在线双模型（本地快答，在线保质）");
+        dualBox.setText("本地+在线双模型");
         dualBox.setTextColor(TEXT); dualBox.setTextSize(15);
         dualBox.setChecked(store.dualModelOn());
         dualBox.setOnCheckedChangeListener((v,checked)->
             store.prefs.edit().putBoolean("dual_model",checked).apply());
         col.addView(dualBox,lp(-1,-2,14));
-        col.addView(tv("装了本机模型又配了在线 Key 时自动分工：简单短问本地秒回，复杂/长文/工具编排走在线，在线连不上本地兜底，本地不确定升级在线。聊天顶栏会标明这次由谁回答。只有一个模型时照常单用。",13,SUB,false),lp(-1,-2,6));
         // v0.7.47 模型分组一览：免费推荐 / 免费 / 收费（自愿，默认收起）
         // 主人定版：模型只分免费/收费两组，默认都收起，简洁；推荐的排免费组前面
         String[] groupNames={"免费","收费"};
@@ -6062,14 +5923,12 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
             for(Providers.Provider pr2:Providers.ALL)
                 for(String m:pr2.models)
                     if(Providers.groupOf(pr2.id,m)==g && (g==1 || (pass==0)==Providers.isRecommended(pr2.id,m)))
-                        gb.append("· ").append(Providers.modelLabel(pr2.id,m))
-                          .append("（").append(pr2.name.split("（")[0]).append("）\n");
+                        gb.append("· ").append(m).append("\n");
             if(gb.length()==0) gb.append("暂无\n");
-            if(g==1) gb.append("价格 $/百万token 输入/输出，2026-12-28核实以官网为准；国外模型经 OpenRouter（充值另有约5.5%手续费）或直连，大陆可能需自备网络。收费绝不自动切换，上限默认0拦截。");
             gf.addView(tv(gb.toString().trim(),13,SUB,false),lp(-1,-2,6));
         }
         // Keys（折叠，平时收起）
-        LinearLayout keysFold=foldSection(col,"免费模型 Key",false);
+        LinearLayout keysFold=foldSection(col,"模型 Key",false);
         Map<String,EditText> fields=new HashMap<>();
         Map<String,TextView> keyStatus=new HashMap<>();
         for(Providers.Provider pr:Providers.ALL){
@@ -6077,9 +5936,8 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
             LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
             card.setBackground(round(CARD,18)); card.setPadding(dp(16),dp(14),dp(16),dp(14));
             card.addView(tv(pr.name,16,TEXT,true));
-            card.addView(tv(pr.note,13,SUB,false),lp(-1,-2,4));
             if(!pr.keyUrl.isEmpty()){
-                TextView link=tv("免费申请："+pr.keyUrl,13,ACCENT,false);
+                TextView link=tv("申请 Key",13,ACCENT,false);
                 link.setOnClickListener(v->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(pr.keyUrl))));
                 card.addView(link,lp(-1,-2,6));
             }
@@ -6097,9 +5955,8 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                 key.setText(store.apiKey(pr.id));
                 fields.put(pr.id,key);
                 card.addView(key,lp(-1,-2,10));
-                TextView st=tv(Store.maskedKey(store.apiKey(pr.id)),12,SUB,false);
+                TextView st=tv("",12,SUB,false);
                 keyStatus.put(pr.id,st);
-                card.addView(st,lp(-1,-2,6));
                 final String pid=pr.id;
                 key.addTextChangedListener(new android.text.TextWatcher(){
                     public void beforeTextChanged(CharSequence c,int a,int b,int d){}
@@ -6141,7 +5998,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
             if(ok) toast("已保存全部配置："+pr.name+" / "+model);
             else toast("保存失败，请重试");
         };
-        Button save=btn("保存全部配置（服务商+模型+Key）",PRIMARY,ON_PRIMARY);
+        Button save=btn("保存",PRIMARY,ON_PRIMARY);
         save.setOnClickListener(v->saveAll.run());
         col.addView(save,lp(-1,-2,20));
         Button test=btn("测试连接",CARD,TEXT);
@@ -6163,8 +6020,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         col.addView(test,lp(-1,-2,12));
         col.addView(testResult,lp(-1,-2,10));
         // v0.7.26 本地模型与互联
-        LinearLayout localFold=foldSection(col,"本地模型（免费）",false);
-        localFold.addView(tv("方式一 Ollama（推荐，真能驱动全部工具）：电脑装 Ollama 并拉一个模型（如 qwen2.5:7b），手机和电脑连同一 WiFi，上面 Ollama 卡片填电脑地址如 http://192.168.1.10:11434（不用加 /v1 也行），点下面按钮自动拉模型列表并选中，服务商切到 Ollama 即可。本地模型同样能调子Agent并行、网页搜索、文件发现、代码探索；小模型工具调用弱于云端大模型，7B 以上更稳。",14,SUB,false),lp(-1,-2,6));
+        LinearLayout localFold=foldSection(col,"本地模型",false);
         Button ollamaFetch=btn("拉取 Ollama 模型列表并自动选用",CARD,TEXT);
         ollamaFetch.setOnClickListener(v->{
             EditText baseF=fields.get("ollama_base");
@@ -6186,8 +6042,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
             });
         });
         localFold.addView(ollamaFetch,lp(-1,-2,12));
-        localFold.addView(tv("方式二 手机本机模型（已集成，真离线运行）",16,TEXT,true),lp(-1,-2,20));
-        localFold.addView(tv("选型结论：主推 Qwen2.5-1.5B-Instruct（约1.12GB），同级中文和工具调用最稳、Apache-2.0 免费开源；轻量备选 Qwen2.5-0.5B（约0.49GB）更快省空间；更好用的大模型可选 Qwen2.5-3B（约2.1GB，更聪明但更慢、吃内存，下不下你决定）。推理引擎 llama.cpp 已打包进安装包，模型一键下载到手机（魔搭国内源优先、断点续传、下载后校验），下完自动启用，没网没 Key 也能聊天办事。实话：小模型工具调用弱于云端大模型，复杂任务切硅基免费云端或 Ollama 更稳。",14,SUB,false),lp(-1,-2,6));
+        localFold.addView(tv("手机本机模型",16,TEXT,true),lp(-1,-2,20));
         final TextView localStatus=tv(LocalModel.statusText(this),13,SUB,false);
         localFold.addView(localStatus,lp(-1,-2,10));
         addLocalModelDownloads(localFold,localStatus,r->testResult.setText(r),refreshCurrent);
@@ -6205,10 +6060,8 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                     testResult.setText("本机模型试聊："+fr); });
             }); });
         localFold.addView(tryLocal,lp(-1,-2,12));
-        localFold.addView(tv("小白之间互联在底部「互联 → 身份与好友互联」（扫码加好友/跨网/局域网/备份）。",13,SUB,false),lp(-1,-2,16));
         // 连接器 API
-        LinearLayout apiFold=foldSection(col,"连接器官方 API（可选）",false);
-        apiFold.addView(tv("微博/淘宝/京东/支付宝等开放平台的 AppKey/AppID 填在这里（自己申请，仅存本地）。不填也不影响「连接器」页的网页直连。",14,SUB,false),lp(-1,-2,6));
+        LinearLayout apiFold=foldSection(col,"连接器官方 API",false);
         Map<String,EditText> apiFields=new HashMap<>();
         String[][] apiSlots={{"weibo","微博 AppKey","https://open.weibo.com/"},
             {"taobao","淘宝 AppKey","https://open.taobao.com/"},
@@ -6218,7 +6071,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
             LinearLayout card=new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
             card.setBackground(round(CARD,18)); card.setPadding(dp(16),dp(14),dp(16),dp(14));
             card.addView(tv(slot[1],16,TEXT,true));
-            TextView link=tv("申请："+slot[2],13,ACCENT,false);
+            TextView link=tv("申请",13,ACCENT,false);
             final String url=slot[2];
             link.setOnClickListener(v->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url))));
             card.addView(link,lp(-1,-2,6));
@@ -6236,9 +6089,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
             ed.apply(); toast("API 配置已保存（仅存本地）");
         });
         apiFold.addView(saveApi,lp(-1,-2,16));
-        foldSection(col,"关于小白",false).addView(tv("关于：小白 v0.7.51。附件菜单相机/照片/视频/文件，选中预览可逐个删；版本更新不破坏已配置的在线/离线模型。好友列表只显示头像和备注名，点开才出菜单；本地+在线双模型可同时用（本地快答、在线保质）。管理员页：导入官方群发私钥后，设置→我的账户出现「管理员」菜单（普通用户看不到），实时看小白用户数量与官网下载量（GitHub 真实计数），均按安卓/iOS/Windows/macOS 分类。官方公告：作者可签名群发新版本介绍等公告给所有用户，冒充公告验签不过会被丢弃，设置里可关接收。双批准技能分享：技能可分享给好友或向好友索取，双方都批准才生效。名片分享：身份与好友互联的二维码可生成名片图分享给微信/QQ好友。官网扫描更新：小白自己去官网看最新安装包，有新版提醒更新。语音通话提速：本机秒答、逐句早播、打断即停。本机小脑内置：闲聊/时间/计算/换算/提醒笔记等简单问题在本机毫秒直答不走云端，复杂问题再走免费大模型。单个助手，界面与 Muse 一致（主聊天/动态/点子/目标/小白互联功能，更多：资源库/连接器/创建空间，旁聊），"
-            +"连接器直连微信/淘宝/京东/美团/支付宝/小红书/抖音/快手/微博/汽水音乐。"
-            +"体验与架构为原创高仿实现，大脑是你自选的免费大模型。没填 Key 时把模型改成「演示模式」可先体验全部流程。",13,SUB,false),lp(-1,-2,16));
+        foldSection(col,"关于小白",false).addView(tv("小白 v0.7.51",13,SUB,false),lp(-1,-2,16));
         setPage("settings",settingsShell("模型配置",col,false));
     }
 

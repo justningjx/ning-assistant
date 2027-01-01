@@ -107,7 +107,6 @@ struct ChatView: View {
                                     Text("你好，我是小白").font(.title3.bold())
                                     Text("有什么事交给我？")
                                         .foregroundColor(.secondary).font(.subheadline)
-                                    Text("\(store.provider.name.components(separatedBy: "（").first ?? store.provider.name) · \(store.model.components(separatedBy: "/").last ?? store.model)")
                                         .foregroundColor(.secondary).font(.caption)
                                     HStack(spacing: 8) {
                                         ForEach(["现在几点", "章丘天气怎么样", "帮我列个今日计划"], id: \.self) { s in
@@ -642,7 +641,6 @@ struct VoiceCardView: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("小白的声音").font(.headline)
-                Text("点播放先试听，喜欢了再点「使用这个声音」。试听不会改变当前声音。")
                     .font(.caption).foregroundColor(.secondary)
             }
             ForEach(VoiceOption.all) { option in
@@ -755,7 +753,6 @@ struct SettingsCard<Content: View>: View {
                         .frame(width: 28)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title).font(.system(size: 17)).foregroundColor(.primary)
-                        Text(desc).font(.system(size: 13)).foregroundColor(.secondary)
                     }
                     Spacer()
                     Image(systemName: "chevron.right")
@@ -830,7 +827,6 @@ struct SettingsView: View {
                         .onChange(of: store.model) { _ in
                             store.rememberModel(store.model, for: store.providerId)
                         }
-                        Text(store.provider.note).font(.caption).foregroundColor(.secondary)
                         if store.provider.needsKey {
                             SecureField("粘贴 API Key", text: $keyInput)
                                 .padding(10)
@@ -839,13 +835,10 @@ struct SettingsView: View {
                                 .onSubmit { saveKey() }
                             HStack {
                                 Button("保存 Key") { saveKey() }
-                                Spacer()
-                                Text("已保存：\(store.keyTail)")
-                                    .font(.caption).foregroundColor(.secondary)
                             }
                             if let url = URL(string: store.provider.keyURL),
                                !store.provider.keyURL.isEmpty {
-                                Link("去申请免费 Key", destination: url)
+                                Link("申请 Key", destination: url)
                             }
                         }
                         Button(testing ? "正在测试…" : "测试连接") {
@@ -868,7 +861,7 @@ struct SettingsView: View {
                             Text("形象")
                             Spacer()
                             Picker("形象", selection: $mascotSkin) {
-                                Text("小胖（默认）").tag("xiaopang")
+                                Text("小胖").tag("xiaopang")
                                 Text("小白猫").tag("xiaocat")
                                 Text("小羊").tag("xiaosheep")
                             }
@@ -879,13 +872,6 @@ struct SettingsView: View {
                     SettingsCard(icon: "speaker.wave.2", title: "声音",
                                  desc: "试听并选择小白的声音") {
                         VoiceCardView(voice: voice)
-                    }
-                    SettingsCard(icon: "waveform.path.ecg", title: "连接诊断",
-                                 desc: "当前服务商 / 模型 / Key 状态") {
-                        diagRow("当前服务商", store.provider.name)
-                        diagRow("当前模型", store.model)
-                        diagRow("Key", store.keyTail)
-                        diagRow("上次测试", store.lastTest)
                     }
                     SettingsCard(icon: "target", title: "小白管家",
                                  desc: "任务/例行/记忆/审批/审计（全本机）") {
@@ -901,14 +887,11 @@ struct SettingsView: View {
                             }
                             .contentShape(Rectangle())
                         }
-                        Text("全本机：手机独立运行，不依赖电脑/服务器。")
-                            .font(.caption).foregroundColor(.secondary)
                     }
                     SettingsCard(icon: "note.text", title: "记忆",
                                  desc: "小白记住的事，可删除") {
                         if store.memories.isEmpty {
-                            Text("还没记住什么。在聊天里说「记住……」就行。")
-                                .font(.caption).foregroundColor(.secondary)
+                            EmptyView()
                         } else {
                             ForEach(Array(store.memories.enumerated()), id: \.offset) { idx, m in
                                 HStack {
@@ -924,19 +907,11 @@ struct SettingsView: View {
                             }
                         }
                     }
-                    // iOS 版没有官方公告/管理员功能（安卓独有），这里只放本地账户说明，不造假入口
-                    SettingsCard(icon: "person.crop.circle", title: "我的账户",
-                                 desc: "本地版 · 数据只存在这台手机上") {
-                        Text("小白本地版 · 数据只存在这台手机上，没有云端账户。")
-                            .font(.subheadline).foregroundColor(.secondary)
-                    }
                     SettingsCard(icon: "info.circle", title: "关于",
                                  desc: "版本与说明") {
-                        diagRow("版本", "0.7.51 iOS（未签名，自签安装）")
-                        Text("小白是开源免费的 AI 助手，Key 只存在你手机的钥匙串里，不经过任何服务器。")
-                            .font(.caption).foregroundColor(.secondary)
+                        diagRow("版本", "0.7.51")
                     }
-                    Text("小白 v0.7.51 · 小胖形象（默认，可换小白猫）· 手机独立运行，配好模型 Key 就能用，不依赖电脑/服务器")
+                    Text("小白 v0.7.51")
                         .font(.caption).foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
                 }

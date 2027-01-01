@@ -41,29 +41,29 @@ button.ghost{background:#eef1f8;color:#333}button:disabled{opacity:.5;cursor:def
 #preview .x{position:absolute;top:-8px;right:-8px;width:24px;height:24px;border-radius:50%;background:#333;color:#fff;padding:0;font-size:14px;line-height:24px}
 </style></head><body>
 <div class="wrap">
-<header><img id="skinImg" src="/skin/xiaopang.png" alt="小胖"><div class="t"><b>小白</b><div id="status">本机模式（设置里填硅基流动 Key 可联网对话）</div></div>
+<header><img id="skinImg" src="/skin/xiaopang.png" alt="小胖"><div class="t"><b>小白</b><div id="status"></div></div>
 <button class="ghost" id="setBtn">设置</button></header>
 <div id="settings">
 <div class="card open">
-<button class="foldrow" type="button"><span class="fic"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><circle cx="9" cy="7" r="2.2" fill="#fff"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2.2" fill="#fff"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="7" cy="17" r="2.2" fill="#fff"/></svg></span><span class="ft"><b>模型配置</b><span>小白的大脑：硅基流动 Key / 模型</span></span><span class="chev">›</span></button>
+<button class="foldrow" type="button"><span class="fic"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><circle cx="9" cy="7" r="2.2" fill="#fff"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2.2" fill="#fff"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="7" cy="17" r="2.2" fill="#fff"/></svg></span><span class="ft"><b>模型配置</b></span><span class="chev">›</span></button>
 <div class="cardbody">
-<label>硅基流动 API Key（免费注册 cloud.siliconflow.cn 获取，只存这台 Mac 本机，不上传）</label>
-<input type="password" id="key" placeholder="已保存的 Key 不回显；留空 = 不改动">
-<label>模型（默认免费模型，一般不用改）</label>
+<label>硅基流动 API Key</label>
+<input type="password" id="key" placeholder="API Key">
+<label>模型</label>
 <input type="text" id="model">
-<label><input type="checkbox" id="clearKey"> 清除已保存的 Key</label>
+<label><input type="checkbox" id="clearKey"> 清除 Key</label>
 </div></div>
 <div class="card">
-<button class="foldrow" type="button"><span class="fic"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2.5" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="21.5"/><line x1="2.5" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="21.5" y2="12"/><line x1="5.2" y1="5.2" x2="7" y2="7"/><line x1="17" y1="17" x2="18.8" y2="18.8"/><line x1="18.8" y1="5.2" x2="17" y2="7"/><line x1="7" y1="17" x2="5.2" y2="18.8"/></svg></span><span class="ft"><b>形象</b><span>小胖（默认）/ 小白猫 / 小羊切换</span></span><span class="chev">›</span></button>
+<button class="foldrow" type="button"><span class="fic"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2.5" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="21.5"/><line x1="2.5" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="21.5" y2="12"/><line x1="5.2" y1="5.2" x2="7" y2="7"/><line x1="17" y1="17" x2="18.8" y2="18.8"/><line x1="18.8" y1="5.2" x2="17" y2="7"/><line x1="7" y1="17" x2="5.2" y2="18.8"/></svg></span><span class="ft"><b>形象</b></span><span class="chev">›</span></button>
 <div class="cardbody">
-<label>形象（默认小胖，可切换小白猫）</label>
+<label>形象</label>
 <select id="skin" style="width:100%;padding:10px;border:1px solid #d8dce8;border-radius:8px;font-size:15px">
-<option value="xiaopang">小胖（默认）</option><option value="xiaocat">小白猫</option><option value="xiaosheep">小羊</option></select>
+<option value="xiaopang">小胖</option><option value="xiaocat">小白猫</option><option value="xiaosheep">小羊</option></select>
 </div></div>
 <div class="card">
-<button class="foldrow" type="button"><span class="fic"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg></span><span class="ft"><b>我的账户</b><span>本地版 · 数据只存在这台 Mac 上</span></span><span class="chev">›</span></button>
+<button class="foldrow" type="button"><span class="fic"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg></span><span class="ft"><b>我的账户</b></span><span class="chev">›</span></button>
 <div class="cardbody">
-<p class="note">小白本地版 · 数据只存在这台 Mac 上，没有云端账户。生成的文件直接存在「文稿/XiaobaiFiles」里。关掉浏览器页不会退出小白，要退出请在程序坞右键小白图标选「退出」。</p>
+
 </div></div>
 <p class="note" id="verNote"></p>
 <button id="saveBtn">保存</button> <button class="ghost" id="cancelBtn">取消</button>
@@ -73,7 +73,7 @@ button.ghost{background:#eef1f8;color:#333}button:disabled{opacity:.5;cursor:def
 <div class="bar">
 <button class="ghost" id="imgBtn" type="button" title="发图片">＋</button>
 <input type="file" id="fileInput" accept="image/*" style="display:none">
-<input id="input" placeholder="跟小白说点什么…（试试：现在几点 / 12*8+5 / 生成文件 / 你能干什么）">
+<input id="input" placeholder="跟小白说点什么…">
 <button class="ghost" id="openBtn">打开文件</button>
 <button id="sendBtn">发送</button>
 </div></div>
@@ -84,11 +84,11 @@ sendBtn=document.getElementById('sendBtn'),openBtn=document.getElementById('open
 function add(cls,text){var d=document.createElement('div');d.className='msg '+cls;d.textContent=text;chat.appendChild(d);chat.scrollTop=chat.scrollHeight;return d;}
 function api(path,body){return fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Xiaobai-Token':TOKEN},body:JSON.stringify(body||{})}).then(function(r){return r.json()});}
 function refresh(){fetch('/api/status?t='+TOKEN).then(function(r){return r.json()}).then(function(s){
-document.getElementById('status').textContent=s.has_key?'已连接硅基流动':'本机模式（设置里填硅基流动 Key 可联网对话）';
+document.getElementById('status').textContent='';
 document.getElementById('model').value=s.model;
 document.getElementById('skin').value=s.skin||'xiaopang';
-document.getElementById('skinImg').src='/skin/'+(s.skin||'xiaopang')+'.png';if(s.version)document.getElementById('verNote').textContent='小白 v'+s.version+' · macOS · 小胖形象（默认，可换小白猫）';});}
-add('xb','你好，我是小白。可以直接跟我聊天；还没填 Key 的话，点右上角「设置」填硅基流动的免费 Key 就能联网。也可以先让我报时间、算数、生成文件，或者问我「你能干什么」。');
+document.getElementById('skinImg').src='/skin/'+(s.skin||'xiaopang')+'.png';if(s.version)document.getElementById('verNote').textContent='小白 v'+s.version;});}
+add('xb','你好，我是小白。');
 refresh();
 document.getElementById('imgBtn').onclick=function(){document.getElementById('fileInput').click();};
 document.getElementById('fileInput').onchange=function(e){var f=e.target.files[0];if(!f)return;

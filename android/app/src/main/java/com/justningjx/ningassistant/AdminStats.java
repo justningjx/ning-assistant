@@ -74,8 +74,6 @@ public class AdminStats {
             sb.append("\n共 ").append(releases).append(" 个 Release、")
               .append(assets).append(" 个资产文件");
             sb.append("\n数据更新时间：").append(timeText(fetchedAt));
-            sb.append("\n来源：GitHub Release 资产下载计数 API（公开数据）\n")
-              .append("https://api.github.com/repos/justningjx/ning-assistant/releases");
             return sb.toString();
         }
     }
@@ -206,8 +204,7 @@ public class AdminStats {
         public String text() {
             StringBuilder sb = new StringBuilder();
             if (total == 0) {
-                sb.append("暂无数据：近 30 天还没有收到任何匿名报到。\n")
-                  .append("新版刚发布、还没人打开过新版时就是这样，不是出错。\n");
+                sb.append("暂无数据。\n");
             } else {
                 sb.append("总量（近 30 天活跃，估算）：").append(total).append(" 台\n");
                 sb.append("安卓 Android：").append(android).append("\n");
@@ -219,12 +216,7 @@ public class AdminStats {
                 sb.append("本次收集：连通 ").append(relaysOk).append("/3 个公共中继，收到 ")
                   .append(received).append(" 条心跳（去重后统计）\n");
             sb.append("数据更新时间：").append(timeText(fetchedAt)).append("\n");
-            sb.append("来源：匿名报到频道 ").append(TOPIC)
-              .append("（匿名机器标识哈希+系统+版本，无个人信息）\n");
-            sb.append("统计口径：每台机器首次启动自动匿名报到，同一机器标识只计一次，"
-                + "周期心跳用同一标识去重；近 30 天有心跳算活跃。\n");
-            sb.append("估算误差：重装/清数据会生成新标识、多计一台；没打开过新版、"
-                + "公共中继漏计或清掉保留消息会少计；公共频道任何人可发心跳，也可能被刷高。仅供参考。");
+            sb.append("估算值，仅供参考。");
             return sb.toString();
         }
     }
