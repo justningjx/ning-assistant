@@ -135,6 +135,11 @@ public class XiaobaiView extends FrameLayout {
     /** 按状态循环时刻采样姿态：定位关键帧区间，smootherstep 平滑插值。 */
     static Pose samplePose(State st,double timeSec){
         Keyframe[] f=framesFor(st);
+        // v0.7.55 与 Muse 同节奏：所有状态放慢舒缓，怡然自得不着急
+        double pace=st==State.IDLE?0.5:st==State.LISTENING?0.62:st==State.TALKING?0.68:
+            st==State.THINKING?0.58:st==State.WORKING?0.55:st==State.HAPPY?0.62:
+            st==State.WAVE?0.6:0.72;
+        timeSec*=pace;
         double dur=f[f.length-1].t;
         double tt=dur<=0?0:((timeSec%dur)+dur)%dur;
         int i=0;
@@ -197,9 +202,9 @@ public class XiaobaiView extends FrameLayout {
     }
 
     private static volatile Bitmap fullBmp, callBmp, workBmp, catBmp, catCallBmp, pangBmp, pangCallBmp, sheepBmp, sheepCallBmp;
-    // v0.7.54 真逐帧：4套16帧精灵图（待机眨眼/说话张嘴/挥手开心/思考工作），默认小胖逐帧播放，不再网格扭曲糊弄
-    private static volatile Bitmap frIdle, frTalk, frWave, frThink;
-    private static void ensureFrames(Context c){ synchronized(LOAD_LOCK){ if(frIdle==null)frIdle=load(c,"frames_idle.png"); if(frTalk==null)frTalk=load(c,"frames_talk.png"); if(frWave==null)frWave=load(c,"frames_wave.png"); if(frThink==null)frThink=load(c,"frames_think.png"); } }
+    // v0.7.55 真逐帧：4套16帧精灵图（待机眨眼/说话张嘴/挥手开心/思考工作），默认小胖逐帧播放，不再网格扭曲糊弄
+    private static volatile Bitmap frIdle, frTalk, frWave, frThink, frWork;
+    private static void ensureFrames(Context c){ synchronized(LOAD_LOCK){ if(frIdle==null)frIdle=load(c,"frames_idle.png"); if(frTalk==null)frTalk=load(c,"frames_talk.png"); if(frWave==null)frWave=load(c,"frames_wave.png"); if(frThink==null)frThink=load(c,"frames_think.png"); if(frWork==null)frWork=load(c,"frames_work.png"); } }
     /** v0.7.36 双默认形象：小胖为默认，小白猫为第二默认，随时可切换。 */
     public static boolean isCatSkin(Context c){ return "cat".equals(skin(c)); }
     public static boolean isXiaopangSkin(Context c){ return "xiaopang".equals(skin(c)); }
@@ -324,7 +329,7 @@ public class XiaobaiView extends FrameLayout {
     private long lastStepMs = 0;
     private final double seed = Math.random() * 100.0; // 每只小白节奏略不同，不齐步走
     // 随机小动作调度
-    private int gesture = -1; private double gestureStart = 0, gestureDur = 1, nextGestureAt = 3 + Math.random() * 4;
+    private int gesture = -1; private double gestureStart = 0, gestureDur = 1, nextGestureAt = 7 + Math.random() * 6;
     private float gestureDir = 1f;
     private double gestureEnv = 0; private int gestureKind = -1;
     private double nextBlinkAt = 2, blinkStart = -9;
@@ -514,7 +519,7 @@ public class XiaobaiView extends FrameLayout {
         state=State.WAVE; stateSince=System.currentTimeMillis(); updateBadge();
         handler.postDelayed(new Runnable(){ public void run(){
             if(state==State.WAVE){ state=State.IDLE; updateBadge(); }
-        } },3200);
+        } },5200);
     }
     private void springHome() {
         if (homeX < 0) return;
@@ -543,8 +548,8 @@ public class XiaobaiView extends FrameLayout {
         double dt = lastStepMs == 0 ? 0.033 : Math.min(0.1, (now - lastStepMs) / 1000.0);
         lastStepMs = now;
         if (state == State.IDLE && now - lastInteract > 90000) { state = State.SLEEPY; updateBadge(); }
-        if (state == State.HAPPY && now - stateSince > 2000) { state = State.IDLE; updateBadge(); }
-        if (state == State.WAVE && now - stateSince > 3400) { state = State.IDLE; updateBadge(); }
+        if (state == State.HAPPY && now - stateSince > 3200) { state = State.IDLE; updateBadge(); }
+        if (state == State.WAVE && now - stateSince > 5200) { state = State.IDLE; updateBadge(); }
         boolean working = (state == State.THINKING || state == State.WORKING || state == State.TALKING);
         ring.setVisibility(working && circleAvatar ? VISIBLE : GONE);
         double t = animate ? (now - startMs) / 1000.0 + seed : 0.6;
@@ -576,12 +581,12 @@ public class XiaobaiView extends FrameLayout {
                 if (gesture < 0 && t > nextGestureAt) {
                     gesture = rnd.nextInt(5);
                     gestureStart = t;
-                    gestureDur = 1.4 + rnd.nextDouble() * 1.1;
+                    gestureDur = 2.6 + rnd.nextDouble() * 1.6;
                     gestureDir = rnd.nextBoolean() ? 1f : -1f;
                 }
                 if (gesture >= 0) {
                     double gp = (t - gestureStart) / gestureDur;
-                    if (gp >= 1) { gesture = -1; gestureEnv = 0; gestureKind = -1; nextGestureAt = t + 3.5 + rnd.nextDouble() * 5.5; }
+                    if (gp >= 1) { gesture = -1; gestureEnv = 0; gestureKind = -1; nextGestureAt = t + 8 + rnd.nextDouble() * 7; }
                     else {
                         double env = Math.sin(smoother(gp) * Math.PI); // 0→1→0 全程柔和
                         gestureEnv = env; gestureKind = gesture;
@@ -609,8 +614,8 @@ public class XiaobaiView extends FrameLayout {
                 ty += (float) (Math.sin(t * 1.15 + 1.0) * H * 0.005);
                 // 打字律动：双手交替敲键盘的细碎上下 + 头跟着轻点（不机械等幅）
                 double typeAmp = 0.6 + 0.4 * Math.sin(t * 2.3 + 1.0);
-                ty += (float) (Math.abs(Math.sin(t * 10.5)) * H * 0.0045 * typeAmp);
-                rot += (float) (Math.sin(t * 5.25) * 0.55 * typeAmp);
+                ty += (float) (Math.abs(Math.sin(t * 5.8)) * H * 0.003 * typeAmp);
+                rot += (float) (Math.sin(t * 2.9) * 0.35 * typeAmp);
                 break;
             }
             case TALKING: {
@@ -645,7 +650,7 @@ public class XiaobaiView extends FrameLayout {
         // ---- v0.7.18 逐帧姿态（帧表采样）+ 随机小动作/眨眼/语音包络叠加 ----
         // 真图网格形变，静止恒等=原图；眼睛/嘴/胳膊/腿/手独立，圆圈背景不动。
         Pose pose = samplePose(state, state==State.HAPPY||state==State.WAVE ? e : t);
-        if (t > nextBlinkAt) { blinkStart = t; nextBlinkAt = t + 2.2 + rnd.nextDouble() * 3.2; }
+        if (t > nextBlinkAt) { blinkStart = t; nextBlinkAt = t + 3.8 + rnd.nextDouble() * 3.4; }
         double blinkP = (t - blinkStart) / 0.22;
         float blinkNow = (blinkP >= 0 && blinkP < 1) ? (float) Math.sin(blinkP * Math.PI) : 0f;
         img.blink = Math.max(blinkNow, 1f - pose.eyeOpen); // 帧表眼开合（半闭眼/弯眼基础）
@@ -660,7 +665,7 @@ public class XiaobaiView extends FrameLayout {
         if (gestureKind == 2) { img.liftL = Math.max(img.liftL,(float)gestureEnv*0.7f); // 伸懒腰双臂上举
                                 img.liftR = Math.max(img.liftR,(float)gestureEnv*0.7f); }
         img.wave = Math.max(pose.wave, (gestureKind == 4) ? (float) gestureEnv : 0f);
-        img.waveSwing = (float) Math.sin((state==State.WAVE?e:t) * 9);
+        img.waveSwing = (float) Math.sin((state==State.WAVE?e:t) * 5.2);
         img.legL = pose.legL; img.legR = pose.legR;         // 双腿/后爪独立抬脚
         img.earL = pose.earL; img.earR = pose.earR;         // 小猫双耳独立
         img.tail = pose.tail; img.tailLift = pose.tailLift; // 小猫尾巴摆动/抬起
@@ -671,18 +676,27 @@ public class XiaobaiView extends FrameLayout {
         sx -= pose.squash * 0.018f;
         // 真逐帧播放：按状态选精灵图、按帧率切16帧；圆圈背景不动、整图不再摇晃扭曲
         if (img.spriteMode) {
-            Bitmap sheet; double fps;
+            // v0.7.55 所有状态与 Muse 一致：待机怡然久停、聆听侧头、思考托腮、工作在电脑上从容打字、
+            // 说话嘴型舒缓、开心挥手不急、困倦慢眨。序列含停顿帧与往返，不再等速轮播显得着急。
+            Bitmap sheet; int[] seq; double hold;
             switch(state){
-                case TALKING: sheet=frTalk; fps=12; break;
-                case HAPPY: case WAVE: sheet=frWave; fps=12; break;
-                case THINKING: case WORKING: sheet=frThink; fps=8; break;
-                case SLEEPY: sheet=frIdle; fps=4; break;
-                case LISTENING: sheet=frIdle; fps=8; break;
-                default: sheet=frIdle; fps=8; break;
+                case TALKING: sheet=frTalk; hold=0.30;
+                    seq=new int[]{0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,14,12,10,8,6,4,2}; break;
+                case HAPPY: case WAVE: sheet=frWave; hold=0.34;
+                    seq=new int[]{0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,14,12,10,8,6,4,2,0}; break;
+                case THINKING: sheet=frThink; hold=0.72;
+                    seq=new int[]{0,0,1,2,3,3,4,5,6,7,7,8,9,10,11,11,10,9,14,14,15,0}; break;
+                case WORKING: sheet=frWork; hold=0.36;
+                    seq=new int[]{0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,14,13,12,11,10,9,8,7,6,5,4,3,2,1}; break;
+                case SLEEPY: sheet=frIdle; hold=0.95;
+                    seq=new int[]{12,12,12,13,14,15,15,15,14,13,12,12}; break;
+                case LISTENING: sheet=frIdle; hold=0.68;
+                    seq=new int[]{0,0,1,2,3,3,2,1,0,0,4,0,0,5,6,7,7,6,5,0}; break;
+                default: sheet=frIdle; hold=0.78;
+                    seq=new int[]{0,0,0,1,2,3,3,3,2,1,0,0,4,0,0,0,5,6,7,7,7,6,5,0,0,8,9,10,11,11,10,9,8,0}; break;
             }
             img.spriteSheet = sheet;
-            double ft = (state==State.HAPPY||state==State.WAVE) ? e : t;
-            img.frameIdx = animate ? ((int)Math.floor(ft*fps)%16+16)%16 : 0;
+            img.frameIdx = animate ? seq[((int)Math.floor(e/hold)%seq.length+seq.length)%seq.length] : 0;
             rot=0; tx=0; ty=0; sx=1f; sy=1f; // 背景圆圈与画布不动，只有帧内形象动
         }
         img.invalidate();
@@ -704,7 +718,7 @@ public class XiaobaiView extends FrameLayout {
         workImg.liftL = workPose.liftL; workImg.liftR = workPose.liftR;
         workImg.legL = workPose.legL; workImg.legR = workPose.legR;
         workImg.typing = showWork ? (float) (0.65 + 0.35 * Math.sin(t * 2.3 + 1.0)) : 0f;
-        workImg.typingPhase = t * 10.5;
+        workImg.typingPhase = t * 5.8;
         workImg.invalidate();
         // 姿态平滑衔接：状态切换/小动作起落都不跳变；位移比旋转稍慢，带跟随感
         curRot = approach(curRot, rot, dt, 7);

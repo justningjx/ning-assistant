@@ -909,9 +909,9 @@ struct SettingsView: View {
                     }
                     SettingsCard(icon: "info.circle", title: "关于",
                                  desc: "版本与说明") {
-                        diagRow("版本", "0.7.54")
+                        diagRow("版本", "0.7.55")
                     }
-                    Text("小白 v0.7.54")
+                    Text("小白 v0.7.55")
                         .font(.caption).foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
                 }

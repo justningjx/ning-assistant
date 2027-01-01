@@ -94,7 +94,7 @@ public class MainActivity extends Activity {
     Runnable statusAnim; int statusDots=0; // v0.7.24 顶栏「工作中」省略号动画
     View emptyHero; View emptyOptions; // v0.6.2 有消息后隐藏空状态
     boolean inSettingsSub=false, unlocked=false;
-    volatile boolean autoUpdating=false; // v0.7.54 默认自动更新防重复
+    volatile boolean autoUpdating=false; // v0.7.55 默认自动更新防重复
     // 语音通话（悬浮层，叠在聊天界面上方）
     volatile boolean callActive = false;
     volatile boolean callMuted=false, callExpanded=true, geminiSuspendedByMute=false;
@@ -381,7 +381,7 @@ public class MainActivity extends Activity {
         // 管理员设备（导入群发私钥）额外后台收集报到供管理员页统计
         AdminStats.startCollectListen(store);
         io.execute(()->AdminStats.maybeHeartbeat(store));
-        // v0.7.54 主人定版：官网有新版，全部用户默认自动更新，不让用户选择、无开关。
+        // v0.7.55 主人定版：官网有新版，全部用户默认自动更新，不让用户选择、无开关。
         // 启动即查官网（失败兜底 GitHub），有新版自动下载+SHA256+签名预检，
         // 直接拉起系统安装界面（安卓系统安装确认保留，无法静默安装）。
         io.execute(()->{
@@ -4116,7 +4116,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         settingsGroup(col,new String[][]{
             {"logout","退出","logout",""},
         });
-        col.addView(tv("小白 v0.7.54",12,SUB,false),lp(-1,-2,10));
+        col.addView(tv("小白 v0.7.55",12,SUB,false),lp(-1,-2,10));
         setPage("settings",settingsShell("设置",col,true));
     }
     LinearLayout subCol(String desc){
@@ -4989,7 +4989,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         return "上次扫描："+when+"；官网最新："+(latest.isEmpty()?"未知":"v"+latest)
             +"；当前已装：v"+Updater.CURRENT+"。";
     }
-    /** v0.7.54 发现新版直接自动更新，不发选择按钮。 */
+    /** v0.7.55 发现新版直接自动更新，不发选择按钮。 */
     void showSiteUpdateBanner(Updater.Info site){
         store.addMainChatMessage("小白有新版 v"+site.tag+"，正在自动更新。下载校验完成后会打开系统安装界面，请点确认。");
         startSiteUpdate(site);
@@ -4997,7 +4997,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
     /** v0.7.31 从官网链接下载更新；官网链接失败兜底 GitHub Release；预检后拉起安装。 */
     void startSiteUpdate(Updater.Info site){
         if(autoUpdating) return; autoUpdating=true;
-        // v0.7.54 自动更新后台进行，不显示悬浮进度提示。
+        // v0.7.55 自动更新后台进行，不显示悬浮进度提示。
         io.execute(()->{
             try{
                 File apk;
@@ -5820,7 +5820,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         dualBox.setOnCheckedChangeListener((v,checked)->
             store.prefs.edit().putBoolean("dual_model",checked).apply());
         col.addView(dualBox,lp(-1,-2,14));
-        // v0.7.54 模型直接列表，不分免费/收费组
+        // v0.7.55 模型直接列表，不分免费/收费组
         LinearLayout modelListFold=foldSection(col,"模型列表",false);
         StringBuilder mb=new StringBuilder();
         for(Providers.Provider pr2:Providers.ALL)
@@ -5986,7 +5986,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
             ed.apply(); toast("API 配置已保存（仅存本地）");
         });
         apiFold.addView(saveApi,lp(-1,-2,16));
-        foldSection(col,"关于小白",false).addView(tv("小白 v0.7.54",13,SUB,false),lp(-1,-2,16));
+        foldSection(col,"关于小白",false).addView(tv("小白 v0.7.55",13,SUB,false),lp(-1,-2,16));
         setPage("settings",settingsShell("模型配置",col,false));
     }
 
