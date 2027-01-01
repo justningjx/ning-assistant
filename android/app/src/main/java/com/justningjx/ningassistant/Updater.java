@@ -24,7 +24,7 @@ import java.security.MessageDigest;
  * 本体升级走这个更新通道。
  */
 public class Updater {
-    public static final String CURRENT="0.7.53";
+    public static final String CURRENT="0.7.54";
     public static class Info{
         public String tag,notes,url,name; public long size; public boolean newer;
     }

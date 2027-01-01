@@ -197,6 +197,9 @@ public class XiaobaiView extends FrameLayout {
     }
 
     private static volatile Bitmap fullBmp, callBmp, workBmp, catBmp, catCallBmp, pangBmp, pangCallBmp, sheepBmp, sheepCallBmp;
+    // v0.7.54 真逐帧：4套16帧精灵图（待机眨眼/说话张嘴/挥手开心/思考工作），默认小胖逐帧播放，不再网格扭曲糊弄
+    private static volatile Bitmap frIdle, frTalk, frWave, frThink;
+    private static void ensureFrames(Context c){ synchronized(LOAD_LOCK){ if(frIdle==null)frIdle=load(c,"frames_idle.png"); if(frTalk==null)frTalk=load(c,"frames_talk.png"); if(frWave==null)frWave=load(c,"frames_wave.png"); if(frThink==null)frThink=load(c,"frames_think.png"); } }
     /** v0.7.36 双默认形象：小胖为默认，小白猫为第二默认，随时可切换。 */
     public static boolean isCatSkin(Context c){ return "cat".equals(skin(c)); }
     public static boolean isXiaopangSkin(Context c){ return "xiaopang".equals(skin(c)); }
@@ -299,7 +302,7 @@ public class XiaobaiView extends FrameLayout {
         final Context app = c.getApplicationContext();
         new Thread(new Runnable() { public void run() {
             for (String k : new String[]{"xiaopang","cat","sheep","xiaobai","dog","rabbit","robot"})
-                ensureSkinBitmaps(app, k);
+                ensureSkinBitmaps(app, k); ensureFrames(app);
             for (final XiaobaiView view : new java.util.ArrayList<>(LIVE_VIEWS))
                 view.post(new Runnable() { public void run() { view.applySkin(); } });
         } }, "xiaobai-skin-preload").start();
@@ -362,7 +365,7 @@ public class XiaobaiView extends FrameLayout {
         skinKind = target;
         catSkin = "cat".equals(skinKind) && catBmp != null;
         pangSkin = "xiaopang".equals(skinKind) && pangBmp != null;
-        img.catMode = catSkin; img.pangMode = pangSkin;
+        img.catMode = catSkin; img.pangMode = pangSkin; img.spriteMode = pangSkin; if(pangSkin) ensureFrames(getContext());
         img.setImageBitmap(skinBmp(circleAvatar));
         workImg.catMode = catSkin; workImg.pangMode = pangSkin;
         // 工作态同一形象：只有原小白用戴耳机抱电脑专图，其余形象用自身全身图打字动作
@@ -666,9 +669,25 @@ public class XiaobaiView extends FrameLayout {
         ty += (float)(pose.headNod * H * 0.008 - pose.hop * H * 0.035 * (state==State.HAPPY?Math.exp(-e*1.2):1));
         sy += pose.squash * 0.03f + pose.breath * 0.006f;
         sx -= pose.squash * 0.018f;
+        // 真逐帧播放：按状态选精灵图、按帧率切16帧；圆圈背景不动、整图不再摇晃扭曲
+        if (img.spriteMode) {
+            Bitmap sheet; double fps;
+            switch(state){
+                case TALKING: sheet=frTalk; fps=12; break;
+                case HAPPY: case WAVE: sheet=frWave; fps=12; break;
+                case THINKING: case WORKING: sheet=frThink; fps=8; break;
+                case SLEEPY: sheet=frIdle; fps=4; break;
+                case LISTENING: sheet=frIdle; fps=8; break;
+                default: sheet=frIdle; fps=8; break;
+            }
+            img.spriteSheet = sheet;
+            double ft = (state==State.HAPPY||state==State.WAVE) ? e : t;
+            img.frameIdx = animate ? ((int)Math.floor(ft*fps)%16+16)%16 : 0;
+            rot=0; tx=0; ty=0; sx=1f; sy=1f; // 背景圆圈与画布不动，只有帧内形象动
+        }
         img.invalidate();
         // 工作圆圈平滑进出：THINKING/WORKING 淡入工作态（同一形象），闲时淡出恢复全身无道具
-        boolean showWork = (state == State.THINKING || state == State.WORKING)
+        boolean showWork = !img.spriteMode && (state == State.THINKING || state == State.WORKING)
             && skinBmp(false) != null;
         workMix = approach(workMix, showWork ? 1f : 0f, dt, 5.5);
         if (workMix < 0.01f) workMix = showWork ? workMix : 0f;
@@ -725,7 +744,8 @@ public class XiaobaiView extends FrameLayout {
         float blink = 0, eyeCurve = 0, mouth = 0, lookX = 0, lookY = 0;
         float armL = 0, armR = 0, liftL = 0, liftR = 0, wave = 0, waveSwing = 0, legL = 0, legR = 0, headTilt = 0;
         float earL = 0, earR = 0, tail = 0, tailLift = 0; // v0.7.19 小猫耳/尾
-        boolean workingImg = false, catMode = false, pangMode = false; float typing = 0; double typingPhase = 0;
+        boolean workingImg = false, catMode = false, pangMode = false;
+        boolean spriteMode=false; Bitmap spriteSheet=null; int frameIdx=0; float typing = 0; double typingPhase = 0;
         private static final int COLS = 26, ROWS = 34;
         private final float[] verts = new float[(COLS + 1) * (ROWS + 1) * 2];
         private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.FILTER_BITMAP_FLAG);
@@ -742,6 +762,17 @@ public class XiaobaiView extends FrameLayout {
             return v * v * (3 - 2 * v);
         }
         @Override protected void onDraw(android.graphics.Canvas canvas) {
+            if (spriteMode && spriteSheet != null) { // 真逐帧：4x4精灵图切第frameIdx帧原样绘制
+                float vw=getWidth(), vh=getHeight();
+                int cw=spriteSheet.getWidth()/4, ch=spriteSheet.getHeight()/4;
+                int fx=(frameIdx%4)*cw, fy=(frameIdx/4)*ch;
+                float scale=Math.min(vw/cw, vh/ch)*1.06f;
+                float dw=cw*scale, dh=ch*scale;
+                android.graphics.Rect src=new android.graphics.Rect(fx,fy,fx+cw,fy+ch);
+                android.graphics.RectF dst=new android.graphics.RectF((vw-dw)/2f,(vh-dh)/2f,(vw+dw)/2f,(vh+dh)/2f);
+                canvas.drawBitmap(spriteSheet, src, dst, paint);
+                return;
+            }
             if (bmp == null) return;
             float vw = getWidth(), vh = getHeight();
             float bw = bmp.getWidth(), bh = bmp.getHeight();
