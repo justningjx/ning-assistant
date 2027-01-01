@@ -5666,9 +5666,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                     else requestPermissions(need.toArray(new String[0]),9);
                 });
                 brainInfo.addView(authB,lp(-1,-2,14));
-                final TextView brainStatus=tv(LocalModel.statusText(this),13,SUB,false);
-                card.addView(brainStatus,lp(-1,-2,10));
-                addLocalModelDownloads(card,brainStatus,null,null);
+                addLocalModelDownloads(card,null,null,null);
                 break; }
             case "help": {
                 title="帮助与支持"; col=subCol("");
@@ -5703,7 +5701,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
             final Button dl=btn((LocalModel.ready(this,sp)?"✓ 已就绪 ":"下载并启用 ")+sp.name,
                 LocalModel.ready(this,sp)?CARD:PRIMARY,LocalModel.ready(this,sp)?TEXT:ON_PRIMARY);
             dl.setOnClickListener(v->{
-                if(LocalModel.ready(this,sp)){ toast("已经下载好了，不用重复下载"); return; }
+                if(LocalModel.ready(this,sp)){ store.setModel("local",sp.id); store.prefs.edit().putString("local_model_id",sp.id).apply(); if(after!=null) after.run(); toast("已启用 "+sp.name); return; }
                 Runnable go=()->{ dl.setEnabled(false);
                     io.execute(()->{
                         String r=LocalModel.download(this,sp,(pct,msg)->
@@ -5726,21 +5724,6 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
                 } else go.run();
             });
             col.addView(dl,lp(-1,-2,10));
-            Button use=btn("启用 "+sp.name+" 聊天",CARD,TEXT);
-            use.setOnClickListener(v->{
-                if(!LocalModel.ready(this,sp)){ toast("还没下载，先点上面的下载"); return; }
-                store.setModel("local",sp.id);
-                store.prefs.edit().putString("local_model_id",sp.id).apply();
-                if(after!=null) after.run();
-                toast("已切换到本机模型，离线可用"); });
-            col.addView(use,lp(-1,-2,10));
-            Button del=btn("删除 "+sp.name,CARD,TEXT);
-            del.setOnClickListener(v->confirm("删除本机模型？",sp.name+" 删掉后想用要重新下载。",()->{
-                String r=LocalModel.delete(this,sp);
-                dl.setText("下载并启用 "+sp.name);
-                if(status!=null) status.setText(LocalModel.statusText(this));
-                toast(r); }));
-            col.addView(del,lp(-1,-2,10));
         }
     }
 
@@ -5959,9 +5942,7 @@ setWorkStatus(null); // v0.7.50 任务结束清除工作中（旧版把来源说
         });
         localFold.addView(ollamaFetch,lp(-1,-2,12));
         localFold.addView(tv("手机本机模型",16,TEXT,true),lp(-1,-2,20));
-        final TextView localStatus=tv(LocalModel.statusText(this),13,SUB,false);
-        localFold.addView(localStatus,lp(-1,-2,10));
-        addLocalModelDownloads(localFold,localStatus,r->testResult.setText(r),refreshCurrent);
+        addLocalModelDownloads(localFold,null,r->testResult.setText(r),refreshCurrent);
         Button tryLocal=btn("试聊一句（本机模型）",PRIMARY,ON_PRIMARY);
         tryLocal.setOnClickListener(v->{ tryLocal.setEnabled(false); tryLocal.setText("本机模型思考中…");
             io.execute(()->{

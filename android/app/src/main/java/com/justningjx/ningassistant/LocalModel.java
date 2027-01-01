@@ -25,20 +25,20 @@ public class LocalModel {
         }
     }
     public static final Spec[] SPECS = {
-        new Spec("qwen2.5-1.5b","Qwen2.5-1.5B-Instruct（主推，更聪明）",
+        new Spec("qwen2.5-1.5b","Qwen2.5-1.5B-Instruct",
             "qwen2.5-1.5b-instruct-q4_k_m.gguf",1117320736L,
             "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
             "约1.12GB，下载后离线运行；手机上大约每秒出几个到十几个字",
             "https://modelscope.cn/models/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/master/qwen2.5-1.5b-instruct-q4_k_m.gguf",
             "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf"),
-        new Spec("qwen2.5-0.5b","Qwen2.5-0.5B-Instruct（轻量备选，更快省空间）",
+        new Spec("qwen2.5-0.5b","Qwen2.5-0.5B-Instruct",
             "qwen2.5-0.5b-instruct-q4_k_m.gguf",491400032L,
             "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
             "约0.49GB，老手机/空间紧张选它；更笨一点但快",
             "https://modelscope.cn/models/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/master/qwen2.5-0.5b-instruct-q4_k_m.gguf",
             "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"),
         // v0.7.30 主人指令：更好用大一点的可选模型，用户自己决定下不下
-        new Spec("qwen2.5-3b","Qwen2.5-3B-Instruct（大模型可选，更聪明）",
+        new Spec("qwen2.5-3b","Qwen2.5-3B-Instruct",
             "qwen2.5-3b-instruct-q4_k_m.gguf",2104932768L,
             "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d",
             "约2.1GB，比1.5B更聪明、工具调用更稳，但更慢（大约每秒几个字）；建议手机内存6GB以上，低内存可能卡顿",
