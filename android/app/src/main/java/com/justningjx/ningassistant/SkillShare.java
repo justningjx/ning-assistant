@@ -219,13 +219,13 @@ public class SkillShare {
                     content="---\nname: "+s.name+"\ndescription: "+s.desc+"\n---\n# "+s.name+"\n"+s.desc;
                 else if(s.body.trim().startsWith("---")) content=s.body;
                 else content="---\nname: "+s.name+"\ndescription: "+s.desc+"\n---\n"+s.body;
-                ClawHub.importSkill(store,content,"friend",true,of.fromLabel);
+                ClawHub.importSkill(store,content,"friend",false,of.fromLabel); // v0.7.58 导入默认不启用
                 n++;
             }
             remove(store,OFFERS,id);
-            store.addAudit("批准技能分享","导入 "+of.fromLabel+" 分享的 "+n+" 个技能","已启用，可停用删除");
-            return "已导入并启用 "+n+" 个技能（来自好友 "+of.fromLabel+"）。"
-                +"在「更新与自我进化」技能清单里可逐个停用或删除。";
+            store.addAudit("批准技能分享","导入 "+of.fromLabel+" 分享的 "+n+" 个技能","默认未启用，逐个确认再开");
+            return "已导入 "+n+" 个技能（来自好友 "+of.fromLabel+"），默认未启用。"
+                +"在「更新与自我进化」技能清单里逐个确认后再启用，也可删除。";
         }
         return "这份技能分享不在待批准区了（可能已处理）。";
     }
