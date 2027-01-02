@@ -29,11 +29,10 @@ public class RoutineReceiver extends BroadcastReceiver {
             new Thread(new Runnable(){ public void run(){
                 try{
                     String text = BriefingReceiver.generate(ctx);
-                    store.addFeed("", routine.title, text);
-                    ReminderReceiver.notify(ctx, routine.title,
-                        text.length()>120?text.substring(0,120)+"…":text);
+                    ReminderReceiver.remind(ctx, routine.title,
+                        text.length()>120?text.substring(0,120)+"…":text, routine.title+"\n"+text);
                 }catch(Exception e){
-                    ReminderReceiver.notify(ctx, routine.title, "简报生成失败，打开小白可手动生成。");
+                    ReminderReceiver.remind(ctx, routine.title, "这次简报没生成出来，打开小白跟我说一声，我再给你生成。");
                 }finally{ pending.finish(); }
             }}).start();
         } else if("checklist".equals(routine.action)){
@@ -42,11 +41,9 @@ public class RoutineReceiver extends BroadcastReceiver {
                 open++; if(sb.length()<200) sb.append("\n· ").append(t.title);
             }
             String body = open==0 ? "任务清单是空的，今天轻松。" : "还有 "+open+" 件没做完："+sb;
-            store.addFeed("", routine.title, body);
-            ReminderReceiver.notify(ctx, routine.title, body);
+            ReminderReceiver.remind(ctx, routine.title, body);
         } else {
-            store.addFeed("", routine.title, "例行提醒到点啦。");
-            ReminderReceiver.notify(ctx, routine.title, "例行提醒到点啦。");
+            ReminderReceiver.remind(ctx, routine.title, "例行提醒到点啦。");
         }
     }
 
