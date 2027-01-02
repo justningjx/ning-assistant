@@ -7,6 +7,13 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.*;
+import android.util.Base64;
+import javax.crypto.Cipher;
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.PBEKeySpec;
+import javax.crypto.spec.SecretKeySpec;
+import java.security.SecureRandom;
 
 /**
  * v0.7.29 备份/恢复：覆盖安装失败需卸载时，模型 Key、记忆、身份私钥不能丢。
@@ -45,14 +52,63 @@ public class Backup {
             prefs.put(e.getKey(),item);
         }
         root.put("prefs",prefs);
+        return writeBackup(ctx,root.toString(2),null);
+    }
+    static File writeBackup(Context ctx,String plain,String password) throws Exception {
         File dir=new File(ctx.getFilesDir(),"files"); dir.mkdirs();
         String name="xiaobai-backup-"
             +new SimpleDateFormat("yyyyMMdd-HHmm",Locale.CHINA).format(new Date())+".json";
         File out=new File(dir,name);
+        String content=(password==null||password.isEmpty())?plain:encrypt(plain,password);
         try(OutputStream os=new FileOutputStream(out)){
-            os.write(root.toString(2).getBytes(StandardCharsets.UTF_8));
+            os.write(content.getBytes(StandardCharsets.UTF_8));
         }
         return out;
+    }
+    /** v0.7.58 备份加密导出：AES-256-GCM + PBKDF2，密码只在用户手里。 */
+    public static File exportEncrypted(Context ctx,Store store,String password) throws Exception {
+        // 先生成明文再加密写出（复用 exportFile 的收集逻辑，临时明文文件随即删除）
+        File plain=exportFile(ctx,store);
+        String text=new String(java.nio.file.Files.readAllBytes(plain.toPath()),StandardCharsets.UTF_8);
+        plain.delete();
+        return writeBackup(ctx,text,password);
+    }
+    static javax.crypto.SecretKey key(String password,byte[] salt) throws Exception {
+        PBEKeySpec spec=new PBEKeySpec(password.toCharArray(),salt,120000,256);
+        byte[] k=SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
+        return new SecretKeySpec(k,"AES");
+    }
+    static String encrypt(String plain,String password) throws Exception {
+        byte[] salt=new byte[16],iv=new byte[12];
+        SecureRandom r=new SecureRandom(); r.nextBytes(salt); r.nextBytes(iv);
+        Cipher c=Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(Cipher.ENCRYPT_MODE,key(password,salt),new GCMParameterSpec(128,iv));
+        byte[] ct=c.doFinal(plain.getBytes(StandardCharsets.UTF_8));
+        JSONObject o=new JSONObject();
+        o.put("xiaobai_backup_encrypted",1); o.put("version",Updater.CURRENT);
+        o.put("kdf","PBKDF2WithHmacSHA256/120000"); o.put("cipher","AES-256-GCM");
+        o.put("salt",Base64.encodeToString(salt,Base64.NO_WRAP));
+        o.put("iv",Base64.encodeToString(iv,Base64.NO_WRAP));
+        o.put("data",Base64.encodeToString(ct,Base64.NO_WRAP));
+        o.put("note","加密备份，导入时输入导出时设的密码；密码丢了谁也解不开");
+        return o.toString(2);
+    }
+    public static boolean isEncrypted(String text){
+        try{ return new JSONObject(text.trim()).optInt("xiaobai_backup_encrypted",0)==1; }
+        catch(Exception e){ return false; }
+    }
+    /** 加密备份解密成明文 JSON；非加密原样返回。密码错抛异常明说。 */
+    public static String decryptIfNeeded(String text,String password) throws Exception {
+        if(!isEncrypted(text)) return text;
+        if(password==null||password.isEmpty()) throw new Exception("这是加密备份，先在备份密码框输入导出时设的密码。");
+        JSONObject o=new JSONObject(text.trim());
+        byte[] salt=Base64.decode(o.getString("salt"),Base64.DEFAULT);
+        byte[] iv=Base64.decode(o.getString("iv"),Base64.DEFAULT);
+        byte[] ct=Base64.decode(o.getString("data"),Base64.DEFAULT);
+        Cipher c=Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(Cipher.DECRYPT_MODE,key(password,salt),new GCMParameterSpec(128,iv));
+        try{ return new String(c.doFinal(ct),StandardCharsets.UTF_8); }
+        catch(Exception e){ throw new Exception("备份密码不对，解不开。"); }
     }
     /** 这份备份是不是别人的：owner_pub 与本机身份不同，或旧备份的 identity_seed 与本机不同。 */
     public static boolean isForeign(Store store,String text){
