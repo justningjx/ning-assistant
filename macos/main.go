@@ -26,7 +26,7 @@ import (
 	"unicode"
 )
 
-const version = "0.7.55"
+const version = "0.7.57"
 const defaultModel = "Qwen/Qwen2.5-7B-Instruct"
 
 //go:embed assets/xiaopang-ui.png
