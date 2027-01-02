@@ -79,8 +79,8 @@ public class Birthdays {
         store.prefs.edit().putString("birthday_checked",todayKey).apply();
         int m=now.get(Calendar.MONTH)+1, d=now.get(Calendar.DAY_OF_MONTH);
         if(store.prefs.getInt("my_birthday_m",0)==m && store.prefs.getInt("my_birthday_d",0)==d)
-            ReminderReceiver.notify(ctx,"大哥生日快乐！",
-                "今天是大哥的生日，小白祝你身体健康、心想事成、越来越顺！");
+            ReminderReceiver.remind(ctx,"主人，生日快乐！",
+                "今天是主人的生日，小白祝你身体健康、心想事成、越来越顺！");
         Calendar tmr=(Calendar)now.clone(); tmr.add(Calendar.DAY_OF_YEAR,1);
         int tm=tmr.get(Calendar.MONTH)+1, td=tmr.get(Calendar.DAY_OF_MONTH);
         List<String> names=new ArrayList<>();
@@ -91,8 +91,8 @@ public class Birthdays {
         List<String> uniq=new ArrayList<>();
         for(String n:names) if(!uniq.contains(n)) uniq.add(n);
         if(!uniq.isEmpty())
-            ReminderReceiver.notify(ctx,"明天有人过生日",
-                "大哥，明天是"+String.join("、",uniq)+"的生日，记得提前准备祝福或礼物哦。");
+            ReminderReceiver.remind(ctx,"明天有人过生日",
+                "主人，明天是"+String.join("、",uniq)+"的生日，记得提前准备祝福或礼物哦。");
     }
 
     static List<String> fromContacts(Context ctx,int month,int day){
