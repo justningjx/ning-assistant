@@ -207,7 +207,7 @@ public class XiaobaiView extends FrameLayout {
     private static volatile Bitmap frIdleLav, frTalkLav, frWaveLav, frThinkWorkLav, frThinkLav, frWorkLav;
     private static void ensureFrames(Context c){ ensureFrames(c,"lavender".equals(skin(c))); }
     private static void ensureFrames(Context c,boolean lav){ synchronized(LOAD_LOCK){
-        if(lav){ if(frIdleLav==null)frIdleLav=load(c,"frames_idle_lavender.png"); if(frTalkLav==null)frTalkLav=load(c,"frames_talk_lavender.png"); if(frWaveLav==null)frWaveLav=load(c,"frames_wave_lavender.png"); if(frThinkWorkLav==null)frThinkWorkLav=load(c,"frames_think_work_lavender.png"); if(frThinkLav==null)frThinkLav=load(c,"frames_think_lavender.png"); if(frWorkLav==null)frWorkLav=load(c,"frames_work_lavender.png"); }
+        if(lav){ if(frIdleLav==null)frIdleLav=load(c,"frames_idle_lavender.webp"); if(frTalkLav==null)frTalkLav=load(c,"frames_talk_lavender.webp"); if(frWaveLav==null)frWaveLav=load(c,"frames_wave_lavender.webp"); if(frThinkWorkLav==null)frThinkWorkLav=load(c,"frames_think_lavender.webp"); if(frThinkLav==null)frThinkLav=load(c,"frames_think_lavender.webp"); if(frWorkLav==null)frWorkLav=load(c,"frames_work_lavender.webp"); }
         else { if(frIdle==null)frIdle=load(c,"frames_idle.png"); if(frTalk==null)frTalk=load(c,"frames_talk.png"); if(frWave==null)frWave=load(c,"frames_wave.png"); if(frThink==null)frThink=load(c,"frames_think.png"); if(frWork==null)frWork=load(c,"frames_work.png"); } } }
     /** v0.7.58 起淡紫为默认形象，纯白小胖/小白猫为可选项，随时可切换。 */
     public static boolean isCatSkin(Context c){ return "cat".equals(skin(c)); }
@@ -357,7 +357,7 @@ public class XiaobaiView extends FrameLayout {
         "嘿嘿，我在呢", "戳我干嘛呀", "今天也要加油哦", "有什么事交给我？",
         "我胖乎乎的，很可靠", "想我了吗？", "陪你聊天最开心了", "点子、目标、简报，都交给我"};
     private final Runnable tick = new Runnable() {
-        public void run() { step(); handler.postDelayed(this, 33); }
+        public void run() { step(); handler.postDelayed(this, 16); } // v0.7.64 60fps
     };
 
     private boolean catSkin = false, pangSkin = true;
