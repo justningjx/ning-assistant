@@ -135,7 +135,7 @@ public class XiaobaiView extends FrameLayout {
     /** 按状态循环时刻采样姿态：定位关键帧区间，smootherstep 平滑插值。 */
     static Pose samplePose(State st,double timeSec){
         Keyframe[] f=framesFor(st);
-        // v0.7.55 与 Muse 同节奏：所有状态放慢舒缓，怡然自得不着急
+        // v0.7.57 与 Muse 同节奏：所有状态放慢舒缓，怡然自得不着急
         double pace=st==State.IDLE?0.5:st==State.LISTENING?0.62:st==State.TALKING?0.68:
             st==State.THINKING?0.58:st==State.WORKING?0.55:st==State.HAPPY?0.62:
             st==State.WAVE?0.6:0.72;
@@ -201,31 +201,40 @@ public class XiaobaiView extends FrameLayout {
         return v;
     }
 
-    private static volatile Bitmap fullBmp, callBmp, workBmp, catBmp, catCallBmp, pangBmp, pangCallBmp, sheepBmp, sheepCallBmp;
-    // v0.7.55 真逐帧：4套16帧精灵图（待机眨眼/说话张嘴/挥手开心/思考工作），默认小胖逐帧播放，不再网格扭曲糊弄
+    private static volatile Bitmap fullBmp, callBmp, workBmp, catBmp, catCallBmp, pangBmp, pangCallBmp, sheepBmp, sheepCallBmp, lavBmp, lavCallBmp;
+    // v0.7.57 真逐帧：4套16帧精灵图（待机眨眼/说话张嘴/挥手开心/思考工作），默认淡紫逐帧播放，不再网格扭曲糊弄
     private static volatile Bitmap frIdle, frTalk, frWave, frThink, frWork;
-    private static void ensureFrames(Context c){ synchronized(LOAD_LOCK){ if(frIdle==null)frIdle=load(c,"frames_idle.png"); if(frTalk==null)frTalk=load(c,"frames_talk.png"); if(frWave==null)frWave=load(c,"frames_wave.png"); if(frThink==null)frThink=load(c,"frames_think.png"); if(frWork==null)frWork=load(c,"frames_work.png"); } }
-    /** v0.7.36 双默认形象：小胖为默认，小白猫为第二默认，随时可切换。 */
+    private static volatile Bitmap frIdleLav, frTalkLav, frWaveLav, frThinkWorkLav, frThinkLav, frWorkLav;
+    private static void ensureFrames(Context c){ ensureFrames(c,"lavender".equals(skin(c))); }
+    private static void ensureFrames(Context c,boolean lav){ synchronized(LOAD_LOCK){
+        if(lav){ if(frIdleLav==null)frIdleLav=load(c,"frames_idle_lavender.png"); if(frTalkLav==null)frTalkLav=load(c,"frames_talk_lavender.png"); if(frWaveLav==null)frWaveLav=load(c,"frames_wave_lavender.png"); if(frThinkWorkLav==null)frThinkWorkLav=load(c,"frames_think_work_lavender.png"); if(frThinkLav==null)frThinkLav=load(c,"frames_think_lavender.png"); if(frWorkLav==null)frWorkLav=load(c,"frames_work_lavender.png"); }
+        else { if(frIdle==null)frIdle=load(c,"frames_idle.png"); if(frTalk==null)frTalk=load(c,"frames_talk.png"); if(frWave==null)frWave=load(c,"frames_wave.png"); if(frThink==null)frThink=load(c,"frames_think.png"); if(frWork==null)frWork=load(c,"frames_work.png"); } } }
+    /** v0.7.58 起淡紫为默认形象，纯白小胖/小白猫为可选项，随时可切换。 */
     public static boolean isCatSkin(Context c){ return "cat".equals(skin(c)); }
     public static boolean isXiaopangSkin(Context c){ return "xiaopang".equals(skin(c)); }
     public static void setCatSkin(Context c,boolean cat){ setSkin(c,cat?"cat":"xiaobai"); }
     /**
-     * 形象：xiaopang小胖(默认)/cat小白猫(第二默认)/xiaobai原小白/dog小狗/rabbit兔子/robot机器人，
+     * 形象：lavender淡紫(默认)/xiaopang小胖/cat小白猫/sheep小羊/xiaobai原小白/dog小狗/rabbit兔子/robot机器人，
      * 动作系统通用、圆圈背景不动。
      * 升级迁移：此前明确选过形象的用户 prefs 里有 mascot_skin，尊重其选择不改；
-     * 从未选过的（旧版默认小猫只是隐含默认、从未写入 prefs）与新装用户一样默认小胖。
+     * 从未选过的与新装用户一样默认淡紫（v0.7.58 一次性迁移）。
      */
     public static String skin(Context c){
         android.content.SharedPreferences p=c.getSharedPreferences("ning",Context.MODE_PRIVATE);
-        if(!p.contains("mascot_skin")) return "xiaopang";
-        String v=p.getString("mascot_skin","xiaopang");
-        if("xiaopang".equals(v)||"cat".equals(v)||"xiaobai".equals(v)
+        // v0.7.58 按 Yun 意见：淡紫为默认形象（Yun 原素材），纯白小胖降为可选项；只迁移一次，之后尊重用户选择
+        if(!p.getBoolean("lavender_default_v58",false)){
+            p.edit().putBoolean("lavender_default_v58",true).putString("mascot_skin","lavender").apply();
+            return "lavender";
+        }
+        String v=p.getString("mascot_skin","lavender");
+        if("lavender".equals(v)||"xiaopang".equals(v)||"cat".equals(v)||"xiaobai".equals(v)
             ||"dog".equals(v)||"rabbit".equals(v)||"robot".equals(v)||"sheep".equals(v)) return v;
-        return "xiaopang";
+        return "lavender";
     }
     /** 归一化形象名（中文口语/英文键都认）；注意「小白猫」含「小白」，必须先判猫再判原小白。 */
     public static String normalizeSkin(String skin){
         String v=skin==null?"":skin.trim().toLowerCase(java.util.Locale.ROOT);
+        if(v.contains("淡紫")||v.contains("lavender")||v.contains("紫")) return "lavender";
         if(v.contains("小胖")||v.contains("xiaopang")||v.equals("pang")) return "xiaopang";
         if(v.contains("猫")||v.equals("cat")) return "cat";
         if(v.contains("羊")||v.equals("sheep")) return "sheep";
@@ -233,7 +242,7 @@ public class XiaobaiView extends FrameLayout {
         if(v.contains("兔")||v.equals("rabbit")) return "rabbit";
         if(v.contains("机器人")||v.equals("robot")) return "robot";
         if(v.contains("小白")||v.equals("xiaobai")) return "xiaobai";
-        return "xiaopang";
+        return "lavender";
     }
     // 所有活着的形象视图（顶栏/通话大圆/侧边栏/设置预览等），切换时同步刷新、即时生效
     private static final java.util.Set<XiaobaiView> LIVE_VIEWS=
@@ -253,7 +262,8 @@ public class XiaobaiView extends FrameLayout {
         if("rabbit".equals(v)) return "兔子形象";
         if("robot".equals(v)) return "机器人形象";
         if("xiaobai".equals(v)) return "原小白形象";
-        return "小胖形象";
+        if("xiaopang".equals(v)) return "小胖形象";
+        return "淡紫小白形象";
     }
     private static final java.util.Map<String,Bitmap> drawnSkins=new java.util.HashMap<>();
     static Bitmap drawnSkin(String kind){
@@ -286,13 +296,17 @@ public class XiaobaiView extends FrameLayout {
                 if (sheepCallBmp == null) sheepCallBmp = load(c, "xiaosheep_call.png");
             } else if ("dog".equals(kind) || "rabbit".equals(kind) || "robot".equals(kind)) {
                 drawnSkin(kind);
-            } else { // xiaopang 默认
+            } else if ("lavender".equals(kind)) {
+                if (lavBmp == null) lavBmp = load(c, "xiaolavender.png");
+                if (lavCallBmp == null) lavCallBmp = load(c, "xiaolavender_call.png");
+            } else { // xiaopang 纯白可选
                 if (pangBmp == null) pangBmp = load(c, "xiaopang.png");
                 if (pangCallBmp == null) pangCallBmp = load(c, "xiaopang_call.png");
             }
         }
     }
     private static boolean skinReady(String kind) {
+        if ("lavender".equals(kind)) return lavBmp != null;
         if ("cat".equals(kind)) return catBmp != null;
         if ("sheep".equals(kind)) return sheepBmp != null;
         if ("xiaobai".equals(kind)) return fullBmp != null;
@@ -306,8 +320,8 @@ public class XiaobaiView extends FrameLayout {
         preloadStarted = true;
         final Context app = c.getApplicationContext();
         new Thread(new Runnable() { public void run() {
-            for (String k : new String[]{"xiaopang","cat","sheep","xiaobai","dog","rabbit","robot"})
-                ensureSkinBitmaps(app, k); ensureFrames(app);
+            for (String k : new String[]{"lavender","xiaopang","cat","sheep","xiaobai","dog","rabbit","robot"})
+                ensureSkinBitmaps(app, k); ensureFrames(app,true); ensureFrames(app,false);
             for (final XiaobaiView view : new java.util.ArrayList<>(LIVE_VIEWS))
                 view.post(new Runnable() { public void run() { view.applySkin(); } });
         } }, "xiaobai-skin-preload").start();
@@ -347,7 +361,7 @@ public class XiaobaiView extends FrameLayout {
     };
 
     private boolean catSkin = false, pangSkin = true;
-    private String skinKind = "xiaopang";
+    private String skinKind = "lavender";
     private Bitmap skinBmp(boolean circle){
         if("dog".equals(skinKind)||"rabbit".equals(skinKind)||"robot".equals(skinKind))
             return drawnSkin(skinKind);
@@ -356,7 +370,9 @@ public class XiaobaiView extends FrameLayout {
         if("cat".equals(skinKind))
             return circle&&catCallBmp!=null?catCallBmp:(catBmp!=null?catBmp:fullBmp);
         if("xiaobai".equals(skinKind)) return circle?callBmp:fullBmp;
-        // 小胖（默认）；图缺失时兜底原小白，不白屏
+        if("lavender".equals(skinKind))
+            return circle&&lavCallBmp!=null?lavCallBmp:(lavBmp!=null?lavBmp:fullBmp);
+        // 小胖纯白（可选）；图缺失时兜底原小白，不白屏
         return circle&&pangCallBmp!=null?pangCallBmp:(pangBmp!=null?pangBmp:fullBmp);
     }
     /** 按当前保存的形象刷新本视图（顶栏/通话/侧边栏/预览同步切换，即时生效）。 */
@@ -370,7 +386,9 @@ public class XiaobaiView extends FrameLayout {
         skinKind = target;
         catSkin = "cat".equals(skinKind) && catBmp != null;
         pangSkin = "xiaopang".equals(skinKind) && pangBmp != null;
-        img.catMode = catSkin; img.pangMode = pangSkin; img.spriteMode = pangSkin; if(pangSkin) ensureFrames(getContext());
+        img.catMode = catSkin; img.pangMode = pangSkin || "lavender".equals(skinKind);
+        img.spriteMode = pangSkin || "lavender".equals(skinKind);
+        if(img.spriteMode) ensureFrames(getContext(),"lavender".equals(skinKind));
         img.setImageBitmap(skinBmp(circleAvatar));
         workImg.catMode = catSkin; workImg.pangMode = pangSkin;
         // 工作态同一形象：只有原小白用戴耳机抱电脑专图，其余形象用自身全身图打字动作
@@ -409,7 +427,7 @@ public class XiaobaiView extends FrameLayout {
         badge.setTextSize(14); badge.setTextColor(0xFF8A8A8E);
         badge.setVisibility(GONE);
         LayoutParams bp = new LayoutParams(-2, -2);
-        bp.gravity = Gravity.TOP | Gravity.END; bp.rightMargin = dp(6); bp.topMargin = dp(2);
+        bp.gravity = Gravity.TOP | Gravity.END; bp.rightMargin = dp(20); bp.topMargin = dp(16); // 大圆裁切内不被切掉
         addView(badge, bp);
         setOnTouchListener(new OnTouchListener() {
             float downX, downY, viewX, viewY; long downAt; boolean moved;
@@ -676,27 +694,66 @@ public class XiaobaiView extends FrameLayout {
         sx -= pose.squash * 0.018f;
         // 真逐帧播放：按状态选精灵图、按帧率切16帧；圆圈背景不动、整图不再摇晃扭曲
         if (img.spriteMode) {
-            // v0.7.55 所有状态与 Muse 一致：待机怡然久停、聆听侧头、思考托腮、工作在电脑上从容打字、
+            // v0.7.57 所有状态与 Muse 一致：待机怡然久停、聆听侧头、思考托腮、工作在电脑上从容打字、
             // 说话嘴型舒缓、开心挥手不急、困倦慢眨。序列含停顿帧与往返，不再等速轮播显得着急。
             Bitmap sheet; int[] seq; double hold;
+            // v0.7.57 流畅版：帧间隔缩短+帧间交叉淡化+连续微动，怡然但不卡顿呆板（旧版0.78秒一帧=幻灯片）
+            boolean lav="lavender".equals(skinKind);
             switch(state){
-                case TALKING: sheet=frTalk; hold=0.30;
+                case TALKING: sheet=lav?frTalkLav:frTalk; hold=0.20-0.11*Math.min(1f,voiceLevel); // 嘴型跟音量：声音越大帧越快、张合越明显
                     seq=new int[]{0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,14,12,10,8,6,4,2}; break;
-                case HAPPY: case WAVE: sheet=frWave; hold=0.34;
+                case HAPPY: case WAVE: sheet=lav?frWaveLav:frWave; hold=0.20;
                     seq=new int[]{0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,14,12,10,8,6,4,2,0}; break;
-                case THINKING: sheet=frThink; hold=0.72;
-                    seq=new int[]{0,0,1,2,3,3,4,5,6,7,7,8,9,10,11,11,10,9,14,14,15,0}; break;
-                case WORKING: sheet=frWork; hold=0.36;
+                case THINKING: sheet=lav?(frThinkLav!=null?frThinkLav:frThinkWorkLav):frThink; hold=0.30; // 工作状态与 Muse 一致：戴白色毛绒耳机在电脑前打字（思考同属工作中）
                     seq=new int[]{0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,14,13,12,11,10,9,8,7,6,5,4,3,2,1}; break;
-                case SLEEPY: sheet=frIdle; hold=0.95;
-                    seq=new int[]{12,12,12,13,14,15,15,15,14,13,12,12}; break;
-                case LISTENING: sheet=frIdle; hold=0.68;
-                    seq=new int[]{0,0,1,2,3,3,2,1,0,0,4,0,0,5,6,7,7,6,5,0}; break;
-                default: sheet=frIdle; hold=0.78;
-                    seq=new int[]{0,0,0,1,2,3,3,3,2,1,0,0,4,0,0,0,5,6,7,7,7,6,5,0,0,8,9,10,11,11,10,9,8,0}; break;
+                case WORKING: sheet=lav?(frWorkLav!=null?frWorkLav:frThinkWorkLav):frWork; hold=0.22;
+                    seq=new int[]{0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,14,13,12,11,10,9,8,7,6,5,4,3,2,1}; break;
+                case SLEEPY: sheet=lav?frIdleLav:frIdle; hold=0.60;
+                    seq=new int[]{12,12,13,14,15,15,14,13,12,12}; break;
+                case LISTENING: sheet=lav?frIdleLav:frIdle; hold=0.38;
+                    seq=new int[]{0,1,2,3,3,2,1,0,4,0,5,6,7,7,6,5,0}; break;
+                default: sheet=lav?frIdleLav:frIdle; hold=0.42;
+                    seq=new int[]{0,0,1,2,3,3,2,1,0,0,4,0,5,6,7,7,6,5,0,8,9,10,11,11,10,9,8,0}; break;
             }
             img.spriteSheet = sheet;
-            img.frameIdx = animate ? seq[((int)Math.floor(e/hold)%seq.length+seq.length)%seq.length] : 0;
+            img.headphones = false; // 耳机烘焙在精灵图里，不再外画
+            if (animate) {
+                double pos=e/hold; long idx=(long)Math.floor(pos); double frac=pos-idx;
+                int cur=(int)((idx%seq.length+seq.length)%seq.length);
+                img.frameIdx=seq[cur]; img.frameIdxNext=seq[(cur+1)%seq.length];
+                // 后45%时间平滑淡入下一帧（smoothstep），动作连成一片
+                double bp=Math.max(0,Math.min(1,(frac-0.55)/0.45));
+                img.frameBlend=(float)(bp*bp*(3-2*bp));
+            } else { img.frameIdx=0; img.frameIdxNext=0; img.frameBlend=0f; }
+            // 连续微动：呼吸起伏+轻晃+点头，帧与帧之间也不静止呆板
+            double mt=t;
+            switch(state){
+                case WORKING: case THINKING: // 从容打字：轻点头+呼吸
+                    img.microRot=(float)(Math.sin(mt*1.9)*0.35);
+                    img.microTy=(float)(Math.sin(mt*3.8)*H*0.0022+Math.sin(mt*1.57)*H*0.002);
+                    img.microTx=0f; img.microScale=1f+(float)(Math.sin(mt*1.57)*0.004); break;
+                case TALKING:
+                    img.microRot=(float)(Math.sin(mt*2.2)*0.55);
+                    img.microTy=(float)(Math.abs(Math.sin(mt*4.4))*H*0.003);
+                    img.microTx=(float)(Math.sin(mt*1.1)*W*0.002); img.microScale=1f+(float)(Math.sin(mt*2.2)*0.005); break;
+                case HAPPY: case WAVE:
+                    img.microRot=(float)(Math.sin(mt*2.6)*0.8);
+                    img.microTy=(float)(-Math.abs(Math.sin(mt*3.4))*H*0.006);
+                    img.microTx=0f; img.microScale=1f+(float)(Math.sin(mt*3.4)*0.006); break;
+                case LISTENING: // 侧头聆听，微微跟随
+                    img.microRot=1.1f+(float)(Math.sin(mt*1.3)*0.45);
+                    img.microTy=(float)(Math.sin(mt*1.57)*H*0.0025);
+                    img.microTx=0f; img.microScale=1f+(float)(Math.sin(mt*1.57)*0.004); break;
+                case SLEEPY:
+                    img.microRot=1.6f+(float)(Math.sin(mt*0.8)*0.7);
+                    img.microTy=(float)(Math.pow(Math.max(0,Math.sin(mt*0.8)),2)*H*0.004);
+                    img.microTx=0f; img.microScale=1f+(float)(Math.sin(mt*1.05)*0.005); break;
+                default: // IDLE 怡然自得：慢呼吸、轻晃、偶尔重心转移
+                    img.microRot=(float)(Math.sin(mt*0.85)*0.55);
+                    img.microTy=(float)(Math.sin(mt*1.57)*H*0.003);
+                    img.microTx=(float)(Math.sin(mt*0.42)*W*0.003);
+                    img.microScale=1f+(float)(Math.sin(mt*1.57)*0.006); break;
+            }
             rot=0; tx=0; ty=0; sx=1f; sy=1f; // 背景圆圈与画布不动，只有帧内形象动
         }
         img.invalidate();
@@ -759,7 +816,8 @@ public class XiaobaiView extends FrameLayout {
         float armL = 0, armR = 0, liftL = 0, liftR = 0, wave = 0, waveSwing = 0, legL = 0, legR = 0, headTilt = 0;
         float earL = 0, earR = 0, tail = 0, tailLift = 0; // v0.7.19 小猫耳/尾
         boolean workingImg = false, catMode = false, pangMode = false;
-        boolean spriteMode=false; Bitmap spriteSheet=null; int frameIdx=0; float typing = 0; double typingPhase = 0;
+        boolean spriteMode=false; Bitmap spriteSheet=null; int frameIdx=0; int frameIdxNext=0; float frameBlend=0f;
+        float microRot=0f, microTx=0f, microTy=0f, microScale=1f; boolean headphones=false; float typing = 0; double typingPhase = 0;
         private static final int COLS = 26, ROWS = 34;
         private final float[] verts = new float[(COLS + 1) * (ROWS + 1) * 2];
         private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.FILTER_BITMAP_FLAG);
@@ -776,15 +834,30 @@ public class XiaobaiView extends FrameLayout {
             return v * v * (3 - 2 * v);
         }
         @Override protected void onDraw(android.graphics.Canvas canvas) {
-            if (spriteMode && spriteSheet != null) { // 真逐帧：4x4精灵图切第frameIdx帧原样绘制
+            if (spriteMode && spriteSheet != null) { // 真逐帧+帧间交叉淡化+连续微动：流畅不卡顿、不一帧一跳
                 float vw=getWidth(), vh=getHeight();
                 int cw=spriteSheet.getWidth()/4, ch=spriteSheet.getHeight()/4;
-                int fx=(frameIdx%4)*cw, fy=(frameIdx/4)*ch;
-                float scale=Math.min(vw/cw, vh/ch)*1.06f;
+                // v0.7.57 大圆头像：形象放大占满圆圈（与 Muse 一致），底部由圆圈裁切、名字胶囊压住
+                float scale=(crop?Math.max(vw/cw, vh/ch)*1.22f:Math.min(vw/cw, vh/ch)*1.06f);
                 float dw=cw*scale, dh=ch*scale;
-                android.graphics.Rect src=new android.graphics.Rect(fx,fy,fx+cw,fy+ch);
                 android.graphics.RectF dst=new android.graphics.RectF((vw-dw)/2f,(vh-dh)/2f,(vw+dw)/2f,(vh+dh)/2f);
-                canvas.drawBitmap(spriteSheet, src, dst, paint);
+                canvas.save();
+                // 连续微动（呼吸/轻晃/点头）：只动形象，圆圈背景不动；幅度小、怡然自得
+                canvas.translate(vw/2f+microTx, vh*0.92f+microTy);
+                canvas.rotate(microRot);
+                canvas.scale(microScale, microScale);
+                canvas.translate(-vw/2f, -vh*0.92f);
+                int fx=(frameIdx%4)*cw, fy=(frameIdx/4)*ch;
+                paint.setAlpha(255);
+                canvas.drawBitmap(spriteSheet, new android.graphics.Rect(fx,fy,fx+cw,fy+ch), dst, paint);
+                if (frameBlend>0.01f && frameIdxNext!=frameIdx) { // 下一帧淡入，与当前帧融合成连续动作
+                    int nx=(frameIdxNext%4)*cw, ny=(frameIdxNext/4)*ch;
+                    paint.setAlpha((int)(255*Math.min(1f,frameBlend)));
+                    canvas.drawBitmap(spriteSheet, new android.graphics.Rect(nx,ny,nx+cw,ny+ch), dst, paint);
+                    paint.setAlpha(255);
+                }
+                canvas.restore();
+                // 工作耳机已烘焙进 frames_work 精灵图（白色毛绒耳罩贴合头部），不再程序画灰耳机
                 return;
             }
             if (bmp == null) return;
