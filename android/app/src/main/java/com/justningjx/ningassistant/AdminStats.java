@@ -25,8 +25,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * 1) 官网下载量 = GitHub Release 资产下载计数（公开接口免登录），
  *    按资产文件名分系统，汇总全部 Release。拉不到如实报错，不编造。
  *
- * 2) 小白用户数量 = 匿名报到估算（主人定：不加开关、不给用户展示任何
- *    按钮/入口，默认安装就报到）。每台机器首次启动自动向现有免费公共
+ * 2) 小白用户数量 = 匿名报到估算（v0.7.58 安全整改：开关默认关，
+ *    用户在设置里打开 stats_opt_in 后才报到，见 maybeHeartbeat）。
+ *    开关打开后每台机器首次启动自动向现有免费公共
  *    MQTT 中继匿名报到，本机生成并持久保存一个随机匿名机器标识，
  *    同一台机器只以这一个标识报到、只计一次避免重复计数；之后周期
  *    心跳（每天至多一次）用同一标识刷新活跃时间，管理员侧按标识去重。
@@ -162,12 +163,14 @@ public class AdminStats {
     }
 
     /**
-     * 启动时调用（后台线程）：安装后首次启动自动匿名报到（无开关、
-     * 无按钮），之后每天至多一次周期心跳，同一机器标识去重只计一次；
+     * 启动时调用（后台线程）：开关 stats_opt_in 默认关，打开后才匿名
+     * 报到，之后每天至多一次周期心跳，同一机器标识去重只计一次；
      * 失败 1 小时内不重试，下次启动再报。标识先生成持久保存再发送，
      * 没网也不会换标识重复计数。
      */
     public static void maybeHeartbeat(Store store) {
+        // v0.7.58 安全整改：匿名报到默认关，用户在设置→外观打开开关后才报
+        if(!store.prefs.getBoolean("stats_opt_in",false)) return;
         try {
             long now = System.currentTimeMillis();
             if (now - store.prefs.getLong("stats_hb_last_ok", 0) < 24L * 3600 * 1000) return;
