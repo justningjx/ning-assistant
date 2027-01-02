@@ -30,7 +30,7 @@ using namespace Gdiplus;
 #define WM_APP_DONE (WM_APP+2)
 
 static HWND g_hwnd=NULL,g_chat=NULL,g_input=NULL,g_status=NULL,g_prog=NULL,g_openBtn=NULL,g_imgBtn=NULL;
-static const wchar_t* kVersion=L"0.7.55";
+static const wchar_t* kVersion=L"0.7.57";
 static std::string g_pendingImageB64; // 待发送图片（base64），发完清空
 static std::wstring g_pendingImageName;
 static HINSTANCE g_inst=NULL;
