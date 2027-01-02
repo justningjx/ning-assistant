@@ -2,7 +2,7 @@
 # 小白 Windows 版构建（Win7/Win11，32 位原生 Win32，不做 XP）
 set -e
 cd "$(dirname "$0")"
-LIBS="-lwinhttp -lcomctl32 -lshell32 -lole32 -lgdiplus -lgdi32 -luser32 -lkernel32 -ladvapi32 -lws2_32 -lbcrypt"
+LIBS="-lwinhttp -lcomdlg32 -lcomctl32 -lshell32 -lole32 -lgdiplus -lgdi32 -luser32 -lkernel32 -ladvapi32 -lws2_32 -lbcrypt"
 if command -v zig >/dev/null 2>&1; then
   # 方式一：zig 交叉编译
   zig rc app.rc app.res
