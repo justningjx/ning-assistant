@@ -32,8 +32,16 @@ public class Relay {
     static void packet(OutputStream os,int type,byte[] payload) throws Exception {
         os.write(type); writeLen(os,payload.length); os.write(payload); os.flush();
     }
+    static volatile boolean lastEncrypted=false;
     static Socket connect(String host,String clientId) throws Exception {
-        Socket s=new Socket(host,1883);
+        // v0.7.58 安全整改：优先 TLS(8883) 加密连接，连不上才退回明文(1883)并明示
+        try{ return connectPort(host,8883,true,clientId); }
+        catch(Exception tlsErr){ return connectPort(host,1883,false,clientId); }
+    }
+    static Socket connectPort(String host,int port,boolean tls,String clientId) throws Exception {
+        Socket s=tls?javax.net.ssl.SSLSocketFactory.getDefault().createSocket(host,port)
+                    :new Socket(host,port);
+        lastEncrypted=tls;
         s.setSoTimeout(15000);
         ByteArrayOutputStream p=new ByteArrayOutputStream();
         writeUtf(p,"MQTT"); p.write(4); p.write(2); p.write(0); p.write(60);
@@ -147,7 +155,7 @@ public class Relay {
         }},"xiaobai-relay");
         th.setDaemon(true); th.start();
         store.prefs.edit().putBoolean("relay_on",true).apply();
-        return "跨网互联已开启（免费公共中继 "+Identity.relay(store)+"，多中继兜底发送）。好友发来的消息/文件/任务会进收件箱；公共中继无 SLA，可能延迟或丢消息。";
+        return "跨网互联已开启（免费公共中继 "+Identity.relay(store)+"，优先 TLS 加密连接、连不上才明文兜底；消息有签名验真，但正文对中继可见，敏感内容请用局域网互联）。好友发来的消息/文件/任务会进收件箱；公共中继无 SLA，可能延迟或丢消息。";
     }
     public static synchronized String stopListen(Store store){
         listening=false;
