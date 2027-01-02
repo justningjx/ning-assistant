@@ -177,7 +177,7 @@ public class ClawHub {
         {"笔记记忆目标","长期记忆可看可改可搜，相关性召回"},
         {"任务与例行","任务清单持续卡、每天例行、心跳汇总"},
         {"多通道发送","Telegram/Discord/Slack/飞书/钉钉/WhatsApp/Webhook（自备 Token）"},
-        {"硅基流动全功能","对话/视觉/OCR/生图/TTS/ASR/embedding/rerank/模型列表"},
+        {"硅基流动全功能","对话/视觉/OCR/生图/TTS/ASR/embedding/rerank/可用模型"},
         {"读屏与操作","无障碍读屏、打开 App、滑动、点普通按钮（付款登录永不代点）"},
         {"翻译文案计划","走你选的免费云端模型"},
         {"Canvas 卡片","聊天内交互卡片+选项按钮"},
@@ -236,7 +236,7 @@ public class ClawHub {
      *  v0.7.33 隔离：技能只存本机应用私有区（SharedPreferences），绝不上传/共享；
      *  origin 标来源（local-evolve=本机自我进化，imported=本机用户粘贴导入）。 */
     public static String importSkill(Store store,String content){
-        return importSkill(store,content,"imported",true);
+        return importSkill(store,content,"imported",false); // v0.7.58 导入技能默认不启用，逐个确认再开
     }
     public static String importSkill(Store store,String content,String origin,boolean enabled){
         return importSkill(store,content,origin,enabled,"");
