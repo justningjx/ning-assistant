@@ -21,11 +21,10 @@ public class BriefingReceiver extends BroadcastReceiver {
                 Store store = new Store(ctx);
                 store.prefs.edit().putString("last_briefing", text)
                     .putLong("last_briefing_ts", System.currentTimeMillis()).apply();
-                store.addFeed("", "晨间简报", text);
                 String snippet = text.length()>120 ? text.substring(0,120)+"…" : text;
-                ReminderReceiver.notify(ctx, "晨间简报", snippet);
+                ReminderReceiver.remind(ctx, "晨间简报", snippet, "晨间简报\n"+text);
             }catch(Exception e){
-                ReminderReceiver.notify(ctx, "晨间简报", "生成失败："+e.getMessage()+"。打开 App 可手动生成。");
+                ReminderReceiver.remind(ctx, "晨间简报", "这次简报没生成出来，打开小白跟我说一声，我再给你生成。");
             }finally{ pending.finish(); }
         }}).start();
     }
