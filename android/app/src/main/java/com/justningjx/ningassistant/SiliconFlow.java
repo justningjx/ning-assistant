@@ -20,7 +20,7 @@ import java.util.List;
  * 用户在设置里填自己的 Key（新版 pk- / 旧版 sk- 都走 Bearer 鉴权）即可用；
  * Key 只存手机本地，绝不写进代码/APK/仓库/日志。默认免费模型；
  * 付费模型在花费上限为 0（默认）时直接拦截，不调用、不产生费用。
- * 能力：对话/视觉理解/生图/视频(异步)/TTS/ASR/embedding/rerank/OCR(视觉模型)/模型列表。
+ * 能力：对话/视觉理解/生图/视频(异步)/TTS/ASR/embedding/rerank/OCR(视觉模型)/可用模型。
  */
 public class SiliconFlow {
     public static final String BASE = "https://api.siliconflow.cn/v1";
@@ -280,15 +280,15 @@ public class SiliconFlow {
         }
         return sb.toString();
     }
-    /** 模型列表：查账户可用模型（只列前 30 个，标注免费名单内）。 */
+    /** 可用模型：查账户可用模型（只列前 30 个，标注免费名单内）。 */
     public static String models(Store store) throws Exception {
         JSONObject r=new JSONObject(getJson("/models",key(store)));
         JSONArray data=r.optJSONArray("data");
-        if(data==null||data.length()==0) return "没查到模型列表，检查 Key 是否有效。";
-        StringBuilder sb=new StringBuilder("硅基流动可用模型共 "+data.length()+" 个，前 30 个（★=小白免费名单内）：");
+        if(data==null||data.length()==0) return "没查到可用模型，检查 Key 是否有效。";
+        StringBuilder sb=new StringBuilder("硅基流动可用模型共 "+data.length()+" 个，前 30 个（标注=小白免费名单内）：");
         for(int i=0;i<Math.min(30,data.length());i++){
             String id=JsonText.str(data.getJSONObject(i),"id");
-            sb.append("\n· ").append(isFreeModel(id)?"★ ":"").append(id);
+            sb.append("\n· ").append(isFreeModel(id)?"[免费] ":"").append(id);
         }
         return sb.toString();
     }
@@ -301,7 +301,7 @@ public class SiliconFlow {
             +"· 语音合成 TTS："+M_TTS+"，说「用硅基语音读：…」\n"
             +"· 语音转写 ASR："+M_ASR+"，语音通话已自动使用\n"
             +"· 向量 embedding："+M_EMBED+"；重排 rerank："+M_RERANK+"\n"
-            +"· 模型列表：说「看看硅基流动有哪些模型」\n"
+            +"· 可用模型：说「看看硅基流动有哪些模型」\n"
             +(hasKey(store)?"当前状态：已填 Key，可以直接用。":"当前状态：还没填 Key，去「设置 → 模型配置」选硅基流动粘贴保存。")
             +"\n零花费守卫：不在免费名单的模型，花费上限为 0 时一律拦截不调用。";
     }
